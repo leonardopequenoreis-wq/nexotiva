@@ -61,6 +61,35 @@ from coopera.utils.formatting import format_currency
 from coopera.utils.validators import parse_decimal
 
 
+def cancel_confirmation_text(already_paid: Decimal | None) -> str:
+    """Texto da confirmação de cancelamento, com o valor já recebido quando houver (R5-03).
+
+    Pela decisão A2 (Inc 219, "Alertar Conferir"), a venda com baixa ativa pode ser cancelada e fica
+    marcada "Conferir" até o estorno, que só Gestor ou Administrador fazem. Antes, a confirmação
+    falava só do estoque, e o operador cancelava sem saber que o valor recebido continuava no caixa.
+
+    DECISÃO PENDENTE: no cancelamento feito na própria estação, que já conhece a baixa, recusar o
+    cancelamento enquanto houver baixa ativa (pedindo o estorno antes) ou exigir a permissão do
+    estorno. Hoje vale a alternativa mais simples e reversível: cancelar e avisar o valor.
+    """
+    text = (
+        "Deseja realmente cancelar esta venda?\n\n"
+        "As saídas de estoque serão estornadas automaticamente no histórico de entradas e saídas."
+    )
+    if already_paid is None:
+        return text + (
+            "\n\nSe esta venda já tiver recebimento registrado, o valor continua no caixa até um "
+            'Gestor ou Administrador estornar a baixa em "Baixas".'
+        )
+    if already_paid > Decimal("0.00"):
+        return text + (
+            f"\n\nAtenção: esta venda já tem {format_currency(already_paid)} recebidos. O valor "
+            'continua no caixa, e a venda fica marcada "Conferir" até um Gestor ou Administrador '
+            'estornar a baixa em "Baixas".'
+        )
+    return text
+
+
 class SalesView(QWidget):
     """Tela de comercialização: histórico de vendas, faturamento e cadastro de compradores."""
 
@@ -769,11 +798,14 @@ class SalesView(QWidget):
     def _cancel_sale(self, sale_id: str) -> None:
         if not SessionContext.has_permission(Permission.SALES_WRITE):
             return
+        try:
+            already_paid, _, _ = self.sale_service.get_sale_payment_progress(sale_id)
+        except CooperaDomainError:
+            already_paid = None  # sem o valor, a confirmação avisa de forma genérica
         resp = QMessageBox.question(
             self,
             "Confirmar Cancelamento",
-            "Deseja realmente cancelar esta venda?\n\n"
-            "As saídas de estoque serão estornadas automaticamente no histórico de entradas e saídas.",
+            cancel_confirmation_text(already_paid),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
