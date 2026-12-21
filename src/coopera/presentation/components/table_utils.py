@@ -14,6 +14,8 @@ from PySide6.QtWidgets import (
 )
 from shiboken6 import isValid
 
+from coopera.presentation.components.readable_tooltip import plain_tooltip
+
 
 class _ResponsiveColumnFilter(QObject):
     """Mantém larguras mínimas legíveis e expande a coluna principal quando há espaço sobrando."""
@@ -175,7 +177,7 @@ def finalize_table_display(table: QTableWidget) -> None:
         for col in range(table.columnCount()):
             item = table.item(row, col)
             if item is not None and item.text() and not item.toolTip():
-                item.setToolTip(item.text())
+                item.setToolTip(plain_tooltip(item.text()))
     filt = getattr(table, "_responsive_col_filter", None)
     if filt is not None:
         filt.rebalance()
