@@ -6,6 +6,7 @@
 [![Database](https://img.shields.io/badge/Database-SQLite_WAL-003B57.svg)](https://www.sqlite.org/wal.html)
 [![Code Style: Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/leonardopequenoreis-wq/nexotiva/badge)](https://scorecard.dev/viewer/?uri=github.com/leonardopequenoreis-wq/nexotiva)
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/18466/badge)](https://www.bestpractices.dev/projects/18466)
 
 **Nexotiva — Gestão Cooperativa Inteligente**
 
