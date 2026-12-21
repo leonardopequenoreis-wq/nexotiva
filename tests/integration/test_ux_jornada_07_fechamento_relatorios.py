@@ -1682,7 +1682,8 @@ def test_j7_pdf_multipagina_nomes_extensos_acentos_e_renderizacao(db_session, tm
                     f"Lançamento #{idx + 1:02d} — Comercialização institucional de polpa "
                     "de açaí e óleo de andiroba com entrega certificada na comunidade"
                 ),
-                transaction_date=date(2026, 12, (idx % 28) + 1),
+                # R5-06: lançamento não pode ser futuro; novembro inteiro já passou.
+                transaction_date=date(2026, 11, (idx % 28) + 1),
                 member_id=member.id,
             )
         )
@@ -1691,7 +1692,7 @@ def test_j7_pdf_multipagina_nomes_extensos_acentos_e_renderizacao(db_session, tm
     svcs.report_service.pdf_renderer = renderer
     out_pdf = tmp_path / "financeiro_multipagina.pdf"
     svcs.report_service.generate_financial_statement_pdf(
-        date(2026, 12, 1), date(2026, 12, 31), out_pdf
+        date(2026, 11, 1), date(2026, 11, 30), out_pdf
     )
     raw_pdf = out_pdf.read_bytes()
     assert raw_pdf.startswith(b"%PDF-")
