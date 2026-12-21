@@ -15,6 +15,8 @@ O trabalho diário funciona **sem internet**. Os dados ficam em um banco SQLite 
 
 > O projeto era anteriormente chamado COOPERA. Por compatibilidade, o pacote Python continua com o nome `coopera`, o banco padrão do Windows fica em `%LOCALAPPDATA%\COOPERA\coopera.db` e os arquivos usam as extensões `.coopera-backup` e `.coopera-data`. Consulte o [manual da marca](docs/branding/MANUAL_IDENTIDADE_NEXOTIVA.md).
 
+> **In English:** Nexotiva is an offline-first Windows desktop application (Python, PySide6, SQLite) for rural, agroextractivist and family-farming cooperatives in the Brazilian Amazon. It covers members, production, inventory, sales, cash and reports, and works without internet. The documentation is in Brazilian Portuguese because it is written for those cooperatives, but issues, pull requests and security reports in English are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) and the release notes in [CHANGELOG.md](CHANGELOG.md).
+
 ## Funcionalidades disponíveis no desktop
 
 | Área | O que a equipe pode fazer |
