@@ -19,6 +19,7 @@ from coopera.presentation.components.readable_tooltip import install_readable_to
 from coopera.presentation.gc_bridge import MainThreadGarbageCollector
 from coopera.presentation.i18n import install_portuguese_translations
 from coopera.presentation.main_window import MainWindow
+from coopera.presentation.qt_log_bridge import install_qt_message_logging
 from coopera.presentation.styles.fonts import load_nexotiva_fonts
 from coopera.presentation.styles.theme import get_application_stylesheet
 
@@ -50,6 +51,8 @@ def create_app() -> QApplication:
 def run_desktop_app() -> int:
     """Ponto de entrada para execução da aplicação desktop."""
     app = create_app()
+    # Resíduo do C-11: avisos nativos do Qt (timers em outra thread etc.) vão para o log técnico.
+    install_qt_message_logging()
     # R5-01: a coleta de lixo do Python passa a rodar só na thread principal, nunca nas QThread
     # de cópia de segurança e de restauração.
     garbage_collector = MainThreadGarbageCollector()
