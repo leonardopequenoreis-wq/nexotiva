@@ -19,13 +19,14 @@ from decimal import Decimal
 import atheris
 
 with atheris.instrument_imports():
-    from coopera.application.bank_reconciliation_service import (
+    # Só domínio (biblioteca padrão): o job de fuzzing instala apenas o Atheris.
+    from coopera.domain.bank_statement import (
         MAX_STATEMENT_ROWS,
-        BankEntryDirection,
         parse_csv_content,
         parse_ofx_content,
     )
     from coopera.domain.exceptions import ValidationError
+    from coopera.domain.value_objects import BankEntryDirection
 
 _CEILING = Decimal("9999999999.99")
 _PARSERS = (parse_ofx_content, parse_csv_content)

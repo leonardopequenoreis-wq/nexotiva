@@ -22,9 +22,11 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 
-from coopera.application import bank_reconciliation_service as bank  # noqa: E402
 from coopera.application.dtos import UserDTO  # noqa: E402
 from coopera.application.session_context import SessionContext  # noqa: E402
+
+# R5-07: a leitura do extrato mora no domínio; o serviço só reexporta os nomes.
+from coopera.domain import bank_statement as bank  # noqa: E402
 from coopera.domain.exceptions import ValidationError  # noqa: E402
 from coopera.domain.value_objects import UserRole  # noqa: E402
 
