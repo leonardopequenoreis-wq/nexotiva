@@ -20,3 +20,42 @@ Use o canal da política de segurança para relatos sobre acesso indevido, crede
 4. Rode Ruff e a suíte sintética documentada no [guia de desenvolvimento](docs/development.md). Informe o ambiente, o resultado e os cenários pendentes no pull request.
 
 Contribuições para o código devem ser compatíveis com a [licença Apache-2.0](LICENSE). Preserve os avisos de terceiros ao alterar o empacotamento.
+
+## Revisão de código
+
+> *English summary: every change reaches `main` through a pull request. It is merged only after all required checks pass on a branch that is up to date with `main`, every review conversation is resolved, and a maintainer has reviewed it against the checklist below. Contributions from outside the maintainer team need an explicit approval.*
+
+### Como a revisão acontece
+
+1. Toda mudança chega à `main` por pull request. A `main` não aceita push direto, força de push nem exclusão.
+2. Na primeira contribuição de uma pessoa, a CI só roda depois que um mantenedor lê o diff e aprova a execução. Isso evita rodar código desconhecido sem revisão.
+3. Um mantenedor revisa o diff inteiro, comenta no próprio pull request e, quando necessário, pede mudanças. Quem propôs responde ou ajusta, e cada conversa precisa ser resolvida antes do merge.
+4. Se a `main` avançar, a branch precisa ser atualizada e passar de novo pela CI, para que a versão testada seja exatamente a que entra.
+5. O merge é feito por rebase, mantendo o histórico linear e a autoria original de cada commit.
+
+### O que o revisor confere
+
+- **Correção:** a mudança resolve o que a descrição promete e não altera outros comportamentos. Casos de borda e de erro têm tratamento.
+- **Testes:** há teste novo ou ajustado que falharia sem a mudança. Os testes usam apenas dados sintéticos.
+- **Arquitetura:** a interface fala só com serviços e DTOs, sem SQL ou SQLAlchemy em telas. Valores monetários usam `Decimal`. Entidades persistentes mantêm UUID, carimbos de data em UTC, exclusão lógica e registro em `audit_logs`.
+- **Segurança:** entradas validadas na camada de domínio, SQL só por ORM ou parâmetros, nenhum segredo, caminho pessoal ou dado real no diff, e nenhum novo uso de rede, subprocesso ou desserialização sem justificativa.
+- **Dependências:** dependência nova só com motivo explicado, versão fixada e hash no `requirements.lock`.
+- **Banco de dados:** alteração de esquema só com migração Alembic reversível e teste de atualização a partir de uma base anterior.
+- **Interface e textos:** mensagens em português claro, acessíveis a quem não é da área de tecnologia.
+- **Documentação:** guias e `CHANGELOG.md` atualizados quando o comportamento visível muda.
+
+### Quando um pull request é aceito
+
+Um pull request só é mesclado quando todas as condições abaixo valem ao mesmo tempo:
+
+- os checks obrigatórios passaram:
+  - Ruff, Bandit e pip-audit;
+  - Gitleaks e Semgrep;
+  - testes unitários e de integração no Windows;
+  - os três alvos de fuzzing do Atheris;
+- a branch está atualizada com a `main`;
+- todas as conversas da revisão estão resolvidas;
+- o revisor conferiu os itens da lista acima;
+- contribuições de fora da equipe de mantenedores têm aprovação explícita de um mantenedor.
+
+As regras de merge, de pull request obrigatório e de checks obrigatórios são aplicadas pelo GitHub no conjunto de regras da `main`. O CodeQL também analisa cada pull request, e os alertas dele são tratados antes do merge.
