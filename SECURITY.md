@@ -86,12 +86,13 @@ O Nexotiva é escrito em Python, que gerencia a memória sozinho. Isso já elimi
 | Neutralização de fórmulas em CSV e XLSX | *Formula injection* ao abrir exportações em planilhas | `src/coopera/application/export_service.py` |
 | Escape de HTML nos relatórios em PDF | *HTML injection* com dados digitados | `src/coopera/application/report_service.py` |
 | Toda gravação SQL, inclusive fora dos serviços, exige a trava entre processos e falha em vez de gravar durante restauração ou manutenção exclusiva (classificação por expressões regulares de tempo linear) | Gravação concorrente com uma restauração ou troca do banco ativo | `src/coopera/infrastructure/database/connection.py` |
+| Log técnico higienizado: CPF, CNPJ, senhas e chaves são mascarados em toda linha, inclusive na pilha das exceções, que é gravada para permitir o diagnóstico sem acesso à máquina (decisão de 21/12/2026) | Dados pessoais e segredos no arquivo de log | `src/coopera/utils/logging.py` |
 | Sem comunicação de rede | Toda a superfície de ataque remota | arquitetura *offline-first* |
 
 A CI verifica esses pontos a cada pull request:
 
 - **Análise estática:** Ruff com regras de segurança, Bandit, Semgrep e CodeQL proíbem `eval`, `exec`, `pickle`, `shell=True` e SQL montado com texto externo.
-- **Fuzzing:** o Atheris exercita a validação de documentos, valores e caminhos.
+- **Fuzzing:** o Atheris exercita a validação de documentos, valores e caminhos e a leitura de extratos bancários OFX e CSV.
 - **Dependências:** ficam fixadas com hash no `requirements.lock`.
 
 ---
