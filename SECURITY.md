@@ -56,7 +56,7 @@ As decisões de arquitetura, implementação e revisão do Nexotiva são orienta
 Se você identificar uma vulnerabilidade de segurança no Nexotiva:
 
 1. **Não** abra uma *issue* pública descrevendo passos de exploração antes da correção.
-2. Utilize o recurso **GitHub Security Advisories** (*Report a vulnerability* na aba **Security** deste repositório) para enviar um relato privado com:
+2. Envie um relato privado pelo GitHub, em [Report a vulnerability](https://github.com/leonardopequenoreis-wq/nexotiva/security/advisories/new) (aba **Security** deste repositório), com:
    - Versão/commit afetado;
    - Descrição técnica do problema e impacto estimado;
    - Passos mínimos para reprodução (se aplicável).
