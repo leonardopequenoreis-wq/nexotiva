@@ -62,3 +62,62 @@ Se você identificar uma vulnerabilidade de segurança no Nexotiva:
    - Passos mínimos para reprodução (se aplicável).
 3. A primeira resposta ao relato é dada em até **14 dias**, confirmando o recebimento e indicando os próximos passos. Relatos em português ou em inglês são aceitos.
 4. As correções confirmadas serão tratadas com prioridade e documentadas de forma transparente no histórico do repositório e nas [notas de versão](CHANGELOG.md) após a publicação do patch.
+
+---
+
+## 5. Mecanismos de Reforço (Hardening)
+
+> *English summary: hardening mechanisms that make defects less likely to become vulnerabilities, with the file that implements each one.*
+
+O Nexotiva é escrito em Python, que gerencia a memória sozinho. Isso já elimina estouro de buffer e uso de memória liberada no código do projeto. Além disso, o código aplica os mecanismos abaixo:
+
+| Mecanismo | O que evita | Onde está |
+|---|---|---|
+| `PRAGMA secure_delete=ON` no SQLite | Dados apagados continuarem legíveis no arquivo do banco | `src/coopera/infrastructure/database/connection.py` |
+| `PRAGMA trusted_schema=OFF` ao validar cópias de segurança | Gatilhos e visões de uma cópia adulterada executarem funções ao serem lidos | `src/coopera/infrastructure/backup/validator.py` |
+| Limites estruturais de ZIP (quantidade de entradas, tamanho do diretório e leitura em fluxo) | *Zip bomb* e arquivos malformados em cópias e pacotes | `src/coopera/infrastructure/zip_layout.py` |
+| Autenticação HMAC de cópias de segurança e pacotes de sincronização | Aceitar arquivo alterado ou de origem desconhecida | `src/coopera/application/backup_service.py`, `src/coopera/application/sync/` |
+| Conteúdo dos pacotes de sincronização cifrado com AES-256-GCM, com chave separada da chave de autenticação | Leitura dos dados por quem intercepta o arquivo | `src/coopera/application/sync/payload_crypto.py` |
+| Chaves guardadas com DPAPI do Windows | Chaves legíveis em texto puro no disco | `src/coopera/application/sync/keystore.py` |
+| Comparações em tempo constante (`hmac.compare_digest`) | Descoberta de valores secretos pelo tempo de resposta | autenticação, restauração e pacotes |
+| `scrypt` com parâmetros limitados, senha mínima de 10 caracteres e bloqueio após 5 tentativas | Quebra de senha por força bruta e consumo abusivo de memória | `src/coopera/infrastructure/security/password_hasher.py`, `src/coopera/application/auth_service.py` |
+| Criação exclusiva de arquivos (`O_CREAT | O_EXCL`) e escrita atômica (`os.replace`) | Corrida entre processos e arquivos pela metade após queda de energia | `src/coopera/utils/atomic_io.py` |
+| Validação léxica de caminhos e contenção em diretório | Gravar fora da pasta prevista (*path traversal*) ou sobre o banco ativo | `src/coopera/utils/path_validation.py` |
+| Neutralização de fórmulas em CSV e XLSX | *Formula injection* ao abrir exportações em planilhas | `src/coopera/application/export_service.py` |
+| Escape de HTML nos relatórios em PDF | *HTML injection* com dados digitados | `src/coopera/application/report_service.py` |
+| Toda gravação SQL, inclusive fora dos serviços, exige a trava entre processos e falha em vez de gravar durante restauração ou manutenção exclusiva (classificação por expressões regulares de tempo linear) | Gravação concorrente com uma restauração ou troca do banco ativo | `src/coopera/infrastructure/database/connection.py` |
+| Sem comunicação de rede | Toda a superfície de ataque remota | arquitetura *offline-first* |
+
+A CI verifica esses pontos a cada pull request:
+
+- **Análise estática:** Ruff com regras de segurança, Bandit, Semgrep e CodeQL proíbem `eval`, `exec`, `pickle`, `shell=True` e SQL montado com texto externo.
+- **Fuzzing:** o Atheris exercita a validação de documentos, valores e caminhos.
+- **Dependências:** ficam fixadas com hash no `requirements.lock`.
+
+---
+
+## 6. Revisão de Segurança
+
+> *English summary: the last security review took place in December 2026 (several rounds, 12–20 Dec 2026). It covered the security requirements and the security boundary described below. Confirmed findings were fixed or are tracked privately until fixed.*
+
+**Quando e como.** A revisão mais recente foi feita entre 12 e 20 de dezembro de 2026, em várias rodadas sobre o código-fonte, os testes e os workflows de CI:
+
+- **Quem participou:** o mantenedor, com o apoio de ferramentas de revisão assistida por IA e de análise estática e dinâmica.
+- **Como cada rodada terminou:** com um relatório de achados classificados por severidade, conferidos no código e com reprodução em dados sintéticos.
+- **Depois da rodada:** cada achado confirmado virou um incremento de correção, com teste de regressão.
+
+**Requisitos de segurança considerados:**
+
+- Confidencialidade dos dados cadastrais e financeiros dos cooperados, inclusive dos registros marcados como particulares, que só aparecem para perfis com permissão.
+- Integridade dos valores financeiros e do estoque, e a trilha de auditoria (`audit_logs`) de toda alteração.
+- Controle de acesso por perfil (RBAC), negando por padrão.
+- Autenticidade e integridade de cópias de segurança e pacotes de sincronização, e restauração sem perder o acesso administrativo.
+- Recuperação segura após queda de energia ou falha no meio de uma operação.
+
+**Fronteira de segurança considerada:**
+
+- **Confiável:** a conta do Windows que opera o Nexotiva, a pasta de dados privada e o executável identificado com o commit.
+- **Não confiável:** tudo o que atravessa essa fronteira, como arquivos de cópia de segurança e pacotes de sincronização recebidos de outra estação, planilhas e CSV importados (por exemplo, extrato bancário) e todo texto digitado na interface.
+- **Fora do escopo** (responsabilidade da cooperativa, ver a seção 3): o comprometimento do próprio Windows, o acesso físico à máquina e a guarda das mídias de cópia.
+
+**Resultado.** A revisão encontrou falhas de média e baixa severidade em controle de acesso a registros particulares, restauração, sincronização entre estações e CI, e uma de alta severidade em pagamentos registrados entre estações, corrigida no incremento seguinte. Os achados confirmados foram corrigidos com teste de regressão ou seguem acompanhados em privado até a correção. Os detalhes dos que ainda estão em aberto ficam fora deste documento, como pede a seção 4.
