@@ -60,4 +60,5 @@ Se você identificar uma vulnerabilidade de segurança no Nexotiva:
    - Versão/commit afetado;
    - Descrição técnica do problema e impacto estimado;
    - Passos mínimos para reprodução (se aplicável).
-3. As correções confirmadas serão tratadas com prioridade e documentadas de forma transparente no histórico do repositório após a publicação do patch.
+3. A primeira resposta ao relato é dada em até **14 dias**, confirmando o recebimento e indicando os próximos passos. Relatos em português ou em inglês são aceitos.
+4. As correções confirmadas serão tratadas com prioridade e documentadas de forma transparente no histórico do repositório e nas [notas de versão](CHANGELOG.md) após a publicação do patch.

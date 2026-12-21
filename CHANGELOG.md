@@ -1,0 +1,50 @@
+# Notas de versão do Nexotiva
+
+Este arquivo resume, para quem usa o Nexotiva, o que muda em cada versão e o que fazer ao atualizar. A numeração segue o [Versionamento Semântico](https://semver.org/lang/pt-BR/): `MAJOR.MINOR.PATCH`. O histórico das versões 0.1 a 0.9 está no [roadmap](docs/roadmap.md).
+
+## [Não lançado]
+
+- O código passa a ser publicado no repositório público `nexotiva`, com análise estática pelo CodeQL e avaliação contínua pelo OpenSSF Scorecard.
+
+## [0.9.4] — dezembro de 2026
+
+Versão de testes, ainda não indicada para uso com dados reais de cooperativas. O banco fica na revisão `024_sale_ledger_sync_metadata`.
+
+### Antes de atualizar
+
+1. Faça e confira uma cópia de segurança em **Backup**.
+2. Feche o Nexotiva em todas as estações.
+3. Rode `Nexotiva.exe --migrate` na conta do Windows que usa a base e confira se termina sem erro.
+4. Atualize **todas** as estações para a 0.9.4 antes de voltar a trocar arquivos de sincronização.
+
+O passo a passo completo está no [roteiro de atualização](docs/atualizacao.md).
+
+### Novidades
+
+- **Recebimentos de vendas em parcelas ("baixas").** Cada recebimento vira um registro próprio. Duas estações podem receber a mesma venda sem conflito: os valores se somam. Recebimento a mais e possível duplicidade aparecem como **Conferir** em **Vendas → Baixas**.
+- **Estorno de baixa.** Gestor ou Administrador pode estornar um recebimento informando o motivo. Quando houve dinheiro em caixa, o estorno lança a saída correspondente.
+- **Saldo atestado.** Vendas parciais antigas, que não registravam quanto já foi recebido, ficam bloqueadas até um Gestor ou Administrador atestar o total recebido, com a origem da informação.
+- **Primeiro uso.** A Configuração Inicial pede o nome da cooperativa, a cidade e a UF.
+
+### Melhorias de uso
+
+- Ao fechar pela janela, o Nexotiva pergunta se você quer sair e avisa que tudo já está gravado.
+- Cancelar uma venda com itens pergunta antes de descartar; o botão padrão é "Não".
+- A troca obrigatória de senha no primeiro acesso pede só a nova senha e a confirmação.
+- **Operadores** mostra o último acesso também do administrador recém-criado.
+- **Estoque**: as entradas, saídas e saldo deixaram de contar duas vezes a liberação de custódia.
+- A linha selecionada nas tabelas fica destacada em verde forte, inclusive no Windows 11.
+- Campos que apareciam cortados foram ajustados, e os formulários de colheita e de lançamento financeiro deixaram de ter rolagem lateral.
+- Mensagens mais claras quando não há saldo para vender, quando falta um campo obrigatório e quando não há produto cadastrado.
+
+### Correções
+
+- **Dados ao fechar:** ao sair, o Nexotiva grava no arquivo principal do banco tudo o que estava pendente. Antes, uma cópia feita só do arquivo `.db` podia sair sem os lançamentos mais recentes.
+- **Categorias financeiras entre estações:** no pareamento, a estação nova recebe as categorias padrão da estação que gerou o pacote de adesão, em vez de criar as suas. Antes, os lançamentos de caixa de uma estação nova podiam ficar parados na sincronização.
+- **Sincronização:** eventos de tipos não reconhecidos ficam retidos para revisão, e não são aplicados nem descartados sem aviso. A tela de sincronização ganhou "Tentar aplicar de novo".
+- Correções das auditorias de segurança de dezembro de 2026, incluindo controle de acesso por perfil, restauração de cópias e validação de arquivos importados.
+
+### Segurança
+
+- Nenhuma vulnerabilidade com identificador público (CVE) foi corrigida no código do Nexotiva nesta versão.
+- Dependência de testes: `pytest` passa a exigir a versão 9.0.3 ou superior (CVE-2025-71176). Isso não afeta o executável distribuído.
