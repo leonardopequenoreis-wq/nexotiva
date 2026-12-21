@@ -1,0 +1,181 @@
+"""Utilitários de dimensionamento responsivo e acessibilidade para tabelas PySide6."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+
+from PySide6.QtCore import QEvent, QModelIndex, QObject, Qt
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QHeaderView,
+    QStyledItemDelegate,
+    QTableWidget,
+    QToolTip,
+)
+from shiboken6 import isValid
+
+
+class _ResponsiveColumnFilter(QObject):
+    """Mantém larguras mínimas legíveis e expande a coluna principal quando há espaço sobrando."""
+
+    def __init__(
+        self,
+        table: QTableWidget,
+        min_widths: dict[int, int],
+        fit_content_cols: set[int],
+        stretch_col: int | None,
+    ) -> None:
+        super().__init__(table)
+        self._table = table
+        self._min_widths = dict(min_widths)
+        self._fit_content_cols = set(fit_content_cols)
+        self._stretch_col = stretch_col
+        self._adjusting = False
+
+    def rebalance(self) -> None:
+        if self._adjusting or not isValid(self) or not isValid(self._table):
+            return
+        self._adjusting = True
+        try:
+            col_count = self._table.columnCount()
+            if col_count <= 0:
+                return
+            header = self._table.horizontalHeader()
+            header_fm = header.fontMetrics()
+            content_fm = self._table.fontMetrics()
+
+            desired: dict[int, int] = {}
+            for col in range(col_count):
+                base = self._min_widths.get(col, 90)
+                header_item = self._table.horizontalHeaderItem(col)
+                if header_item is not None:
+                    # Garante cabeçalho legível com respiro para padding e seta de ordenação
+                    hdr_w = header_fm.horizontalAdvance(header_item.text()) + 28
+                    base = max(base, hdr_w)
+
+                if col in self._fit_content_cols:
+                    for row in range(self._table.rowCount()):
+                        item = self._table.item(row, col)
+                        if item is not None and item.text():
+                            cell_w = content_fm.horizontalAdvance(item.text()) + 24
+                            if cell_w > base:
+                                base = cell_w
+                desired[col] = base
+
+            viewport = self._table.viewport()
+            if not isValid(viewport):
+                return
+            viewport_w = viewport.width()
+            visible_cols = [c for c in range(col_count) if not self._table.isColumnHidden(c)]
+            total_w = sum(desired[c] for c in visible_cols)
+
+            stretch_target = self._stretch_col
+            if stretch_target is not None and (
+                not (0 <= stretch_target < col_count) or self._table.isColumnHidden(stretch_target)
+            ):
+                stretch_target = visible_cols[0] if visible_cols else None
+
+            if stretch_target is not None and viewport_w > total_w:
+                desired[stretch_target] += viewport_w - total_w
+
+            for col, width in desired.items():
+                if not self._table.isColumnHidden(col):
+                    self._table.setColumnWidth(col, width)
+        except RuntimeError:
+            return
+        finally:
+            self._adjusting = False
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802
+        if not isValid(self) or not isValid(self._table):
+            return False
+        try:
+            viewport = self._table.viewport()
+            if isValid(viewport) and watched is viewport and event.type() in (
+                QEvent.Type.Resize,
+                QEvent.Type.Show,
+            ):
+                self.rebalance()
+            return super().eventFilter(watched, event)
+        except RuntimeError:
+            return False
+
+
+# Folga para as margens internas da célula (texto + foco), em pixels.
+_CELL_TEXT_MARGIN = 10
+
+
+def elided_text_tooltip(view: QAbstractItemView, index: QModelIndex) -> str | None:
+    """Texto inteiro da célula quando ele não cabe e aparece cortado com reticências (Inc 150).
+
+    Devolve None quando o texto cabe ou quando a célula já tem dica própria.
+    """
+    if not index.isValid() or index.data(Qt.ItemDataRole.ToolTipRole):
+        return None
+    text = index.data(Qt.ItemDataRole.DisplayRole)
+    if text is None or not str(text):
+        return None
+    text = str(text)
+    available = view.visualRect(index).width() - _CELL_TEXT_MARGIN
+    if view.fontMetrics().horizontalAdvance(text) <= available:
+        return None
+    return text
+
+
+class ElidedTextTooltipDelegate(QStyledItemDelegate):
+    """Mostra o texto inteiro na dica quando a célula o corta com reticências."""
+
+    def helpEvent(self, event, view, option, index):  # noqa: N802 - assinatura do Qt
+        if event.type() == QEvent.Type.ToolTip:
+            text = elided_text_tooltip(view, index)
+            if text is not None:
+                QToolTip.showText(event.globalPos(), text, view)
+                return True
+        return super().helpEvent(event, view, option, index)
+
+
+def configure_responsive_table(
+    table: QTableWidget,
+    min_widths: dict[int, int],
+    *,
+    fit_content_cols: Iterable[int] = (),
+    stretch_col: int | None = None,
+) -> None:
+    """Configura tabela com larguras mínimas garantidas, sem esmagamento em 980x620 e scroll horizontal sob demanda."""
+    header = table.horizontalHeader()
+    header.setStretchLastSection(False)
+    header.setMinimumSectionSize(min(min_widths.values(), default=75))
+    for col in range(table.columnCount()):
+        header.setSectionResizeMode(col, QHeaderView.ResizeMode.Interactive)
+
+    table.setTextElideMode(Qt.TextElideMode.ElideRight)
+    if type(table.itemDelegate()) is QStyledItemDelegate:
+        table.setItemDelegate(ElidedTextTooltipDelegate(table))
+    table.setHorizontalScrollMode(QTableWidget.ScrollMode.ScrollPerPixel)
+    table.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+
+    existing = getattr(table, "_responsive_col_filter", None)
+    if existing is not None:
+        table.viewport().removeEventFilter(existing)
+
+    filt = _ResponsiveColumnFilter(
+        table=table,
+        min_widths=min_widths,
+        fit_content_cols=set(fit_content_cols),
+        stretch_col=stretch_col,
+    )
+    table._responsive_col_filter = filt  # type: ignore[attr-defined]
+    table.viewport().installEventFilter(filt)
+    filt.rebalance()
+
+
+def finalize_table_display(table: QTableWidget) -> None:
+    """Aplica tooltips completos em todas as células preenchidas e reequilibra larguras de coluna."""
+    for row in range(table.rowCount()):
+        for col in range(table.columnCount()):
+            item = table.item(row, col)
+            if item is not None and item.text() and not item.toolTip():
+                item.setToolTip(item.text())
+    filt = getattr(table, "_responsive_col_filter", None)
+    if filt is not None:
+        filt.rebalance()

@@ -1,0 +1,341 @@
+"""Repositório de lançamentos e categorias financeiras."""
+
+from datetime import date
+from decimal import Decimal
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from coopera.domain.calculations import calculate_balance, sum_expenses, sum_income
+from coopera.domain.entities import FinancialCategory, FinancialTransaction, ensure_utc
+from coopera.domain.exceptions import SyncHeadMismatchError
+from coopera.domain.value_objects import PaymentMethod, SyncOperation, SyncStatus, TransactionType
+from coopera.infrastructure.database.models import FinancialCategoryModel, FinancialTransactionModel
+from coopera.infrastructure.repositories.base_repo import BaseRepository
+
+
+class FinanceRepository(BaseRepository):
+    """Repositório para movimentações financeiras e plano de categorias."""
+
+    def _to_domain_category(self, model: FinancialCategoryModel) -> FinancialCategory:
+        return FinancialCategory(
+            id=model.id,
+            created_at=ensure_utc(model.created_at),
+            updated_at=ensure_utc(model.updated_at),
+            deleted_at=ensure_utc(model.deleted_at),
+            version=model.version,
+            device_id=model.device_id,
+            sync_status=SyncStatus(model.sync_status) if model.sync_status in SyncStatus._value2member_map_ else SyncStatus.LOCAL_ONLY,
+            name=model.name,
+            category_type=TransactionType(model.category_type) if model.category_type in TransactionType._value2member_map_ else TransactionType.ENTRADA,
+            is_active=model.is_active,
+        )
+
+    def _to_model_category(self, entity: FinancialCategory) -> FinancialCategoryModel:
+        return FinancialCategoryModel(
+            id=entity.id,
+            created_at=entity.created_at,
+            updated_at=entity.updated_at,
+            deleted_at=entity.deleted_at,
+            version=entity.version,
+            device_id=entity.device_id,
+            sync_status=entity.sync_status.value,
+            name=entity.name,
+            category_type=entity.category_type.value,
+            is_active=entity.is_active,
+        )
+
+    def _to_domain_transaction(self, model: FinancialTransactionModel) -> FinancialTransaction:
+        return FinancialTransaction(
+            id=model.id,
+            created_at=ensure_utc(model.created_at),
+            updated_at=ensure_utc(model.updated_at),
+            deleted_at=ensure_utc(model.deleted_at),
+            version=model.version,
+            device_id=model.device_id,
+            sync_status=SyncStatus(model.sync_status) if model.sync_status in SyncStatus._value2member_map_ else SyncStatus.LOCAL_ONLY,
+            transaction_date=model.transaction_date,
+            description=model.description,
+            amount=Decimal(str(model.amount)),
+            transaction_type=TransactionType(model.transaction_type) if model.transaction_type in TransactionType._value2member_map_ else TransactionType.ENTRADA,
+            category_id=model.category_id,
+            member_id=model.member_id,
+            payment_method=PaymentMethod(model.payment_method) if model.payment_method in PaymentMethod._value2member_map_ else PaymentMethod.DINHEIRO,
+            cost_center=model.cost_center,
+            notes=model.notes,
+            responsible_user=model.responsible_user,
+        )
+
+    def _to_model_transaction(self, entity: FinancialTransaction) -> FinancialTransactionModel:
+        return FinancialTransactionModel(
+            id=entity.id,
+            created_at=entity.created_at,
+            updated_at=entity.updated_at,
+            deleted_at=entity.deleted_at,
+            version=entity.version,
+            device_id=entity.device_id,
+            sync_status=entity.sync_status.value,
+            transaction_date=entity.transaction_date,
+            description=entity.description,
+            amount=entity.amount,
+            transaction_type=entity.transaction_type.value,
+            category_id=entity.category_id,
+            member_id=entity.member_id,
+            payment_method=entity.payment_method.value,
+            cost_center=entity.cost_center,
+            notes=entity.notes,
+            responsible_user=entity.responsible_user,
+        )
+
+    # --- Categorias ---
+
+    def ensure_default_categories(self, session: Session | None = None) -> None:
+        """Inicializa categorias padrão se ainda não existirem."""
+        sess = self._get_session(session)
+        is_external = session is not None
+        stmt = select(func.count(FinancialCategoryModel.id))
+        count = sess.execute(stmt).scalar_one()
+        if count > 0:
+            return
+
+        defaults = [
+            # Entradas
+            FinancialCategory(name="Venda de Produtos Florestais/Agroflorestais", category_type=TransactionType.ENTRADA),
+            FinancialCategory(name="Taxa de Administração / Mensalidade", category_type=TransactionType.ENTRADA),
+            FinancialCategory(name="Captação de Fomento / Doação", category_type=TransactionType.ENTRADA),
+            FinancialCategory(name="Prestação de Serviços Comunitários", category_type=TransactionType.ENTRADA),
+            FinancialCategory(name="Outras Receitas", category_type=TransactionType.ENTRADA),
+            # Saídas
+            FinancialCategory(name="Aquisição de Insumos e Sementes", category_type=TransactionType.SAIDA),
+            FinancialCategory(name="Transporte, Logística e Frete", category_type=TransactionType.SAIDA),
+            FinancialCategory(name="Combustíveis e Lubrificantes", category_type=TransactionType.SAIDA),
+            FinancialCategory(name="Manutenção de Equipamentos e Maquinário", category_type=TransactionType.SAIDA),
+            FinancialCategory(name="Despesas Administrativas e Cartorárias", category_type=TransactionType.SAIDA),
+            FinancialCategory(name="Capacitações e Diárias de Campo", category_type=TransactionType.SAIDA),
+            FinancialCategory(name="Outras Despesas Operacionais", category_type=TransactionType.SAIDA),
+        ]
+
+        for cat in defaults:
+            ctx = self.prepare_sync_mutation(
+                entity_type="FinancialCategory",
+                entity_id=cat.id,
+                operation=SyncOperation.CREATE,
+                session=sess,
+            )
+            model = self._to_model_category(cat)
+            sess.add(model)
+            self.complete_sync_mutation(ctx, new_data=model, session=sess)
+        if not is_external:
+            sess.commit()
+        else:
+            sess.flush()
+
+    def list_categories(
+        self,
+        category_type: TransactionType | None = None,
+        session: Session | None = None,
+    ) -> list[FinancialCategory]:
+        """Lista categorias ativas."""
+        sess = self._get_session(session)
+        self.ensure_default_categories(session=session)
+        stmt = select(FinancialCategoryModel).where(
+            FinancialCategoryModel.deleted_at.is_(None),
+            FinancialCategoryModel.is_active.is_(True),
+        )
+        if category_type:
+            stmt = stmt.where(FinancialCategoryModel.category_type == category_type.value)
+        stmt = stmt.order_by(FinancialCategoryModel.name.asc())
+        models = sess.execute(stmt).scalars().all()
+        return [self._to_domain_category(m) for m in models]
+
+    def add_category(self, category: FinancialCategory, commit: bool = True) -> FinancialCategory:
+        """Cria uma nova categoria financeira."""
+        ctx = self.prepare_sync_mutation(
+            entity_type="FinancialCategory",
+            entity_id=category.id,
+            operation=SyncOperation.CREATE,
+        )
+        model = self._to_model_category(category)
+        self.session.add(model)
+        self.complete_sync_mutation(ctx, new_data=model)
+        if commit:
+            self.session.commit()
+            self.session.refresh(model)
+        else:
+            self.session.flush()
+        return self._to_domain_category(model)
+
+    def update_category(self, category: FinancialCategory, commit: bool = True) -> FinancialCategory:
+        """Atualiza uma categoria financeira existente."""
+        model = self.session.get(FinancialCategoryModel, category.id)
+        if not model:
+            raise ValueError(f"Categoria financeira {category.id} não encontrada.")
+
+        if category.version < model.version:
+            raise SyncHeadMismatchError(
+                f"Versão da entidade ({category.version}) é inferior à versão atual no banco ({model.version})."
+            )
+
+        base_ver = model.version
+        new_ver = base_ver + 1
+
+        op = SyncOperation.DELETE if category.deleted_at is not None else SyncOperation.UPDATE
+        ctx = self.prepare_sync_mutation(
+            entity_type="FinancialCategory",
+            entity_id=category.id,
+            operation=op,
+            current_data=model,
+            base_version=base_ver,
+        )
+
+        model.name = category.name
+        model.category_type = category.category_type.value if hasattr(category.category_type, "value") else str(category.category_type)
+        model.is_active = category.is_active
+        model.version = new_ver
+        category.version = new_ver
+        model.updated_at = category.updated_at
+        model.deleted_at = category.deleted_at
+
+        self.complete_sync_mutation(ctx, new_data=model, new_version=new_ver)
+        if commit:
+            self.session.commit()
+            self.session.refresh(model)
+        else:
+            self.session.flush()
+        return self._to_domain_category(model)
+
+    def get_category_by_id(self, category_id: str) -> FinancialCategory | None:
+        """Busca categoria por ID."""
+        model = self.session.get(FinancialCategoryModel, category_id)
+        return self._to_domain_category(model) if model else None
+
+    # --- Transações ---
+
+    def add_transaction(
+        self,
+        transaction: FinancialTransaction,
+        commit: bool = True,
+        session: Session | None = None,
+    ) -> FinancialTransaction:
+        """Salva uma nova transação financeira."""
+        sess = self._get_session(session)
+        is_external = session is not None
+        ctx = self.prepare_sync_mutation(
+            entity_type="FinancialTransaction",
+            entity_id=transaction.id,
+            operation=SyncOperation.CREATE,
+            session=sess,
+        )
+        model = self._to_model_transaction(transaction)
+        sess.add(model)
+        self.complete_sync_mutation(ctx, new_data=model, session=sess)
+        if commit and not is_external:
+            sess.commit()
+            sess.refresh(model)
+        else:
+            sess.flush()
+        return self._to_domain_transaction(model)
+
+    def update_transaction(self, transaction: FinancialTransaction, commit: bool = True) -> FinancialTransaction:
+        """Atualiza uma transação financeira existente."""
+        model = self.session.get(FinancialTransactionModel, transaction.id)
+        if not model:
+            raise ValueError(f"Transação financeira {transaction.id} não encontrada.")
+
+        if transaction.version < model.version:
+            raise SyncHeadMismatchError(
+                f"Versão da entidade ({transaction.version}) é inferior à versão atual no banco ({model.version})."
+            )
+
+        base_ver = model.version
+        new_ver = base_ver + 1
+
+        op = SyncOperation.DELETE if transaction.deleted_at is not None else SyncOperation.UPDATE
+        ctx = self.prepare_sync_mutation(
+            entity_type="FinancialTransaction",
+            entity_id=transaction.id,
+            operation=op,
+            current_data=model,
+            base_version=base_ver,
+        )
+        model.transaction_date = transaction.transaction_date
+        model.description = transaction.description
+        model.amount = transaction.amount
+        model.transaction_type = transaction.transaction_type.value if hasattr(transaction.transaction_type, "value") else str(transaction.transaction_type)
+        model.category_id = transaction.category_id
+        model.member_id = transaction.member_id
+        model.payment_method = transaction.payment_method.value if hasattr(transaction.payment_method, "value") else str(transaction.payment_method)
+        model.cost_center = transaction.cost_center
+        model.notes = transaction.notes
+        model.responsible_user = transaction.responsible_user
+        model.version = new_ver
+        transaction.version = new_ver
+        model.updated_at = transaction.updated_at
+        model.deleted_at = transaction.deleted_at
+
+        self.complete_sync_mutation(ctx, new_data=model, new_version=new_ver)
+        if commit:
+            self.session.commit()
+            self.session.refresh(model)
+        else:
+            self.session.flush()
+        return self._to_domain_transaction(model)
+
+    def get_transaction_by_id(self, tx_id: str) -> FinancialTransaction | None:
+        """Busca transação pelo UUID."""
+        stmt = select(FinancialTransactionModel).where(
+            FinancialTransactionModel.id == tx_id,
+            FinancialTransactionModel.deleted_at.is_(None),
+        )
+        model = self.session.execute(stmt).scalar_one_or_none()
+        return self._to_domain_transaction(model) if model else None
+
+    def list_transactions(
+        self,
+        start_date: date | None = None,
+        end_date: date | None = None,
+        tx_type: TransactionType | None = None,
+        category_id: str | None = None,
+    ) -> list[FinancialTransaction]:
+        """Lista transações com filtros de data, tipo e categoria."""
+        stmt = select(FinancialTransactionModel).where(FinancialTransactionModel.deleted_at.is_(None))
+
+        if start_date:
+            stmt = stmt.where(FinancialTransactionModel.transaction_date >= start_date)
+        if end_date:
+            stmt = stmt.where(FinancialTransactionModel.transaction_date <= end_date)
+        if tx_type:
+            stmt = stmt.where(FinancialTransactionModel.transaction_type == tx_type.value)
+        if category_id:
+            stmt = stmt.where(FinancialTransactionModel.category_id == category_id)
+
+        stmt = stmt.order_by(FinancialTransactionModel.transaction_date.desc(), FinancialTransactionModel.created_at.desc())
+        models = self.session.execute(stmt).scalars().all()
+        return [self._to_domain_transaction(m) for m in models]
+
+    def get_recent_transactions(self, limit: int = 10) -> list[FinancialTransaction]:
+        """Retorna os lançamentos mais recentes."""
+        stmt = (
+            select(FinancialTransactionModel)
+            .where(FinancialTransactionModel.deleted_at.is_(None))
+            .order_by(FinancialTransactionModel.transaction_date.desc(), FinancialTransactionModel.created_at.desc())
+            .limit(limit)
+        )
+        models = self.session.execute(stmt).scalars().all()
+        return [self._to_domain_transaction(m) for m in models]
+
+    def get_period_totals(self, start_date: date, end_date: date) -> tuple[Decimal, Decimal, Decimal]:
+        """Retorna (receitas, despesas, saldo) calculados exatamente com Decimal para o período."""
+        txs = self.list_transactions(start_date=start_date, end_date=end_date)
+        income = sum_income(txs)
+        expenses = sum_expenses(txs)
+        balance = calculate_balance(income, expenses)
+        return income, expenses, balance
+
+    def get_monthly_totals(self, year: int, month: int) -> tuple[Decimal, Decimal, Decimal]:
+        """Retorna (receitas, despesas, saldo) do mês específico."""
+        import calendar
+        _, last_day = calendar.monthrange(year, month)
+        start_date = date(year, month, 1)
+        end_date = date(year, month, last_day)
+        return self.get_period_totals(start_date, end_date)

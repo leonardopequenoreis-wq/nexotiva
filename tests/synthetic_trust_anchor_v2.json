@@ -1,0 +1,59 @@
+{
+  "schema_version": "coopera.b01r.trust_anchor.v2",
+  "purpose": "SYNTHETIC_REGRESSION_PROBE_ONLY",
+  "anchor_epoch": 2,
+  "min_key_epoch": 2,
+  "approved_controller_id": "synthetic_controller_b01r_v2",
+  "revoked_key_ids": [
+    "synthetic-es256-revoked-v1"
+  ],
+  "keys": [
+    {
+      "key_id": "synthetic-es256-active-v2",
+      "alg": "ES256",
+      "key_epoch": 2,
+      "status": "ACTIVE",
+      "not_before_utc": "2026-01-01T00:00:00Z",
+      "not_after_utc": "2030-01-01T00:00:00Z",
+      "public_key_p256_x962_b64url": "BH_Nzidw9sRdQYPL7m_bS3tYBzM1e-nvE7rPbjx70VRFx_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0"
+    },
+    {
+      "key_id": "synthetic-es256-grace-v1",
+      "alg": "ES256",
+      "key_epoch": 2,
+      "status": "GRACE_VERIFY_ONLY",
+      "not_before_utc": "2026-01-01T00:00:00Z",
+      "not_after_utc": "2030-01-01T00:00:00Z",
+      "public_key_p256_x962_b64url": "BPVjuJaAYH40pSenh4w_ZrssjgNrmw3FjN_t7Y98mN4Ienvb4HpsGO_O74OmmasuDu7fE3xh0JOc8yTW45LLqtk"
+    },
+    {
+      "key_id": "synthetic-es256-revoked-v1",
+      "alg": "ES256",
+      "key_epoch": 1,
+      "status": "REVOKED",
+      "not_before_utc": "2025-01-01T00:00:00Z",
+      "not_after_utc": "2030-01-01T00:00:00Z",
+      "public_key_p256_x962_b64url": "BP-R27Y3BrpcKmmqxb8XrVXkhmbo4AHC0xV8w2ep9X0Fi3SkHuqq5Av3-ZIeeAR9dIU_PtHarqaQnsbxKfWfwHg"
+    }
+  ],
+  "pinned_policy": {
+    "allowed_plugins": "NONE_AUTOLOAD",
+    "issuer_kind": "SYNTHETIC_CONTROLLER",
+    "max_launch_ttl_seconds": 60,
+    "python_flags": [
+      "-I",
+      "-S",
+      "-B"
+    ],
+    "require_non_admin_token": true,
+    "required_job_limits": {
+      "breakaway_allowed": false,
+      "kill_on_close": true,
+      "max_active_process_limit": 1,
+      "max_job_memory_limit_bytes": 2147483648,
+      "max_process_memory_limit_bytes": 1073741824
+    },
+    "required_network_mode": "BLOCKED"
+  },
+  "pinned_policy_digest_sha256": "6ddffb4bea206421265d21cab2bddcdff6598d1d8856d8620fb3764c5a366b68"
+}

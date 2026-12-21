@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 90" width="600" height="90" role="img" aria-label="Elemento gráfico de apoio Nexotiva">
+  <defs>
+    <linearGradient id="nexWaveA" x1="0%" y1="50%" x2="100%" y2="50%">
+      <stop offset="0%" stop-color="#0B5FA5"/>
+      <stop offset="38%" stop-color="#008D91"/>
+      <stop offset="70%" stop-color="#2E8B57"/>
+      <stop offset="100%" stop-color="#A7D400"/>
+    </linearGradient>
+    <linearGradient id="nexWaveB" x1="0%" y1="50%" x2="100%" y2="50%">
+      <stop offset="0%" stop-color="#008D91" stop-opacity="0.65"/>
+      <stop offset="55%" stop-color="#2E8B57" stop-opacity="0.75"/>
+      <stop offset="100%" stop-color="#A7D400" stop-opacity="0.90"/>
+    </linearGradient>
+  </defs>
+  <path d="M 0,68 C 110,32 210,78 340,48 C 445,24 525,14 600,18 L 600,40 C 520,38 435,54 335,72 C 215,92 115,52 0,72 Z" fill="url(#nexWaveA)"/>
+  <path d="M 40,74 C 155,44 260,84 395,50 C 485,28 550,24 600,26 L 600,36 C 545,32 480,42 390,62 C 260,90 160,54 40,76 Z" fill="url(#nexWaveB)"/>
+</svg>

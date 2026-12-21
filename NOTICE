@@ -1,0 +1,29 @@
+Nexotiva (anteriormente denominado COOPERA)
+Copyright 2026 Leonardo Pequeno Reis
+
+This product is licensed under the Apache License, Version 2.0 (the "License");
+you may not use this software except in compliance with the License.
+You may obtain a copy of the License at:
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+-------------------------------------------------------------------------------
+Third-Party Components Notice
+-------------------------------------------------------------------------------
+
+This software uses third-party open-source libraries, each governed by its own
+license terms:
+
+1. PySide6 / shiboken6 (Qt for Python)
+   License: GNU Lesser General Public License v3.0 (LGPL-3.0-only)
+   Source: https://code.qt.io/cgit/pyside/pyside-setup.git/
+   Note: When redistributing compiled binary packages (e.g., via PyInstaller),
+   preserve dynamic linking (--onedir) and include a copy of the LGPLv3 license
+   so recipients may relink or replace the Qt/PySide6 shared libraries.
+
+2. SQLAlchemy — MIT License (https://www.sqlalchemy.org/)
+3. Alembic — MIT License (https://alembic.sqlalchemy.org/)
+4. openpyxl — MIT License (https://openpyxl.readthedocs.io/)
+5. rfc8785 — Apache License 2.0 (https://github.com/trailofbits/rfc8785.py)
+6. Montserrat Font Family — SIL Open Font License 1.1 (https://github.com/JulietaUla/Montserrat)
+   License text included in LICENSES/OFL-1.1-Montserrat.txt.

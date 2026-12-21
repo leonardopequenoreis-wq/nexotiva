@@ -1,0 +1,264 @@
+"""Serviço de aplicação para gestão de operadores e perfis de acesso."""
+
+from datetime import UTC, datetime
+
+from coopera.application.dtos import UserCreateDTO, UserDTO, UserUpdateDTO
+from coopera.application.session_context import SessionContext
+from coopera.domain.entities import User
+from coopera.domain.exceptions import (
+    CannotDeactivateLastAdminError,
+    CannotDemoteLastAdminError,
+    DuplicateEntityError,
+    EntityNotFoundError,
+)
+from coopera.domain.value_objects import AuditAction, Permission, UserRole
+from coopera.infrastructure.repositories.audit_repo import AuditRepository
+from coopera.infrastructure.repositories.user_repo import UserRepository
+from coopera.infrastructure.security.password_hasher import PasswordHasher
+
+
+class UserService:
+    """Orquestra operações de cadastro, alteração e salvaguarda das invariantes de usuários."""
+
+    def __init__(
+        self,
+        user_repo: UserRepository | None = None,
+        audit_repo: AuditRepository | None = None,
+    ):
+        self.user_repo = user_repo or UserRepository()
+        self.audit_repo = audit_repo or AuditRepository(session=self.user_repo.session)
+
+    def _to_dto(self, user: User) -> UserDTO:
+        return UserDTO(
+            id=user.id,
+            username=user.username,
+            full_name=user.full_name,
+            role=user.role,
+            is_active=user.is_active,
+            must_change_password=user.must_change_password,
+            last_login_at=user.last_login_at,
+            created_at=user.created_at,
+        )
+
+    def list_users(self, include_inactive: bool = True) -> list[UserDTO]:
+        """Lista todos os operadores cadastrados (requer USER_MANAGE)."""
+        SessionContext.require_permission(Permission.USER_MANAGE)
+        return [self._to_dto(u) for u in self.user_repo.list_all(include_inactive=include_inactive)]
+
+    def get_user(self, user_id: str) -> UserDTO | None:
+        """Busca operador pelo ID (requer USER_MANAGE)."""
+        SessionContext.require_permission(Permission.USER_MANAGE)
+        user = self.user_repo.get_by_id(user_id)
+        return self._to_dto(user) if user else None
+
+    def create_user(self, dto: UserCreateDTO) -> UserDTO:
+        """Cadastra um novo operador garantindo unicidade case-insensitive e troca de senha compulsória."""
+        SessionContext.require_permission(Permission.USER_MANAGE)
+
+        clean_username = dto.username.strip()
+        existing = self.user_repo.get_by_username(clean_username)
+        if existing:
+            raise DuplicateEntityError(
+                f"Já existe um operador cadastrado com o login '{clean_username}'."
+            )
+
+        pwd = dto.initial_password or dto.password
+        PasswordHasher.validate_password_policy(pwd)
+        hashed_password = PasswordHasher.hash_password(pwd)
+
+        new_user = User(
+            username=clean_username,
+            full_name=dto.full_name.strip(),
+            role=dto.role,
+            password_hash=hashed_password,
+            is_active=True,
+            must_change_password=getattr(dto, "must_change_password", True),
+        )
+        new_user.validate_new_login()
+
+        session = self.user_repo.session
+        try:
+            self.user_repo.begin_write()
+            operator = SessionContext.require_permission(Permission.USER_MANAGE)
+            saved = self.user_repo.add(new_user, commit=False)
+            self.audit_repo.log(
+                action=AuditAction.CREATE,
+                entity_name="User",
+                entity_id=saved.id,
+                user=operator.username,
+                user_id=operator.id,
+                details={
+                    "username": saved.username,
+                    "full_name": saved.full_name,
+                    "role": saved.role.value,
+                },
+                session=session,
+            )
+            session.commit()
+        except Exception:
+            session.rollback()
+            raise
+
+        return self._to_dto(saved)
+
+    def update_user(self, dto: UserUpdateDTO) -> UserDTO:
+        """Atualiza operador preservando a invariante de que sempre exista um Administrador ativo."""
+        SessionContext.require_permission(Permission.USER_MANAGE)
+
+        session = self.user_repo.session
+        try:
+            self.user_repo.begin_write()
+            operator = SessionContext.require_permission(Permission.USER_MANAGE)
+            user = self.user_repo.get_by_id(dto.id)
+            if not user:
+                raise EntityNotFoundError(f"Operador {dto.id} não encontrado.")
+
+            # Invariante serializada sob BEGIN IMMEDIATE: nunca remove o último Administrador ativo
+            if user.role == UserRole.ADMINISTRADOR and dto.role != UserRole.ADMINISTRADOR:
+                if self.user_repo.count_active_admins() <= 1:
+                    raise CannotDemoteLastAdminError(
+                        "Operação rejeitada: o último Administrador ativo do sistema não pode ter sua função alterada."
+                    )
+            if user.role == UserRole.ADMINISTRADOR and user.is_active and not dto.is_active:
+                if self.user_repo.count_active_admins() <= 1:
+                    raise CannotDeactivateLastAdminError(
+                        "Operação rejeitada: o último Administrador ativo do sistema não pode ser inativado."
+                    )
+
+            user.full_name = dto.full_name.strip()
+            user.role = dto.role
+            user.is_active = dto.is_active
+            user.validate()
+            user.mark_updated()
+
+            saved = self.user_repo.update(user, commit=False)
+            self.audit_repo.log(
+                action=AuditAction.UPDATE,
+                entity_name="User",
+                entity_id=saved.id,
+                user=operator.username,
+                user_id=operator.id,
+                details={
+                    "username": saved.username,
+                    "full_name": saved.full_name,
+                    "role": saved.role.value,
+                    "is_active": saved.is_active,
+                },
+                session=session,
+            )
+            session.commit()
+        except Exception:
+            session.rollback()
+            raise
+
+        return self._to_dto(saved)
+
+    def deactivate_user(self, user_id: str) -> UserDTO:
+        """Inativa operador impedindo desativação do último Administrador ativo."""
+        SessionContext.require_permission(Permission.USER_MANAGE)
+
+        session = self.user_repo.session
+        try:
+            self.user_repo.begin_write()
+            operator = SessionContext.require_permission(Permission.USER_MANAGE)
+            user = self.user_repo.get_by_id(user_id)
+            if not user:
+                raise EntityNotFoundError(f"Operador {user_id} não encontrado.")
+
+            # Invariante 1: último Administrador ativo não pode ser inativado
+            if user.role == UserRole.ADMINISTRADOR and self.user_repo.count_active_admins() <= 1:
+                raise CannotDeactivateLastAdminError(
+                    "Operação rejeitada: o último Administrador ativo do sistema não pode ser desativado."
+                )
+
+            # Invariante 2: não pode inativar a própria conta se for o único administrador
+            if operator.id == user.id and self.user_repo.count_active_admins() <= 1:
+                raise CannotDeactivateLastAdminError(
+                    "Operação rejeitada: você não pode desativar seu próprio acesso de Administrador sendo o único ativo."
+                )
+
+            user.is_active = False
+            user.deleted_at = datetime.now(UTC)
+            user.mark_updated()
+
+            saved = self.user_repo.update(user, commit=False)
+            self.audit_repo.log(
+                action=AuditAction.DEACTIVATE,
+                entity_name="User",
+                entity_id=saved.id,
+                user=operator.username,
+                user_id=operator.id,
+                details={"username": saved.username},
+                session=session,
+            )
+            session.commit()
+        except Exception:
+            session.rollback()
+            raise
+
+        return self._to_dto(saved)
+
+    def activate_user(self, user_id: str) -> UserDTO:
+        """Reativa um operador inativo."""
+        SessionContext.require_permission(Permission.USER_MANAGE)
+
+        session = self.user_repo.session
+        try:
+            self.user_repo.begin_write()
+            operator = SessionContext.require_permission(Permission.USER_MANAGE)
+            user = self.user_repo.get_by_id(user_id)
+            if not user:
+                raise EntityNotFoundError(f"Operador {user_id} não encontrado.")
+            user.is_active = True
+            user.deleted_at = None
+            user.mark_updated()
+
+            saved = self.user_repo.update(user, commit=False)
+            self.audit_repo.log(
+                action=AuditAction.ACTIVATE,
+                entity_name="User",
+                entity_id=saved.id,
+                user=operator.username,
+                user_id=operator.id,
+                details={"username": saved.username},
+                session=session,
+            )
+            session.commit()
+        except Exception:
+            session.rollback()
+            raise
+
+        return self._to_dto(saved)
+
+    def reset_password(self, user_id: str, temporary_password: str) -> UserDTO:
+        """Redefine a senha de um operador atribuindo senha temporária e exigindo troca no próximo login."""
+        SessionContext.require_permission(Permission.USER_MANAGE)
+
+        session = self.user_repo.session
+        try:
+            self.user_repo.begin_write()
+            operator = SessionContext.require_permission(Permission.USER_MANAGE)
+            user = self.user_repo.get_by_id(user_id)
+            if not user:
+                raise EntityNotFoundError(f"Operador {user_id} não encontrado.")
+            PasswordHasher.validate_password_policy(temporary_password)
+            user.password_hash = PasswordHasher.hash_password(temporary_password)
+            user.must_change_password = True
+            user.mark_updated()
+
+            saved = self.user_repo.update(user, commit=False)
+            self.audit_repo.log(
+                action=AuditAction.PASSWORD_CHANGE,
+                entity_name="User",
+                entity_id=saved.id,
+                user=operator.username,
+                user_id=operator.id,
+                details={"user_id": saved.id, "event": "admin_reset"},
+                session=session,
+            )
+            session.commit()
+        except Exception:
+            session.rollback()
+            raise
+
+        return self._to_dto(saved)

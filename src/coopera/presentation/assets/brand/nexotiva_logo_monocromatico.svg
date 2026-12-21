@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 380 96" width="380" height="96" role="img" aria-label="Nexotiva (versão monocromática)">
+  <g transform="translate(6, 2) scale(0.72)">
+    <path d="M 10,104 C 19,104 27,100 32,89 L 50,51 C 54,42 59,36 65,33 C 55,21 40,23 32,38 L 10,88 C 7,96 6,104 10,104 Z" fill="#1E293B"/>
+    <path d="M 74,93 C 85,100 98,95 105,79 L 121,36 C 124,28 124,23 116,23 C 105,23 97,30 92,42 L 79,74 C 76,81 74,88 74,93 Z" fill="#1E293B"/>
+    <path d="M 41,27 C 51,23 62,27 69,40 L 84,68 C 89,77 95,82 103,80 C 94,98 76,103 65,86 L 47,54 C 42,45 36,38 34,34 C 36,31 38,29 41,27 Z" fill="#475569" stroke="#FFFFFF" stroke-width="2.2" stroke-linejoin="round"/>
+  </g>
+  <text x="110" y="65" font-family="'Montserrat', 'Segoe UI', Arial, sans-serif" font-size="52" font-weight="700" letter-spacing="-0.6" fill="#1E293B">Nexotiva</text>
+</svg>

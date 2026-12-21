@@ -1,0 +1,634 @@
+"""Serviço de Entregas Parciais e Devoluções de Venda (I3 — F24).
+
+Suporta contratos com entregas fracionadas (`SaleService.create_sale(..., defer_stock_exit=True)`)
+e devoluções parciais ou integrais de itens entregues, sempre com reconciliação
+exata em `Decimal`, idempotência por `command_id` e baixa/retorno atômico no Kardex.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from datetime import date
+from decimal import Decimal
+from uuid import uuid4
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from coopera.application.automatic_contribution_service import assess_sale_delivery_acceptance
+from coopera.application.contract_fulfillment_service import (
+    REJECTION_SOURCE_SALE_DELIVERY,
+    active_link_for_sale_item,
+    apply_acceptance_to_contract,
+    destined_for_delivery,
+)
+from coopera.application.dtos import (
+    SaleDeliveryCreateDTO,
+    SaleDeliveryDTO,
+    SaleItemDeliverySummaryDTO,
+)
+from coopera.application.session_context import SessionContext
+from coopera.application.sync.local_mutation_coordinator import LocalSyncMutationCoordinator
+from coopera.domain.entities import InventoryMovement, utc_now
+from coopera.domain.exceptions import EntityNotFoundError, ValidationError
+from coopera.domain.value_objects import (
+    AuditAction,
+    MovementType,
+    Permission,
+    RejectionDestination,
+    SaleDeliveryType,
+    SaleStatus,
+    StockReservationStatus,
+    SyncStatus,
+)
+from coopera.infrastructure.database.connection import get_session_factory
+from coopera.infrastructure.database.models import (
+    DeliveryRejectionDestinationModel,
+    InventoryMovementModel,
+    SaleDeliveryModel,
+    SaleItemModel,
+    SaleModel,
+    StockReservationModel,
+)
+from coopera.infrastructure.repositories.audit_repo import AuditRepository
+from coopera.infrastructure.repositories.inventory_repo import InventoryRepository
+from coopera.utils.validators import parse_quantity
+
+ZERO_QTY = Decimal("0.000")
+
+
+class SaleDeliveryService:
+    """Controle de entregas parciais, devoluções e saldo pendente de contratos de venda."""
+
+    def __init__(
+        self,
+        inventory_repo: InventoryRepository | None = None,
+        audit_repo: AuditRepository | None = None,
+        session_factory: Callable[[], Session] | None = None,
+    ):
+        self.inventory_repo = inventory_repo or InventoryRepository()
+        self.audit_repo = audit_repo or AuditRepository(session=self.inventory_repo.session)
+        self._session_factory = session_factory
+
+    def _create_session(self) -> Session:
+        factory = self._session_factory or get_session_factory()
+        return factory()
+
+    @staticmethod
+    def _to_dto(row: SaleDeliveryModel) -> SaleDeliveryDTO:
+        return SaleDeliveryDTO(
+            id=row.id,
+            command_id=row.command_id,
+            sale_id=row.sale_id,
+            sale_item_id=row.sale_item_id,
+            product_id=row.product_id,
+            delivery_type=SaleDeliveryType(row.delivery_type),
+            quantity=Decimal(str(row.quantity)).quantize(Decimal("0.001")),
+            unit=row.unit,
+            delivery_date=row.delivery_date,
+            document_reference=row.document_reference,
+            notes=row.notes,
+            inventory_movement_id=row.inventory_movement_id,
+            recorded_by=row.recorded_by,
+            accepted_quantity=(
+                None if row.accepted_quantity is None else Decimal(str(row.accepted_quantity)).quantize(Decimal("0.001"))
+            ),
+            rejected_quantity=(
+                None if row.rejected_quantity is None else Decimal(str(row.rejected_quantity)).quantize(Decimal("0.001"))
+            ),
+            rejection_destination=(
+                None if row.rejection_destination is None else RejectionDestination(row.rejection_destination)
+            ),
+        )
+
+    @staticmethod
+    def _parse_accepted(value) -> Decimal:
+        try:
+            accepted = parse_quantity(value)
+        except ValueError as exc:
+            raise ValidationError("Informe uma quantidade aceita válida.") from exc
+        if accepted < ZERO_QTY:
+            raise ValidationError("A quantidade aceita não pode ser negativa.")
+        return accepted
+
+    def _sale_had_immediate_exit(self, session: Session, sale_id: str, product_id: str) -> bool:
+        """Detecta se a venda já baixou estoque imediatamente em create_sale(defer_stock_exit=False)."""
+        existing = session.execute(
+            select(InventoryMovementModel.id)
+            .where(
+                InventoryMovementModel.reference_type == "SALE",
+                InventoryMovementModel.reference_id == sale_id,
+                InventoryMovementModel.product_id == product_id,
+                InventoryMovementModel.movement_type == MovementType.EXIT_SALE.value,
+                InventoryMovementModel.deleted_at.is_(None),
+            )
+            .limit(1)
+        ).scalar_one_or_none()
+        return existing is not None
+
+    def _compute_item_summary(
+        self, session: Session, sale_item: SaleItemModel
+    ) -> SaleItemDeliverySummaryDTO:
+        ordered = Decimal(str(sale_item.quantity)).quantize(Decimal("0.001"))
+        rows = session.execute(
+            select(SaleDeliveryModel).where(
+                SaleDeliveryModel.sale_item_id == sale_item.id,
+                SaleDeliveryModel.deleted_at.is_(None),
+            )
+        ).scalars().all()
+        # A05 (R1): com aceite registrado, só o aceito conta como entregue; o recusado não cancela
+        # o compromisso e volta a ficar pendente de entrega. Sem aceite registrado, vale a quantidade.
+        delivered = sum(
+            (
+                Decimal(str(r.accepted_quantity if r.accepted_quantity is not None else r.quantity))
+                for r in rows
+                if r.delivery_type == SaleDeliveryType.DELIVERY.value
+            ),
+            ZERO_QTY,
+        ).quantize(Decimal("0.001"))
+        rejected = sum(
+            (
+                Decimal(str(r.rejected_quantity))
+                for r in rows
+                if r.delivery_type == SaleDeliveryType.DELIVERY.value and r.rejected_quantity is not None
+            ),
+            ZERO_QTY,
+        ).quantize(Decimal("0.001"))
+        returned = sum(
+            (Decimal(str(r.quantity)) for r in rows if r.delivery_type == SaleDeliveryType.RETURN.value),
+            ZERO_QTY,
+        ).quantize(Decimal("0.001"))
+
+        if self._sale_had_immediate_exit(session, sale_item.sale_id, sale_item.product_id):
+            delivered = (delivered + ordered).quantize(Decimal("0.001"))
+
+        net_delivered = (delivered - returned).quantize(Decimal("0.001"))
+        pending = (ordered - net_delivered).quantize(Decimal("0.001"))
+        if pending < ZERO_QTY:
+            pending = ZERO_QTY
+        return SaleItemDeliverySummaryDTO(
+            sale_id=sale_item.sale_id,
+            sale_item_id=sale_item.id,
+            product_id=sale_item.product_id,
+            unit=sale_item.unit,
+            ordered_quantity=ordered,
+            delivered_quantity=delivered,
+            returned_quantity=returned,
+            net_delivered_quantity=net_delivered,
+            pending_quantity=pending,
+            rejected_quantity=rejected,
+        )
+
+    def record_event(self, dto: SaleDeliveryCreateDTO) -> SaleDeliveryDTO:
+        """Registra entrega parcial (`DELIVERY`) ou devolução (`RETURN`) com baixa/retorno atômico."""
+        SessionContext.require_permission(Permission.SALES_WRITE)
+
+        cmd_id = (dto.command_id or "").strip()
+        if not cmd_id:
+            raise ValidationError("O identificador do comando de entrega/devolução é obrigatório.")
+        if type(dto.delivery_date) is not date:
+            raise ValidationError("Informe uma data válida para a entrega ou devolução.")
+        qty = parse_quantity(dto.quantity)
+        if qty <= ZERO_QTY:
+            raise ValidationError("A quantidade deve ser maior que zero.")
+        accepted: Decimal | None = None
+        if dto.accepted_quantity is not None:
+            if dto.delivery_type != SaleDeliveryType.DELIVERY:
+                raise ValidationError("A quantidade aceita só se informa em entregas, não em devoluções.")
+            accepted = self._parse_accepted(dto.accepted_quantity)
+            if accepted > qty:
+                raise ValidationError(
+                    f"A quantidade aceita ({accepted:.3f}) não pode ser maior que a entregue ({qty:.3f})."
+                )
+
+        operator_name = SessionContext.get_current_username()
+        operator_id = SessionContext.get_current_user_id()
+
+        with self._create_session() as s:
+            try:
+                coordinator = LocalSyncMutationCoordinator(session=s)
+                coordinator.acquire_begin_immediate()
+
+                prior = s.execute(
+                    select(SaleDeliveryModel).where(
+                        SaleDeliveryModel.command_id == cmd_id,
+                        SaleDeliveryModel.deleted_at.is_(None),
+                    )
+                ).scalar_one_or_none()
+                if prior is not None:
+                    if (
+                        prior.sale_item_id != dto.sale_item_id
+                        or prior.delivery_type != dto.delivery_type.value
+                        or Decimal(str(prior.quantity)).quantize(Decimal("0.001")) != qty
+                        or (
+                            accepted is not None
+                            and (
+                                prior.accepted_quantity is None
+                                or Decimal(str(prior.accepted_quantity)).quantize(Decimal("0.001")) != accepted
+                            )
+                        )
+                    ):
+                        raise ValidationError("O identificador do comando já foi usado com outros dados.")
+                    return self._to_dto(prior)
+
+                sale = s.get(SaleModel, dto.sale_id)
+                if sale is None or sale.deleted_at is not None:
+                    raise EntityNotFoundError("Venda não encontrada para entrega/devolução.")
+                if sale.status == SaleStatus.CANCELLED.value:
+                    raise ValidationError("Não é possível registrar entrega ou devolução em venda cancelada.")
+
+                item = s.get(SaleItemModel, dto.sale_item_id)
+                if item is None or item.deleted_at is not None or item.sale_id != sale.id:
+                    raise EntityNotFoundError("Item de venda não encontrado para entrega/devolução.")
+
+                summary = self._compute_item_summary(s, item)
+                event_id = str(uuid4())
+                now = utc_now()
+
+                if dto.delivery_type == SaleDeliveryType.DELIVERY:
+                    if qty > summary.pending_quantity:
+                        raise ValidationError(
+                            f"Quantidade de entrega ({qty:.3f} {item.unit}) excede o saldo pendente do item "
+                            f"({summary.pending_quantity:.3f} {item.unit})."
+                        )
+                    # Se a entrega consome uma reserva específica, desconta essa reserva da validação
+                    res_row = None
+                    if dto.reservation_id is not None:
+                        res_row = s.get(StockReservationModel, dto.reservation_id)
+                        if (
+                            res_row is None
+                            or res_row.deleted_at is not None
+                            or res_row.status != StockReservationStatus.ACTIVE.value
+                            or res_row.product_id != item.product_id
+                        ):
+                            raise ValidationError("Reserva informada não está ativa para este produto.")
+                        if Decimal(str(res_row.quantity)).quantize(Decimal("0.001")) < qty:
+                            raise ValidationError("A quantidade da entrega excede a quantidade da reserva informada.")
+
+                    own_bal = self.inventory_repo.get_balance_by_product(
+                        item.product_id, session=s, unit=item.unit, custody_regime="OWN"
+                    )
+                    other_reserved = self.inventory_repo.get_active_reserved_by_product(
+                        item.product_id,
+                        session=s,
+                        exclude_reservation_id=res_row.id if res_row is not None else None,
+                    )
+                    free_bal = (own_bal - other_reserved).quantize(Decimal("0.001"))
+                    if free_bal < qty:
+                        raise ValidationError(
+                            f"Estoque próprio disponível insuficiente para entrega ({free_bal:.3f} {item.unit})."
+                        )
+
+                    mov = InventoryMovement(
+                        product_id=item.product_id,
+                        movement_type=MovementType.EXIT_SALE,
+                        quantity=qty,
+                        unit=item.unit,
+                        movement_date=dto.delivery_date,
+                        reference_type="SALE_DELIVERY",
+                        reference_id=event_id,
+                        notes=f"Entrega parcial da venda {sale.id[:8]} ({dto.document_reference or 'sem doc.'})",
+                        responsible_user=operator_name,
+                        custody_regime="OWN",
+                    )
+                    mov.validate()
+                    saved_mov = self.inventory_repo.add_movement(mov, commit=False, session=s)
+
+                    if res_row is not None:
+                        rem_res = (Decimal(str(res_row.quantity)) - qty).quantize(Decimal("0.001"))
+                        if rem_res <= ZERO_QTY:
+                            res_row.status = StockReservationStatus.CONSUMED.value
+                        else:
+                            res_row.quantity = rem_res
+                        res_row.updated_at = now
+                        res_row.version += 1
+
+                else:  # RETURN
+                    if active_link_for_sale_item(s, item.id) is not None:
+                        # DECISÃO (11/12/2026, responsável pelo produto: "Manter bloqueado"): devolução
+                        # depois do aceite em item vinculado a contrato fica bloqueada, para não mexer no
+                        # cumprimento do contrato. Recusas entram no aceite.
+                        raise ValidationError(
+                            "Este item de venda está vinculado a um contrato. Registre a recusa na própria "
+                            "entrega (quantidade aceita menor) e a destinação da parte recusada."
+                        )
+                    if qty > summary.net_delivered_quantity:
+                        raise ValidationError(
+                            f"Quantidade devolvida ({qty:.3f} {item.unit}) excede o total líquido entregue "
+                            f"({summary.net_delivered_quantity:.3f} {item.unit})."
+                        )
+                    mov = InventoryMovement(
+                        product_id=item.product_id,
+                        movement_type=MovementType.ENTRY_SALE_RETURN,
+                        quantity=qty,
+                        unit=item.unit,
+                        movement_date=dto.delivery_date,
+                        reference_type="SALE_RETURN",
+                        reference_id=event_id,
+                        notes=f"Devolução da venda {sale.id[:8]} ({dto.document_reference or 'sem doc.'})",
+                        responsible_user=operator_name,
+                        custody_regime="OWN",
+                    )
+                    mov.validate()
+                    saved_mov = self.inventory_repo.add_movement(mov, commit=False, session=s)
+
+                row = SaleDeliveryModel(
+                    id=event_id,
+                    created_at=now,
+                    updated_at=now,
+                    deleted_at=None,
+                    version=1,
+                    device_id=coordinator.device_id,
+                    sync_status=SyncStatus.LOCAL_ONLY.value,
+                    command_id=cmd_id,
+                    sale_id=sale.id,
+                    sale_item_id=item.id,
+                    product_id=item.product_id,
+                    delivery_type=dto.delivery_type.value,
+                    quantity=qty,
+                    unit=item.unit,
+                    delivery_date=dto.delivery_date,
+                    document_reference=(dto.document_reference or "").strip() or None,
+                    notes=(dto.notes or "").strip() or None,
+                    inventory_movement_id=saved_mov.id,
+                    recorded_by=operator_name,
+                    accepted_quantity=accepted,
+                    rejected_quantity=None if accepted is None else (qty - accepted).quantize(Decimal("0.001")),
+                    rejection_destination=(
+                        RejectionDestination.PENDING.value if accepted is not None and accepted < qty else None
+                    ),
+                )
+                s.add(row)
+                if accepted is not None:
+                    apply_acceptance_to_contract(
+                        s,
+                        sale_item_id=item.id,
+                        accepted=accepted,
+                        delivery_id=event_id,
+                        audit_repo=self.audit_repo,
+                        operator_name=operator_name,
+                        operator_id=operator_id,
+                    )
+                    s.flush()
+                    assess_sale_delivery_acceptance(
+                        s,
+                        delivery_id=event_id,
+                        sale_item_id=item.id,
+                        accepted=accepted,
+                        delivery_date=dto.delivery_date,
+                        device_id=coordinator.device_id,
+                        audit_repo=self.audit_repo,
+                        operator_name=operator_name,
+                        operator_id=operator_id,
+                    )
+                self.audit_repo.log(
+                    action=AuditAction.CREATE,
+                    entity_name="SaleDelivery",
+                    entity_id=event_id,
+                    user=operator_name,
+                    user_id=operator_id,
+                    details={
+                        "sale_id": sale.id,
+                        "sale_item_id": item.id,
+                        "delivery_type": row.delivery_type,
+                        "quantity": str(qty),
+                        "accepted_quantity": None if accepted is None else str(accepted),
+                    },
+                    session=s,
+                )
+                result = self._to_dto(row)
+                s.commit()
+                return result
+            except Exception:
+                s.rollback()
+                raise
+
+    def register_acceptance(self, delivery_id: str, accepted_quantity: Decimal | str) -> SaleDeliveryDTO:
+        """Registra o aceite do comprador numa entrega gravada sem aceite (uma vez só).
+
+        Repetir com a mesma quantidade devolve a entrega sem abater de novo; outra quantidade é recusada.
+        """
+        SessionContext.require_permission(Permission.SALES_WRITE)
+        accepted = self._parse_accepted(accepted_quantity)
+        operator_name = SessionContext.get_current_username()
+        operator_id = SessionContext.get_current_user_id()
+        with self._create_session() as s:
+            try:
+                coordinator = LocalSyncMutationCoordinator(session=s)
+                coordinator.acquire_begin_immediate()
+                row = s.get(SaleDeliveryModel, delivery_id)
+                if row is None or row.deleted_at is not None:
+                    raise EntityNotFoundError("Entrega não encontrada.")
+                if row.delivery_type != SaleDeliveryType.DELIVERY.value:
+                    raise ValidationError("Aceite só se registra em entregas, não em devoluções.")
+                if row.accepted_quantity is not None:
+                    if Decimal(str(row.accepted_quantity)).quantize(Decimal("0.001")) == accepted:
+                        return self._to_dto(row)
+                    raise ValidationError("O aceite desta entrega já foi registrado com outra quantidade.")
+                sale = s.get(SaleModel, row.sale_id)
+                if sale is None or sale.deleted_at is not None or sale.status == SaleStatus.CANCELLED.value:
+                    raise ValidationError("Não é possível registrar aceite em venda cancelada.")
+                qty = Decimal(str(row.quantity)).quantize(Decimal("0.001"))
+                if accepted > qty:
+                    raise ValidationError(
+                        f"A quantidade aceita ({accepted:.3f}) não pode ser maior que a entregue ({qty:.3f})."
+                    )
+                now = utc_now()
+                row.accepted_quantity = accepted
+                row.rejected_quantity = (qty - accepted).quantize(Decimal("0.001"))
+                row.rejection_destination = RejectionDestination.PENDING.value if accepted < qty else None
+                row.updated_at = now
+                row.version += 1
+                apply_acceptance_to_contract(
+                    s,
+                    sale_item_id=row.sale_item_id,
+                    accepted=accepted,
+                    delivery_id=row.id,
+                    audit_repo=self.audit_repo,
+                    operator_name=operator_name,
+                    operator_id=operator_id,
+                )
+                s.flush()
+                assess_sale_delivery_acceptance(
+                    s,
+                    delivery_id=row.id,
+                    sale_item_id=row.sale_item_id,
+                    accepted=accepted,
+                    delivery_date=row.delivery_date,
+                    device_id=coordinator.device_id,
+                    audit_repo=self.audit_repo,
+                    operator_name=operator_name,
+                    operator_id=operator_id,
+                )
+                self.audit_repo.log(
+                    action=AuditAction.UPDATE,
+                    entity_name="SaleDelivery",
+                    entity_id=row.id,
+                    user=operator_name,
+                    user_id=operator_id,
+                    details={"accepted_quantity": str(accepted), "rejected_quantity": str(row.rejected_quantity)},
+                    session=s,
+                )
+                result = self._to_dto(row)
+                s.commit()
+                return result
+            except Exception:
+                s.rollback()
+                raise
+
+    def register_rejection_destination(
+        self,
+        *,
+        command_id: str,
+        delivery_id: str,
+        destination: RejectionDestination,
+        quantity: Decimal | str,
+        destination_date: date,
+        notes: str = "",
+    ) -> SaleDeliveryDTO:
+        """Registra o destino de parte da quantidade recusada (idempotente por ``command_id``).
+
+        ``RETURNED_TO_STOCK`` gera entrada de devolução no estoque próprio; ``LOSS_OR_DISCARD`` não mexe
+        no estoque. A soma das destinações nunca passa do recusado.
+        DECISÃO (11/12/2026, responsável pelo produto: "Manter em dois passos"): reentrega da parte
+        recusada ao mesmo comprador não é um destino aqui; ela é registrada como nova entrega depois de
+        a parte voltar ao estoque.
+        """
+        SessionContext.require_permission(Permission.SALES_WRITE)
+        cmd_id = (command_id or "").strip()
+        if not cmd_id:
+            raise ValidationError("O identificador do comando de destinação é obrigatório.")
+        if destination not in (RejectionDestination.RETURNED_TO_STOCK, RejectionDestination.LOSS_OR_DISCARD):
+            raise ValidationError("Escolha um destino: devolvido ao estoque, ou perda ou descarte.")
+        if type(destination_date) is not date:
+            raise ValidationError("Informe uma data válida para a destinação.")
+        try:
+            qty = parse_quantity(quantity)
+        except ValueError as exc:
+            raise ValidationError("Informe uma quantidade válida para a destinação.") from exc
+        if qty <= ZERO_QTY:
+            raise ValidationError("A quantidade da destinação deve ser maior que zero.")
+        operator_name = SessionContext.get_current_username()
+        operator_id = SessionContext.get_current_user_id()
+
+        with self._create_session() as s:
+            try:
+                coordinator = LocalSyncMutationCoordinator(session=s)
+                coordinator.acquire_begin_immediate()
+                prior = s.execute(
+                    select(DeliveryRejectionDestinationModel).where(
+                        DeliveryRejectionDestinationModel.command_id == cmd_id,
+                        DeliveryRejectionDestinationModel.deleted_at.is_(None),
+                    )
+                ).scalar_one_or_none()
+                if prior is not None:
+                    if (
+                        prior.source_id != delivery_id
+                        or prior.destination != destination.value
+                        or Decimal(str(prior.quantity)).quantize(Decimal("0.001")) != qty
+                    ):
+                        raise ValidationError("O identificador do comando já foi usado com outros dados.")
+                    return self._to_dto(s.get(SaleDeliveryModel, prior.source_id))
+
+                row = s.get(SaleDeliveryModel, delivery_id)
+                if row is None or row.deleted_at is not None:
+                    raise EntityNotFoundError("Entrega não encontrada.")
+                rejected = (
+                    ZERO_QTY
+                    if row.rejected_quantity is None
+                    else Decimal(str(row.rejected_quantity)).quantize(Decimal("0.001"))
+                )
+                already = destined_for_delivery(s, row.id)
+                if (already + qty) > rejected:
+                    raise ValidationError(
+                        f"A destinação ({qty:.3f} {row.unit}) excede o que falta destinar da recusa "
+                        f"({(rejected - already):.3f} {row.unit})."
+                    )
+                now = utc_now()
+                dest_id = str(uuid4())
+                movement_id = None
+                if destination == RejectionDestination.RETURNED_TO_STOCK:
+                    mov = InventoryMovement(
+                        product_id=row.product_id,
+                        movement_type=MovementType.ENTRY_SALE_RETURN,
+                        quantity=qty,
+                        unit=row.unit,
+                        movement_date=destination_date,
+                        reference_type="SALE_REJECTION",
+                        reference_id=dest_id,
+                        notes=f"Retorno ao estoque de quantidade recusada na entrega {row.id[:8]}",
+                        responsible_user=operator_name,
+                        custody_regime="OWN",
+                    )
+                    mov.validate()
+                    movement_id = self.inventory_repo.add_movement(mov, commit=False, session=s).id
+                s.add(
+                    DeliveryRejectionDestinationModel(
+                        id=dest_id,
+                        created_at=now,
+                        updated_at=now,
+                        deleted_at=None,
+                        version=1,
+                        device_id=coordinator.device_id,
+                        sync_status=SyncStatus.LOCAL_ONLY.value,
+                        command_id=cmd_id,
+                        source_type=REJECTION_SOURCE_SALE_DELIVERY,
+                        source_id=row.id,
+                        destination=destination.value,
+                        quantity=qty,
+                        unit=row.unit,
+                        destination_date=destination_date,
+                        inventory_movement_id=movement_id,
+                        notes=(notes or "").strip() or None,
+                        recorded_by=operator_name,
+                    )
+                )
+                if (already + qty) == rejected:
+                    row.rejection_destination = RejectionDestination.DESTINED.value
+                    row.updated_at = now
+                    row.version += 1
+                self.audit_repo.log(
+                    action=AuditAction.CREATE,
+                    entity_name="DeliveryRejectionDestination",
+                    entity_id=dest_id,
+                    user=operator_name,
+                    user_id=operator_id,
+                    details={
+                        "sale_delivery_id": row.id,
+                        "destination": destination.value,
+                        "quantity": str(qty),
+                        "inventory_movement_id": movement_id,
+                    },
+                    session=s,
+                )
+                result = self._to_dto(row)
+                s.commit()
+                return result
+            except Exception:
+                s.rollback()
+                raise
+
+    def get_delivery_summary(self, sale_id: str) -> list[SaleItemDeliverySummaryDTO]:
+        """Retorna resumo conciliado de entrega/devolução/pendência para cada item da venda."""
+        SessionContext.require_permission(Permission.SALES_READ)
+        with self._create_session() as s:
+            items = s.execute(
+                select(SaleItemModel).where(
+                    SaleItemModel.sale_id == sale_id,
+                    SaleItemModel.deleted_at.is_(None),
+                )
+            ).scalars().all()
+            return [self._compute_item_summary(s, it) for it in items]
+
+    def list_deliveries(self, sale_id: str) -> list[SaleDeliveryDTO]:
+        SessionContext.require_permission(Permission.SALES_READ)
+        with self._create_session() as s:
+            rows = s.execute(
+                select(SaleDeliveryModel)
+                .where(
+                    SaleDeliveryModel.sale_id == sale_id,
+                    SaleDeliveryModel.deleted_at.is_(None),
+                )
+                .order_by(SaleDeliveryModel.delivery_date.desc(), SaleDeliveryModel.created_at.desc())
+            ).scalars().all()
+            return [self._to_dto(r) for r in rows]

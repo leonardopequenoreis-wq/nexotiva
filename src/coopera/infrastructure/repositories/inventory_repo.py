@@ -1,0 +1,565 @@
+"""Repositório de persistência para movimentações de estoque (Kardex) da cooperativa."""
+
+from datetime import UTC, date, datetime, time, timedelta
+from decimal import Decimal
+
+from sqlalchemy import and_, func, or_, select
+from sqlalchemy.orm import Session
+
+from coopera.domain.entities import InventoryMovement, ensure_utc
+from coopera.domain.exceptions import ValidationError
+from coopera.domain.value_objects import MovementType, SyncOperation, SyncStatus
+from coopera.infrastructure.database.models import (
+    InventoryMovementModel,
+    ProductModel,
+    StockReservationModel,
+)
+from coopera.infrastructure.repositories.base_repo import BaseRepository
+
+
+class InventoryRepository(BaseRepository):
+    """Repositório para registro e consulta do livro razão Kardex de estoque físico."""
+
+    # ------------------------------------------------------------------
+    # Conversões modelo ↔ domínio
+    # ------------------------------------------------------------------
+
+    def _to_domain(self, model: InventoryMovementModel) -> InventoryMovement:
+        return InventoryMovement(
+            id=model.id,
+            created_at=ensure_utc(model.created_at),
+            updated_at=ensure_utc(model.updated_at),
+            deleted_at=ensure_utc(model.deleted_at),
+            version=model.version,
+            device_id=model.device_id,
+            sync_status=SyncStatus(model.sync_status) if model.sync_status in SyncStatus._value2member_map_ else SyncStatus.LOCAL_ONLY,
+            product_id=model.product_id,
+            movement_type=MovementType(model.movement_type) if model.movement_type in MovementType._value2member_map_ else MovementType.ENTRY_PRODUCTION,
+            quantity=Decimal(str(model.quantity)),
+            unit_cost=Decimal(str(model.unit_cost)) if model.unit_cost is not None else None,
+            total_cost=Decimal(str(model.total_cost)) if model.total_cost is not None else None,
+            reference_type=model.reference_type,
+            reference_id=model.reference_id,
+            notes=model.notes,
+            movement_date=model.movement_date,
+            unit=model.unit,
+            batch_or_lot=model.batch_or_lot,
+            responsible_user=model.responsible_user,
+            custody_regime=model.custody_regime or "OWN",
+            receiving_id=model.receiving_id,
+        )
+
+    def _to_model(self, entity: InventoryMovement) -> InventoryMovementModel:
+        return InventoryMovementModel(
+            id=entity.id,
+            created_at=entity.created_at,
+            updated_at=entity.updated_at,
+            deleted_at=entity.deleted_at,
+            version=entity.version,
+            device_id=entity.device_id,
+            sync_status=entity.sync_status.value,
+            product_id=entity.product_id,
+            movement_type=entity.movement_type.value,
+            quantity=entity.quantity,
+            unit_cost=entity.unit_cost,
+            total_cost=entity.total_cost,
+            reference_type=entity.reference_type,
+            reference_id=entity.reference_id,
+            notes=entity.notes,
+            movement_date=entity.movement_date,
+            unit=entity.unit,
+            batch_or_lot=entity.batch_or_lot,
+            responsible_user=entity.responsible_user,
+            custody_regime=entity.custody_regime or "OWN",
+            receiving_id=entity.receiving_id,
+        )
+
+    # ------------------------------------------------------------------
+    # Escrita
+    # ------------------------------------------------------------------
+
+    def add_movement(
+        self,
+        movement: InventoryMovement,
+        commit: bool = True,
+        session: Session | None = None,
+    ) -> InventoryMovement:
+        """Registra uma nova movimentação de estoque (entrada ou saída)."""
+        sess = self._get_session(session)
+        is_external = session is not None
+        ctx = self.prepare_sync_mutation(
+            entity_type="InventoryMovement",
+            entity_id=movement.id,
+            operation=SyncOperation.CREATE,
+            session=sess,
+        )
+        model = self._to_model(movement)
+        sess.add(model)
+        self.complete_sync_mutation(ctx, new_data=model, session=sess)
+        if commit and not is_external:
+            sess.commit()
+            sess.refresh(model)
+        else:
+            sess.flush()
+        return self._to_domain(model)
+
+    # ------------------------------------------------------------------
+    # Leitura
+    # ------------------------------------------------------------------
+
+    def list_movements(
+        self,
+        product_id: str | None = None,
+        movement_type: MovementType | None = None,
+        start_date: date | None = None,
+        end_date: date | None = None,
+        session: Session | None = None,
+        *,
+        operational_dates: bool = False,
+    ) -> list[InventoryMovement]:
+        """Lista movimentações com filtros opcionais por produto, tipo, e intervalo de datas."""
+        sess = self._get_session(session)
+        stmt = select(InventoryMovementModel).where(
+            InventoryMovementModel.deleted_at.is_(None)
+        )
+
+        if product_id is not None:
+            stmt = stmt.where(InventoryMovementModel.product_id == product_id)
+
+        if movement_type is not None:
+            stmt = stmt.where(InventoryMovementModel.movement_type == movement_type.value)
+
+        local_tz = datetime.now().astimezone().tzinfo or UTC
+
+        if start_date is not None:
+            start_dt = (
+                ensure_utc(start_date)
+                if isinstance(start_date, datetime)
+                else datetime.combine(start_date, time.min, tzinfo=local_tz).astimezone(UTC)
+            )
+            physical_start = start_date.date() if isinstance(start_date, datetime) else start_date
+            creation_test = InventoryMovementModel.created_at >= start_dt
+            if operational_dates:
+                stmt = stmt.where(or_(
+                    InventoryMovementModel.movement_date >= physical_start,
+                    and_(InventoryMovementModel.movement_date.is_(None), creation_test),
+                ))
+            else:
+                stmt = stmt.where(creation_test)
+
+        if end_date is not None:
+            end_exclusive = (
+                ensure_utc(end_date) + timedelta(microseconds=1)
+                if isinstance(end_date, datetime)
+                else datetime.combine(end_date + timedelta(days=1), time.min, tzinfo=local_tz).astimezone(UTC)
+            )
+            physical_end = end_date.date() if isinstance(end_date, datetime) else end_date
+            creation_test = InventoryMovementModel.created_at < end_exclusive
+            if operational_dates:
+                stmt = stmt.where(or_(
+                    InventoryMovementModel.movement_date <= physical_end,
+                    and_(InventoryMovementModel.movement_date.is_(None), creation_test),
+                ))
+            else:
+                stmt = stmt.where(creation_test)
+
+        stmt = stmt.order_by(InventoryMovementModel.created_at.desc())
+        models = sess.execute(stmt).scalars().all()
+        return [self._to_domain(m) for m in models]
+
+    def _assert_scalar_units(self, session: Session, product_id: str | None) -> None:
+        """Recusa totais sem dimensão quando o histórico é ambíguo."""
+        move = InventoryMovementModel
+        units = func.nullif(func.lower(func.trim(move.unit)), "")
+        stmt = select(move.product_id).where(move.deleted_at.is_(None))
+        if product_id is not None:
+            stmt = stmt.where(move.product_id == product_id)
+        stmt = stmt.group_by(move.product_id).having(or_(
+            func.count(func.distinct(units)) > 1,
+            func.count(units) != func.count(move.id),
+        ))
+        if session.scalar(stmt.limit(1)) is not None:
+            raise ValidationError("Confira a unidade do histórico antes de consultar um saldo agregado.")
+
+    def get_balance_by_product(
+        self,
+        product_id: str,
+        session: Session | None = None,
+        *,
+        unit: str | None = None,
+        custody_regime: str | None = None,
+    ) -> Decimal:
+        """Calcula o saldo de estoque de um produto (entradas – saídas)."""
+        sess = self._get_session(session)
+        if unit is None:
+            self._assert_scalar_units(sess, product_id)
+        _ENTRY_TYPES = {
+            MovementType.ENTRY_PRODUCTION.value,
+            MovementType.ENTRY_RECEIVING_CUSTODY.value,
+            MovementType.ENTRY_CUSTODY_RELEASE.value,
+            MovementType.ENTRY_INVENTORY_ADJUSTMENT.value,
+            MovementType.ENTRY_SALE_REVERSAL.value,
+            MovementType.ENTRY_SALE_RETURN.value,
+        }
+        _EXIT_TYPES = {
+            MovementType.EXIT_SALE.value,
+            MovementType.EXIT_CUSTODY_RELEASE.value,
+            MovementType.EXIT_RECEIVING_REVERSAL.value,
+            MovementType.EXIT_LOSS.value,
+            MovementType.EXIT_INVENTORY_ADJUSTMENT.value,
+        }
+
+        stmt_entries = select(func.sum(InventoryMovementModel.quantity)).where(
+            and_(
+                InventoryMovementModel.product_id == product_id,
+                InventoryMovementModel.movement_type.in_(_ENTRY_TYPES),
+                InventoryMovementModel.deleted_at.is_(None),
+            )
+        )
+        stmt_exits = select(func.sum(InventoryMovementModel.quantity)).where(
+            and_(
+                InventoryMovementModel.product_id == product_id,
+                InventoryMovementModel.movement_type.in_(_EXIT_TYPES),
+                InventoryMovementModel.deleted_at.is_(None),
+            )
+        )
+        if custody_regime is not None:
+            stmt_entries = stmt_entries.where(InventoryMovementModel.custody_regime == custody_regime)
+            stmt_exits = stmt_exits.where(InventoryMovementModel.custody_regime == custody_regime)
+
+        if unit is not None:
+            unknown_exit = sess.scalar(select(InventoryMovementModel.id).where(
+                InventoryMovementModel.product_id == product_id,
+                InventoryMovementModel.movement_type.in_(_EXIT_TYPES),
+                InventoryMovementModel.unit.is_(None),
+                InventoryMovementModel.deleted_at.is_(None),
+            ).limit(1))
+            if unknown_exit is not None:
+                raise ValidationError("Confirme a unidade das saídas legadas antes de movimentar o saldo deste produto.")
+            unit_filter = func.lower(func.trim(InventoryMovementModel.unit)) == unit.strip().lower()
+            stmt_entries = stmt_entries.where(unit_filter)
+            stmt_exits = stmt_exits.where(unit_filter)
+        total_entries = sess.execute(stmt_entries).scalar_one_or_none()
+        total_exits = sess.execute(stmt_exits).scalar_one_or_none()
+
+        entries = Decimal(str(total_entries)) if total_entries is not None else Decimal("0.000")
+        exits = Decimal(str(total_exits)) if total_exits is not None else Decimal("0.000")
+        return (entries - exits).quantize(Decimal("0.001"))
+
+    def get_entries_and_exits_by_product(
+        self,
+        product_id: str | None = None,
+        session: Session | None = None,
+        *,
+        match_catalog_unit: bool = False,
+        custody_regime: str | None = None,
+    ) -> dict[str, tuple[Decimal, Decimal]]:
+        """Retorna {product_id: (total_entradas, total_saidas)} em uma única consulta SQL agregada."""
+        sess = self._get_session(session)
+        if not match_catalog_unit:
+            self._assert_scalar_units(sess, product_id)
+        _ENTRY_TYPES = {
+            MovementType.ENTRY_PRODUCTION.value,
+            MovementType.ENTRY_RECEIVING_CUSTODY.value,
+            MovementType.ENTRY_CUSTODY_RELEASE.value,
+            MovementType.ENTRY_INVENTORY_ADJUSTMENT.value,
+            MovementType.ENTRY_SALE_REVERSAL.value,
+            MovementType.ENTRY_SALE_RETURN.value,
+        }
+
+        stmt = (
+            select(
+                InventoryMovementModel.product_id,
+                InventoryMovementModel.movement_type,
+                func.sum(InventoryMovementModel.quantity).label("total"),
+            )
+            .where(InventoryMovementModel.deleted_at.is_(None))
+        )
+        if product_id is not None:
+            stmt = stmt.where(InventoryMovementModel.product_id == product_id)
+        if custody_regime is not None:
+            stmt = stmt.where(InventoryMovementModel.custody_regime == custody_regime)
+        if match_catalog_unit:
+            stmt = stmt.join(ProductModel, ProductModel.id == InventoryMovementModel.product_id).where(
+                func.lower(func.trim(InventoryMovementModel.unit))
+                == func.lower(func.trim(ProductModel.default_unit)),
+            )
+        stmt = stmt.group_by(
+            InventoryMovementModel.product_id,
+            InventoryMovementModel.movement_type,
+        )
+
+        entries: dict[str, Decimal] = {}
+        exits: dict[str, Decimal] = {}
+        for row in sess.execute(stmt).all():
+            if row.total is None:
+                continue
+            qty = Decimal(str(row.total))
+            if row.movement_type in _ENTRY_TYPES:
+                entries[row.product_id] = entries.get(row.product_id, Decimal("0.000")) + qty
+            else:
+                exits[row.product_id] = exits.get(row.product_id, Decimal("0.000")) + qty
+
+        all_ids = set(entries.keys()) | set(exits.keys())
+        return {
+            pid: (
+                entries.get(pid, Decimal("0.000")).quantize(Decimal("0.001")),
+                exits.get(pid, Decimal("0.000")).quantize(Decimal("0.001")),
+            )
+            for pid in all_ids
+        }
+
+    def get_entries_and_exits_by_regime(
+        self,
+        product_id: str | None = None,
+        session: Session | None = None,
+        *,
+        match_catalog_unit: bool = False,
+    ) -> dict[str, dict[str, tuple[Decimal, Decimal]]]:
+        """Retorna {product_id: {'OWN': (ent, sai), 'CUSTODY': (ent, sai)}} em consulta SQL única."""
+        return self.get_regime_totals_and_custody_releases(
+            product_id, session, match_catalog_unit=match_catalog_unit
+        )[0]
+
+    def get_regime_totals_and_custody_releases(
+        self,
+        product_id: str | None = None,
+        session: Session | None = None,
+        *,
+        match_catalog_unit: bool = False,
+    ) -> tuple[
+        dict[str, dict[str, tuple[Decimal, Decimal]]],
+        dict[str, tuple[Decimal, Decimal]],
+    ]:
+        """Totais por regime e baixas de custódia, numa única consulta SQL (sem N+1).
+
+        Primeiro item: {product_id: {'OWN': (ent, sai), 'CUSTODY': (ent, sai)}}, como sempre.
+        Segundo item: {product_id: (entrada, saída)} só das baixas de custódia para próprio.
+
+        U5 (Inc 225): a baixa de custódia é uma troca interna de regime (sai da custódia e entra
+        no próprio), não um produto que chegou ou saiu da cooperativa. A tela desconta estes
+        valores de Entradas/Saídas; os saldos por regime continuam usando os dois lados. As duas
+        contas saem da mesma consulta, com os mesmos filtros de unidade e exclusão lógica (o teste
+        A-02 limita a posição de estoque a poucas consultas constantes).
+        """
+        sess = self._get_session(session)
+        if not match_catalog_unit:
+            self._assert_scalar_units(sess, product_id)
+        _ENTRY_TYPES = {
+            MovementType.ENTRY_PRODUCTION.value,
+            MovementType.ENTRY_RECEIVING_CUSTODY.value,
+            MovementType.ENTRY_CUSTODY_RELEASE.value,
+            MovementType.ENTRY_INVENTORY_ADJUSTMENT.value,
+            MovementType.ENTRY_SALE_REVERSAL.value,
+            MovementType.ENTRY_SALE_RETURN.value,
+        }
+        _RELEASE_TYPES = {
+            MovementType.ENTRY_CUSTODY_RELEASE.value: 0,
+            MovementType.EXIT_CUSTODY_RELEASE.value: 1,
+        }
+        stmt = (
+            select(
+                InventoryMovementModel.product_id,
+                InventoryMovementModel.custody_regime,
+                InventoryMovementModel.movement_type,
+                func.sum(InventoryMovementModel.quantity).label("total"),
+            )
+            .where(InventoryMovementModel.deleted_at.is_(None))
+        )
+        if product_id is not None:
+            stmt = stmt.where(InventoryMovementModel.product_id == product_id)
+        if match_catalog_unit:
+            stmt = stmt.join(ProductModel, ProductModel.id == InventoryMovementModel.product_id).where(
+                func.lower(func.trim(InventoryMovementModel.unit))
+                == func.lower(func.trim(ProductModel.default_unit)),
+            )
+        stmt = stmt.group_by(
+            InventoryMovementModel.product_id,
+            InventoryMovementModel.custody_regime,
+            InventoryMovementModel.movement_type,
+        )
+        acc: dict[str, dict[str, list[Decimal]]] = {}
+        releases: dict[str, list[Decimal]] = {}
+        for row in sess.execute(stmt).all():
+            if row.total is None:
+                continue
+            regime = "CUSTODY" if row.custody_regime == "CUSTODY" else "OWN"
+            qty = Decimal(str(row.total))
+            bucket = acc.setdefault(
+                row.product_id,
+                {
+                    "OWN": [Decimal("0.000"), Decimal("0.000")],
+                    "CUSTODY": [Decimal("0.000"), Decimal("0.000")],
+                },
+            )
+            if row.movement_type in _ENTRY_TYPES:
+                bucket[regime][0] += qty
+            else:
+                bucket[regime][1] += qty
+            side = _RELEASE_TYPES.get(row.movement_type)
+            if side is not None:
+                releases.setdefault(row.product_id, [Decimal("0.000"), Decimal("0.000")])[side] += qty
+        by_regime = {
+            pid: {
+                "OWN": (
+                    reg["OWN"][0].quantize(Decimal("0.001")),
+                    reg["OWN"][1].quantize(Decimal("0.001")),
+                ),
+                "CUSTODY": (
+                    reg["CUSTODY"][0].quantize(Decimal("0.001")),
+                    reg["CUSTODY"][1].quantize(Decimal("0.001")),
+                ),
+            }
+            for pid, reg in acc.items()
+        }
+        release_totals = {
+            pid: (vals[0].quantize(Decimal("0.001")), vals[1].quantize(Decimal("0.001")))
+            for pid, vals in releases.items()
+        }
+        return by_regime, release_totals
+
+    def get_active_reserved_by_product(
+        self,
+        product_id: str,
+        session: Session | None = None,
+        *,
+        exclude_reservation_id: str | None = None,
+    ) -> Decimal:
+        """Retorna o total ativamente reservado (status=ACTIVE) para o produto (F14)."""
+        sess = self._get_session(session)
+        stmt = select(func.sum(StockReservationModel.quantity)).where(
+            StockReservationModel.product_id == product_id,
+            StockReservationModel.status == "ACTIVE",
+            StockReservationModel.deleted_at.is_(None),
+        )
+        if exclude_reservation_id is not None:
+            stmt = stmt.where(StockReservationModel.id != exclude_reservation_id)
+        total = sess.execute(stmt).scalar_one_or_none()
+        return Decimal(str(total)).quantize(Decimal("0.001")) if total is not None else Decimal("0.000")
+
+    def get_active_reserved_totals(
+        self,
+        product_id: str | None = None,
+        session: Session | None = None,
+    ) -> dict[str, Decimal]:
+        """Retorna {product_id: total_reservado_ativo} em consulta agregada única."""
+        sess = self._get_session(session)
+        stmt = (
+            select(
+                StockReservationModel.product_id,
+                func.sum(StockReservationModel.quantity).label("total"),
+            )
+            .where(
+                StockReservationModel.status == "ACTIVE",
+                StockReservationModel.deleted_at.is_(None),
+            )
+            .group_by(StockReservationModel.product_id)
+        )
+        if product_id is not None:
+            stmt = stmt.where(StockReservationModel.product_id == product_id)
+        return {
+            row.product_id: Decimal(str(row.total)).quantize(Decimal("0.001"))
+            for row in sess.execute(stmt).all()
+            if row.total is not None
+        }
+
+    def products_with_unallocated_stock(self, product_id: str | None = None) -> set[str]:
+        """Identifica histórico com unidade ausente ou diferente do cadastro atual."""
+        move = InventoryMovementModel
+        stmt = (
+            select(move.product_id).distinct()
+            .join(ProductModel, ProductModel.id == move.product_id)
+            .where(move.deleted_at.is_(None), or_(
+                move.unit.is_(None),
+                func.lower(func.trim(move.unit)) != func.lower(func.trim(ProductModel.default_unit)),
+            ))
+        )
+        if product_id is not None:
+            stmt = stmt.where(move.product_id == product_id)
+        return set(self.session.scalars(stmt))
+
+    def legacy_unit_summary(self) -> list[tuple[str, str, str, int, datetime, datetime]]:
+        """Agrupa por produto os movimentos sem unidade: nome, unidade atual, total e período."""
+        move = InventoryMovementModel
+        stmt = (
+            select(
+                move.product_id,
+                ProductModel.name,
+                ProductModel.default_unit,
+                func.count(move.id),
+                func.min(move.created_at),
+                func.max(move.created_at),
+            )
+            .join(ProductModel, ProductModel.id == move.product_id)
+            .where(move.deleted_at.is_(None), move.unit.is_(None))
+            .group_by(move.product_id, ProductModel.name, ProductModel.default_unit)
+            .order_by(ProductModel.name, move.product_id)
+        )
+        return [tuple(row) for row in self.session.execute(stmt)]
+
+    def legacy_movement_ids(self, product_id: str) -> list[str]:
+        """Lista os movimentos sem unidade de um produto, do mais antigo ao mais recente."""
+        move = InventoryMovementModel
+        stmt = (
+            select(move.id)
+            .where(move.product_id == product_id, move.deleted_at.is_(None), move.unit.is_(None))
+            .order_by(move.created_at, move.id)
+        )
+        return list(self.session.scalars(stmt))
+
+    def known_units(self, product_id: str) -> set[str]:
+        """Unidades já registradas no histórico do produto, como gravadas."""
+        move = InventoryMovementModel
+        stmt = select(move.unit).distinct().where(
+            move.product_id == product_id, move.deleted_at.is_(None), move.unit.is_not(None),
+        )
+        return {unit.strip() for unit in self.session.scalars(stmt) if unit and unit.strip()}
+
+    def movement_product_id(self, movement_id: str) -> str | None:
+        model = self.session.get(InventoryMovementModel, movement_id)
+        return None if model is None or model.deleted_at is not None else model.product_id
+
+    def assign_legacy_unit(self, movement_id: str, unit: str) -> InventoryMovement:
+        """Complementa unidade ausente sob a transação do chamador."""
+        model = self.session.get(InventoryMovementModel, movement_id)
+        if model is None or model.deleted_at is not None or model.unit is not None:
+            raise ValidationError("Selecione uma movimentação legada sem unidade informada.")
+        context = self.prepare_sync_mutation(
+            "InventoryMovement", model.id, SyncOperation.UPDATE, model, model.version,
+        )
+        model.unit = unit
+        model.version += 1
+        model.updated_at = datetime.now(UTC)
+        self.session.flush()
+        self.complete_sync_mutation(context, model)
+        return self._to_domain(model)
+
+    def get_all_balances(self, session: Session | None = None) -> dict[str, Decimal]:
+        """Retorna um dicionário {product_id: saldo} para todos os produtos com movimentação."""
+        totals = self.get_entries_and_exits_by_product(session=session)
+        return {
+            pid: (entries - exits).quantize(Decimal("0.001"))
+            for pid, (entries, exits) in totals.items()
+        }
+
+    def get_movements_for_reference(
+        self,
+        reference_type: str,
+        reference_id: str,
+        session: Session | None = None,
+    ) -> list[InventoryMovement]:
+        """Retorna todas as movimentações vinculadas a um documento de origem (ex.: venda, entrega)."""
+        sess = self._get_session(session)
+        stmt = (
+            select(InventoryMovementModel)
+            .where(
+                and_(
+                    InventoryMovementModel.reference_type == reference_type,
+                    InventoryMovementModel.reference_id == reference_id,
+                    InventoryMovementModel.deleted_at.is_(None),
+                )
+            )
+            .order_by(InventoryMovementModel.created_at.asc())
+        )
+        models = sess.execute(stmt).scalars().all()
+        return [self._to_domain(m) for m in models]

@@ -1,0 +1,266 @@
+"""Serviço de gestão de custos de produção da cooperativa."""
+
+from datetime import date
+from decimal import Decimal
+
+from coopera.application.dtos import (
+    ProductionCostCreateDTO,
+    ProductionCostDTO,
+    ProductionCostUpdateDTO,
+)
+from coopera.application.session_context import SessionContext
+from coopera.domain.entities import ProductionCost
+from coopera.domain.exceptions import EntityNotFoundError, ValidationError
+from coopera.domain.value_objects import AllocationMethod, AuditAction, CostCategory, Permission
+from coopera.infrastructure.repositories.audit_repo import AuditRepository
+from coopera.infrastructure.repositories.cost_repo import ProductionCostRepository
+from coopera.infrastructure.repositories.product_repo import ProductRepository
+from coopera.utils.validators import parse_decimal
+
+
+class CostService:
+    """Serviço de aplicação para lançamentos de custo de produção."""
+
+    def __init__(
+        self,
+        cost_repo: ProductionCostRepository | None = None,
+        product_repo: ProductRepository | None = None,
+        audit_repo: AuditRepository | None = None,
+    ):
+        self.cost_repo = cost_repo or ProductionCostRepository()
+        self.product_repo = product_repo or ProductRepository(session=self.cost_repo.session)
+        self.audit_repo = audit_repo or AuditRepository(session=self.cost_repo.session)
+
+    def _to_dto(
+        self,
+        cost: ProductionCost,
+        product_name: str | None = None,
+        *,
+        resolve_product: bool = True,
+    ) -> ProductionCostDTO:
+        name = product_name
+        if resolve_product and name is None and cost.product_id:
+            product = self.product_repo.get_by_id(cost.product_id)
+            name = product.name if product else None
+        return ProductionCostDTO(
+            id=cost.id,
+            category=cost.category,
+            allocation_method=cost.allocation_method,
+            description=cost.description,
+            amount=cost.amount,
+            cost_date=cost.cost_date,
+            product_id=cost.product_id,
+            product_name=name,
+            financial_transaction_id=cost.financial_transaction_id,
+            notes=cost.notes,
+        )
+
+    def create_cost(
+        self,
+        dto: ProductionCostCreateDTO,
+        user: str = "administrador",
+    ) -> ProductionCostDTO:
+        """Registra novo lançamento de custo de produção."""
+        SessionContext.require_permission(Permission.COSTS_WRITE)
+
+        operator_name = SessionContext.get_current_username() if SessionContext.is_authenticated() else user
+        operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
+
+        if dto.product_id:
+            product = self.product_repo.get_by_id(dto.product_id)
+            if not product:
+                raise EntityNotFoundError(f"Produto com ID '{dto.product_id}' não encontrado.")
+            if not product.is_active:
+                raise ValidationError(
+                    f"O produto '{product.name}' está inativo e não pode receber novos lançamentos de custo."
+                )
+
+        cost = ProductionCost(
+            product_id=dto.product_id,
+            cost_date=dto.cost_date,
+            category=dto.category,
+            description=dto.description.strip(),
+            amount=parse_decimal(dto.amount),
+            allocation_method=dto.allocation_method,
+            financial_transaction_id=dto.financial_transaction_id,
+            notes=dto.notes,
+        )
+        cost.validate()
+        session = self.cost_repo.session
+        try:
+            saved = self.cost_repo.add(cost, commit=False)
+            self.audit_repo.log(
+                action=AuditAction.CREATE,
+                entity_name="ProductionCost",
+                entity_id=saved.id,
+                user=operator_name,
+                user_id=operator_id,
+                details={
+                    "description": saved.description,
+                    "amount": str(saved.amount),
+                    "category": saved.category.value,
+                },
+                session=session,
+            )
+            session.commit()
+        except Exception:
+            session.rollback()
+            raise
+        return self._to_dto(saved)
+
+    def update_cost(
+        self,
+        dto: ProductionCostUpdateDTO,
+        user: str = "administrador",
+    ) -> ProductionCostDTO:
+        """Atualiza lançamento de custo existente."""
+        SessionContext.require_permission(Permission.COSTS_WRITE)
+
+        operator_name = SessionContext.get_current_username() if SessionContext.is_authenticated() else user
+        operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
+
+        existing = self.cost_repo.get_by_id(dto.id)
+        if not existing:
+            raise EntityNotFoundError(f"Custo {dto.id} não encontrado.")
+        existing.product_id = dto.product_id
+        existing.cost_date = dto.cost_date
+        existing.category = dto.category
+        existing.description = dto.description.strip()
+        existing.amount = parse_decimal(dto.amount)
+        existing.allocation_method = dto.allocation_method
+        existing.financial_transaction_id = dto.financial_transaction_id
+        existing.notes = dto.notes
+        existing.validate()
+        existing.mark_updated()
+        session = self.cost_repo.session
+        try:
+            saved = self.cost_repo.update(existing, commit=False)
+            self.audit_repo.log(
+                action=AuditAction.UPDATE,
+                entity_name="ProductionCost",
+                entity_id=saved.id,
+                user=operator_name,
+                user_id=operator_id,
+                details={"description": saved.description, "amount": str(saved.amount)},
+                session=session,
+            )
+            session.commit()
+        except Exception:
+            session.rollback()
+            raise
+        return self._to_dto(saved)
+
+    def delete_cost(self, cost_id: str, user: str = "administrador") -> None:
+        """Aplica soft delete em um lançamento de custo (preserva rastreabilidade)."""
+        SessionContext.require_permission(Permission.COSTS_WRITE)
+
+        operator_name = SessionContext.get_current_username() if SessionContext.is_authenticated() else user
+        operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
+
+        existing = self.cost_repo.get_by_id(cost_id)
+        if not existing:
+            raise EntityNotFoundError(f"Custo {cost_id} não encontrado.")
+        existing.soft_delete()
+        session = self.cost_repo.session
+        try:
+            self.cost_repo.update(existing, commit=False)
+            self.audit_repo.log(
+                action=AuditAction.DELETE,
+                entity_name="ProductionCost",
+                entity_id=cost_id,
+                user=operator_name,
+                user_id=operator_id,
+                details={"description": existing.description},
+                session=session,
+            )
+            session.commit()
+        except Exception:
+            session.rollback()
+            raise
+
+    def link_to_transaction(
+        self,
+        cost_id: str,
+        financial_transaction_id: str,
+        user: str = "administrador",
+    ) -> ProductionCostDTO:
+        """Vincula um custo a uma despesa do módulo Financeiro."""
+        SessionContext.require_permission(Permission.COSTS_WRITE)
+
+        operator_name = SessionContext.get_current_username() if SessionContext.is_authenticated() else user
+        operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
+
+        existing = self.cost_repo.get_by_id(cost_id)
+        if not existing:
+            raise EntityNotFoundError(f"Custo {cost_id} não encontrado.")
+        existing.financial_transaction_id = financial_transaction_id
+        existing.mark_updated()
+        session = self.cost_repo.session
+        try:
+            saved = self.cost_repo.update(existing, commit=False)
+            self.audit_repo.log(
+                action=AuditAction.UPDATE,
+                entity_name="ProductionCost",
+                entity_id=cost_id,
+                user=operator_name,
+                user_id=operator_id,
+                details={"linked_to": financial_transaction_id},
+                session=session,
+            )
+            session.commit()
+        except Exception:
+            session.rollback()
+            raise
+        return self._to_dto(saved)
+
+    def get_cost(self, cost_id: str) -> ProductionCostDTO | None:
+        SessionContext.require_permission(Permission.COSTS_READ)
+        c = self.cost_repo.get_by_id(cost_id)
+        return self._to_dto(c) if c else None
+
+    def list_costs(
+        self,
+        product_id: str | None = None,
+        category: CostCategory | None = None,
+        allocation_method: AllocationMethod | None = None,
+        start_date: date | None = None,
+        end_date: date | None = None,
+    ) -> list[ProductionCostDTO]:
+        """Lista custos com filtros opcionais."""
+        SessionContext.require_permission(Permission.COSTS_READ)
+        costs = self.cost_repo.list_all(
+            product_id=product_id,
+            category=category,
+            allocation_method=allocation_method,
+            start_date=start_date,
+            end_date=end_date,
+        )
+        if not costs:
+            return []
+        products_by_id = {p.id: p.name for p in self.product_repo.list_all(include_inactive=True)}
+        return [
+            self._to_dto(
+                c,
+                product_name=products_by_id.get(c.product_id) if c.product_id else None,
+                resolve_product=False,
+            )
+            for c in costs
+        ]
+
+    def get_period_totals(
+        self,
+        start_date: date | None = None,
+        end_date: date | None = None,
+    ) -> dict[str, Decimal]:
+        """Retorna totais de custos diretos e indiretos no período."""
+        SessionContext.require_permission(Permission.COSTS_READ)
+        costs = self.cost_repo.list_all(start_date=start_date, end_date=end_date)
+        direct = Decimal("0.00")
+        indirect = Decimal("0.00")
+        for c in costs:
+            alloc = c.allocation_method.value if hasattr(c.allocation_method, "value") else str(c.allocation_method)
+            if alloc == "DIRECT":
+                direct += c.amount
+            else:
+                indirect += c.amount
+        return {"direct": direct, "indirect": indirect, "total": direct + indirect}

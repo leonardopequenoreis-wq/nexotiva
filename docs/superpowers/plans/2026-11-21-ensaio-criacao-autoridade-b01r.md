@@ -1,0 +1,40 @@
+# Ensaio de criação suspensa sob autoridade independente B0.1-R
+
+**Objetivo.** Medir se uma conta descartável e distinta do lançador consegue criar o filho AppContainer suspenso, preservar os handles no controlador e conter o filho até o término. O ensaio termina com o filho suspenso encerrado. A entrada operacional permanece bloqueada.
+
+**Base.** A etapa 07 retornou erro 2 com AppContainer e o controle sem AppContainer retornou 1314. A consulta ao perfil variou conforme a identidade da thread. A causa do erro 2 e o conjunto mínimo de direitos continuam hipóteses. [Diagnóstico consolidado](../../diagnostico_criacao_controlador_b01r.md).
+
+## Ambiente e identidades
+
+- Usar uma instância nova do Windows Sandbox, com rede desativada, pacote e controle mapeados somente para leitura e uma pasta de saída nova e exclusiva no Host. Validar os mapeamentos contra o manifesto, examinar os caminhos e rejeitar links, redirecionamentos ou saídas preexistentes. Guardar a revisão do pacote, seus hashes e a identificação da sessão antes de iniciar. [Configuração do Windows Sandbox](https://learn.microsoft.com/windows/security/application-security/application-isolation/windows-sandbox/windows-sandbox-configure-using-wsb-file).
+- O provisionador administrativo atua apenas no convidado. O controlador roda como conta local padrão recém-criada, com SID distinto do provisionador e do lançador. O lançador mantém a identidade padrão prevista pelo protótipo. O filho usa o SID de usuário esperado e o SID AppContainer da sessão. Verificar os tokens efetivos, incluindo grupos administrativos, integridade, elevação e identidades, antes de cada série.
+- Fixar a origem autenticada do token primário do lançador, a imagem sintética, o diretório e o ambiente. O controlador executa somente a sonda do pacote vinculado à sessão. Registrar por etapa a identidade efetiva da thread, o estado do hive e a consulta de pasta AppContainer. Manter o perfil do lançador carregado durante a prova. Qualquer comparação de contexto deve variar um fator e registrar seu efeito. Uma consulta bem-sucedida ao perfil não comprova criação.
+
+## Matriz de privilégios
+
+Alterar somente direitos diretamente atribuídos ao SID descartável do controlador. Inventariar atribuições diretas e privilégios efetivos antes da primeira tentativa. Cada mudança exige novo logon e conferência do token resultante. Manter os demais parâmetros constantes dentro de cada comparação. Para a API, o acesso ao handle do token e os privilégios do chamador são verificações distintas. [CreateProcessAsUserW](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-createprocessasuserw).
+
+| Caso | Direitos candidatos do controlador | Sequência e decisão |
+| --- | --- | --- |
+| P0 | Configuração efetiva inicial | Controle suspenso sem AppContainer primeiro. Em caso de sucesso, executar a variante AppContainer com o mesmo conjunto de direitos. Se uma das variantes retornar 1314, seguir para P1. |
+| P1 | `SeIncreaseQuotaPrivilege`, se ausente em P0 | Repetir o par de provas. Se o privilégio já estava presente, tratar P0 como evidência do caso equivalente. A API pode ativar direitos presentes durante a chamada. |
+| P2 | Quota e `SeAssignPrimaryTokenPrivilege` | Executar somente se o caso anterior retornar 1314 em uma das variantes e a revisão tiver autorizado ambos os direitos. Um erro diferente encerra a progressão de privilégios. |
+| P3 | Controle por retirada de um direito acrescentado | Após um par positivo, omitir separadamente cada direito acrescentado, com novo logon e token conferido. Preservar o menor conjunto **demonstrado para a configuração ensaiada**. Se houver evidência inconclusiva, registrar o conjunto observado sem afirmar minimalidade. |
+
+Cada criação ordinária usa a mesma política de segurança para processo e thread e termina com o filho ainda suspenso. A variante AppContainer adiciona apenas os parâmetros necessários ao confinamento. Se o controle ordinário passar e a variante AppContainer devolver erro 2, preservar as duas saídas e revisar o perfil e os caminhos sob a configuração medida. O diagnóstico de perfil é uma etapa separada de coleta, com o mesmo pacote e sem novas concessões.
+
+## Critérios da prova física
+
+1. Antes da chamada, validar revisão, sessão, identidade, token primário e privilégios efetivos. Instanciar o Job privado do controlador com a política prevista pelo protótipo e confirmar os descritores de segurança de processo e thread a aplicar na criação.
+2. Criar o processo suspenso com os atributos explícitos. Confirmar que os handles originais foram devolvidos ao controlador e associar o filho ao Job. Verificar a associação antes dos testes com observadores. Confirmar que a thread corresponde ao filho e medir PID, imagem, token, SID AppContainer, pai esperado e ausência de elevação. O desenho atual espera o controlador como pai.
+3. Conferir proprietário, DACL e herança dos objetos com os handles retidos. Exercitar as recusas de abertura com direitos sensíveis sob a identidade do lançador e sob um observador AppContainer separado com token equivalente medido. Verificar que cada observador está ativo, tem identidade correta e consegue acessar seu controle positivo quando aplicável. O observador AppContainer não substitui teste dentro da instância alvo. Para Job privado sem nome, verificar descritor e ausência de exposição ou herança do handle, sem contabilizar a falta de um nome como recusa de ACL.
+4. Confirmar, sob o controlador, que os handles autorizados suportam as operações previstas. Em seguida, encerrar o filho ainda suspenso, confirmar término e Job vazio e liberar recursos. Repetir o conjunto positivo em duas instâncias novas somente após obter uma configuração candidata. Executar negativos separados de vínculo inválido, falha de associação e contenção com o mesmo candidato. Testes com duplos cobrem a ordem e falhas simuladas. A criação, os tokens e os acessos de identidades distintas exigem evidência Win32 física.
+
+## Interrupção, reversão e evidência
+
+- Interromper a rodada se houver identidade, destino ou direito inesperado, falha no vínculo do pacote, acesso indevido, ACL divergente ou erro de criação diferente dos previstos pelo caso. Se houver filho, manter suspensão e iniciar a contenção com os handles locais. Se o término ou Job vazio ficar inconclusivo, preservar o diagnóstico e os handles disponíveis e encerrar a instância descartável. Classificar a contenção como inconclusiva.
+- No fechamento confirmado, encerrar as sessões e processos da conta descartável, retirar somente as atribuições introduzidas para o SID, conferir a política resultante contra o inventário inicial e remover as contas e perfis criados pela sessão. A remoção de atribuições deve ser registrada separadamente do encerramento dos processos que receberam os privilégios. Fechar o Sandbox após exportar a evidência. [Remoção de direitos de conta no Windows](https://learn.microsoft.com/en-us/windows/win32/api/ntsecapi/nf-ntsecapi-lsaremoveaccountrights).
+- Exportar por caso os IDs da sessão, versão do Windows, revisão e hashes, identidades verificadas, diferença da política, privilégios efetivos, configuração AppContainer, retorno nativo, resultado das verificações de acesso, término e reversão. O relatório deve sobreviver a falha parcial, distinguir aprovado, falhou, inconclusivo e não executado, e omitir credenciais, tokens privados e valores de handles. Conferir no Host a identidade da sessão e os hashes dos arquivos exportados.
+- Se direitos adicionais forem necessários ou se a criação permanecer bloqueada após a matriz, levar os resultados à revisão de arquitetura. O diagnóstico anterior explica as lacunas de `CreateProcessWithTokenW` e `CreateProcessWithLogonW` quanto à política de objetos na criação.
+
+**Entrega desta etapa.** Revisar o plano antes de preparar o pacote experimental. A aprovação do documento permite preparar o pacote e os testes locais. O provisionamento e a rodada física ficam para aprovação do pacote, com o escopo de direitos e os mapeamentos à vista.

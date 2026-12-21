@@ -1,0 +1,317 @@
+"""Transporte autenticado por arquivos de intercâmbio .coopera-data (Protocolo COOPERA v0.9)."""
+
+import hashlib
+import hmac
+import json
+import os
+import zipfile
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from coopera.application.sync.contracts import SyncAckV1, SyncBatchV1, jcs_canonical_bytes
+from coopera.application.sync.keystore import SecureChannelKeyStoreProtocol
+from coopera.application.sync.pairing_service import SyncPairingService
+from coopera.domain.exceptions import SyncCausalError, ValidationError
+from coopera.domain.value_objects import SyncPairingStatus, SyncPeerStatus
+from coopera.infrastructure.database.models import SyncPairingModel, SyncPeerModel
+from coopera.infrastructure.zip_layout import ZipBudgetError, open_bounded_zip
+from coopera.utils.atomic_io import safe_create_temp_file
+
+PACKAGE_FORMAT_VERSION = 1
+HMAC_DOMAIN_PREFIX = b"COOPERA-SYNC-PACKAGE-V1\x00"
+MAX_PACKAGE_UNCOMPRESSED_BYTES = 50 * 1024 * 1024  # 50 MiB
+MAX_MANIFEST_BYTES = 1 * 1024 * 1024  # 1 MiB
+MAX_PACKAGE_ARCHIVE_BYTES = (
+    MAX_PACKAGE_UNCOMPRESSED_BYTES + MAX_PACKAGE_UNCOMPRESSED_BYTES // 100 + 1024 * 1024
+)
+
+
+def _load_package_json(raw: bytes, label: str) -> dict[str, Any]:
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError, RecursionError) as exc:
+        raise ValidationError(f"{label} não contém JSON válido.") from exc
+    if not isinstance(data, dict):
+        raise ValidationError(f"{label} deve conter um objeto JSON.")
+    return data
+
+
+def _read_zip_member_bounded(zf: zipfile.ZipFile, member_name: str, max_bytes: int) -> bytes:
+    """Lê um membro ZIP em streaming aplicando limite real de bytes descompactados (anti-Zip Bomb)."""
+    chunks: list[bytes] = []
+    total = 0
+    with zf.open(member_name, "r") as stream:
+        while chunk := stream.read(64 * 1024):
+            total += len(chunk)
+            if total > max_bytes:
+                raise ValidationError(
+                    f"Pacote .coopera-data excede limite real de descompressão em '{member_name}'."
+                )
+            chunks.append(chunk)
+    return b"".join(chunks)
+
+
+def _validate_safe_package_path(path: Path | str) -> Path:
+    raw = str(path)
+    if "\x00" in raw:
+        raise ValidationError("Caminho de pacote inválido: contém byte NUL.")
+    p = Path(raw)
+    if ".." in p.parts:
+        raise ValidationError("Caminho de pacote rejeitado: Path Traversal ('..') detectado.")
+    return p
+
+
+def _validate_zip_member_name(name: str) -> None:
+    if "\x00" in name or name.startswith(("/", "\\")) or ":" in name:
+        raise ValidationError(f"Entrada ZIP insegura rejeitada: {name!r}")
+    parts = Path(name).parts
+    if ".." in parts or len(parts) != 1:
+        raise ValidationError(f"Entrada ZIP fora da raiz do pacote rejeitada: {name!r}")
+
+
+class SyncPackageTransport:
+    """Empacota e valida arquivos .coopera-data com proteção ZIP e autenticação HMAC-SHA256."""
+
+    def __init__(self, session: Session, keystore: SecureChannelKeyStoreProtocol):
+        self.session = session
+        self.keystore = keystore
+        self.pairing_service = SyncPairingService(session, keystore)
+
+    def _resolve_active_pairing_and_keys(
+        self,
+        *,
+        peer_id: str,
+        sync_generation_id: str,
+    ) -> tuple[SyncPairingModel, bytes, bytes]:
+        peer = self.session.execute(
+            select(SyncPeerModel).where(SyncPeerModel.peer_id == peer_id)
+        ).scalar_one_or_none()
+        if peer is None:
+            raise SyncCausalError(f"Peer '{peer_id}' não encontrado em sync_peers.")
+        if peer.status == SyncPeerStatus.REVOKED.value:
+            raise SyncCausalError(f"Transporte bloqueado: peer '{peer_id}' está REVOKED.")
+
+        pairing = self.session.execute(
+            select(SyncPairingModel).where(
+                SyncPairingModel.peer_id == peer_id,
+                SyncPairingModel.sync_generation_id == sync_generation_id,
+                SyncPairingModel.status == SyncPairingStatus.ACTIVE.value,
+            )
+        ).scalar_one_or_none()
+        if pairing is None:
+            raise SyncCausalError(
+                f"Nenhum emparelhamento ACTIVE encontrado para peer '{peer_id}' na geração '{sync_generation_id}'."
+            )
+
+        if not self.pairing_service.validate_active_pairing(pairing.pairing_id):
+            raise SyncCausalError(
+                f"Chave de canal ausente para pairing '{pairing.pairing_id}'. Status atualizado para RECOVERY_REQUIRED."
+            )
+
+        keys = self.keystore.load_channel_keys(pairing.channel_key_ref or "")
+        if keys is None:
+            raise SyncCausalError(f"Falha ao carregar chaves de canal para '{pairing.channel_key_ref}'.")
+        tx_key, rx_key = keys
+        return pairing, tx_key, rx_key
+
+    @staticmethod
+    def _compute_hmac(key: bytes, manifest_core: dict[str, Any], payload_bytes: bytes) -> str:
+        mac = hmac.new(key, HMAC_DOMAIN_PREFIX, hashlib.sha256)
+        mac.update(jcs_canonical_bytes(manifest_core))
+        mac.update(b"\x00")
+        mac.update(payload_bytes)
+        return mac.hexdigest()
+
+    def _write_package(
+        self,
+        *,
+        output_path: Path | str,
+        peer_id: str,
+        sync_generation_id: str,
+        package_kind: str,
+        payload_filename: str,
+        payload_bytes: bytes,
+    ) -> Path:
+        from coopera.application.export_service import validate_safe_export_path
+
+        _validate_safe_package_path(output_path)
+        try:
+            dest = validate_safe_export_path(output_path)
+        except ValueError as exc:
+            raise ValidationError(str(exc)) from exc
+        pairing, tx_key, _ = self._resolve_active_pairing_and_keys(
+            peer_id=peer_id,
+            sync_generation_id=sync_generation_id,
+        )
+
+        payload_sha256 = hashlib.sha256(payload_bytes).hexdigest()
+        manifest_core = {
+            "format_version": PACKAGE_FORMAT_VERSION,
+            "package_kind": package_kind,
+            "peer_id": peer_id,
+            "sync_generation_id": sync_generation_id,
+            "pairing_id": pairing.pairing_id,
+            "channel_epoch": pairing.channel_epoch,
+            "payload_filename": payload_filename,
+            "payload_sha256": payload_sha256,
+            "created_at_utc": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ"),
+        }
+        tag = self._compute_hmac(tx_key, manifest_core, payload_bytes)
+        manifest = dict(manifest_core)
+        manifest["hmac_sha256"] = tag
+
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp_name = safe_create_temp_file(dest.parent, prefix=".coopera_sync_", suffix=".tmp")
+        os.close(fd)
+        try:
+            with zipfile.ZipFile(tmp_name, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
+                zf.writestr("manifest.json", jcs_canonical_bytes(manifest))
+                zf.writestr(payload_filename, payload_bytes)
+            os.replace(tmp_name, dest)
+        except Exception:
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
+            raise
+        return dest
+
+    def _read_and_verify_package(
+        self,
+        *,
+        package_path: Path | str,
+        expected_peer_id: str,
+        expected_kind: str,
+        expected_payload_filename: str,
+    ) -> bytes:
+        src = _validate_safe_package_path(package_path)
+        if not src.is_file():
+            raise ValidationError(f"Arquivo de pacote não encontrado: {src}")
+
+        try:
+            with open_bounded_zip(src, MAX_PACKAGE_ARCHIVE_BYTES) as zf:
+                infos = zf.infolist()
+                names = [info.filename for info in infos]
+                if len(names) != len(set(names)):
+                    raise ValidationError("Pacote .coopera-data rejeitado: entradas ZIP duplicadas.")
+
+                total_uncompressed = 0
+                for info in infos:
+                    _validate_zip_member_name(info.filename)
+                    total_uncompressed += info.file_size
+                    if total_uncompressed > MAX_PACKAGE_UNCOMPRESSED_BYTES:
+                        raise ValidationError("Pacote .coopera-data excede limite máximo de descompressão.")
+
+                expected_members = {"manifest.json", expected_payload_filename}
+                if set(names) != expected_members:
+                    raise ValidationError(
+                        f"Estrutura de pacote inválida: esperado {sorted(expected_members)}, recebido {sorted(names)}."
+                    )
+
+                manifest_raw = _read_zip_member_bounded(zf, "manifest.json", MAX_MANIFEST_BYTES)
+                remaining_budget = max(0, MAX_PACKAGE_UNCOMPRESSED_BYTES - len(manifest_raw))
+                payload_bytes = _read_zip_member_bounded(zf, expected_payload_filename, remaining_budget)
+        except ZipBudgetError as exc:
+            raise ValidationError(str(exc)) from exc
+        except zipfile.BadZipFile as exc:
+            raise ValidationError("Arquivo .coopera-data corrompido ou não é um ZIP válido.") from exc
+
+        manifest = _load_package_json(manifest_raw, "Manifesto")
+        if manifest.get("format_version") != PACKAGE_FORMAT_VERSION:
+            raise ValidationError(f"format_version não suportado: {manifest.get('format_version')}")
+        if manifest.get("package_kind") != expected_kind:
+            raise ValidationError(
+                f"Tipo de pacote divergente: esperado {expected_kind}, recebido {manifest.get('package_kind')}."
+            )
+
+        sync_generation_id = str(manifest.get("sync_generation_id") or "")
+        pairing, _, rx_key = self._resolve_active_pairing_and_keys(
+            peer_id=expected_peer_id,
+            sync_generation_id=sync_generation_id,
+        )
+
+        if int(manifest.get("channel_epoch", -1)) != pairing.channel_epoch:
+            raise SyncCausalError(
+                f"channel_epoch divergente no pacote: esperado {pairing.channel_epoch}, "
+                f"recebido {manifest.get('channel_epoch')}."
+            )
+
+        received_tag = str(manifest.get("hmac_sha256") or "")
+        manifest_core = {k: v for k, v in manifest.items() if k != "hmac_sha256"}
+        expected_tag = self._compute_hmac(rx_key, manifest_core, payload_bytes)
+        if not hmac.compare_digest(received_tag, expected_tag):
+            raise SyncCausalError("Autenticação HMAC-SHA256 falhou: pacote adulterado ou chave divergente.")
+
+        actual_sha256 = hashlib.sha256(payload_bytes).hexdigest()
+        if actual_sha256 != manifest.get("payload_sha256"):
+            raise SyncCausalError("Integridade SHA-256 do payload falhou.")
+
+        return payload_bytes
+
+    def export_batch_package(
+        self,
+        *,
+        batch: SyncBatchV1,
+        peer_id: str,
+        output_path: Path | str,
+    ) -> Path:
+        """Grava um SyncBatchV1 autenticado em arquivo .coopera-data."""
+        return self._write_package(
+            output_path=output_path,
+            peer_id=peer_id,
+            sync_generation_id=batch.sync_generation_id,
+            package_kind="SYNC_BATCH_V1",
+            payload_filename="batch.json",
+            payload_bytes=batch.canonical_bytes(),
+        )
+
+    def import_batch_package(
+        self,
+        *,
+        package_path: Path | str,
+        peer_id: str,
+    ) -> SyncBatchV1:
+        """Lê, autentica e desserializa um SyncBatchV1 a partir de arquivo .coopera-data."""
+        payload_bytes = self._read_and_verify_package(
+            package_path=package_path,
+            expected_peer_id=peer_id,
+            expected_kind="SYNC_BATCH_V1",
+            expected_payload_filename="batch.json",
+        )
+        return SyncBatchV1.from_dict(_load_package_json(payload_bytes, "Lote"))
+
+    def export_ack_package(
+        self,
+        *,
+        ack: SyncAckV1,
+        peer_id: str,
+        output_path: Path | str,
+    ) -> Path:
+        """Grava um SyncAckV1 autenticado em arquivo .coopera-data."""
+        return self._write_package(
+            output_path=output_path,
+            peer_id=peer_id,
+            sync_generation_id=ack.sync_generation_id,
+            package_kind="SYNC_ACK_V1",
+            payload_filename="ack.json",
+            payload_bytes=ack.canonical_bytes(),
+        )
+
+    def import_ack_package(
+        self,
+        *,
+        package_path: Path | str,
+        peer_id: str,
+    ) -> SyncAckV1:
+        """Lê, autentica e desserializa um SyncAckV1 a partir de arquivo .coopera-data."""
+        payload_bytes = self._read_and_verify_package(
+            package_path=package_path,
+            expected_peer_id=peer_id,
+            expected_kind="SYNC_ACK_V1",
+            expected_payload_filename="ack.json",
+        )
+        return SyncAckV1.from_dict(_load_package_json(payload_bytes, "Comprovante"))

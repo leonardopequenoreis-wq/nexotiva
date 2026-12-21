@@ -1,0 +1,609 @@
+"""Apuração automática da contribuição na entrega aceita (A05, etapa 5 — regra R2).
+
+A entrega aceita é o evento de apuração; antes dela, o valor é só previsão (``preview_contribution``,
+nada gravado). Base = quantidade aceita × preço confirmado (2 casas, meio para cima); a contribuição
+usa a política vigente na data da entrega e grava a versão usada.
+
+- **Operação mediada** (Q2): ``register_operation_delivery`` registra entregue/aceito/recusado; cada
+  entrega com aceite apura a contribuição do cooperado da operação. Sem preço → pendente de preço,
+  concluída depois por ``confirm_operation_delivery_price`` com a política gravada.
+- **Venda da cooperativa** (Q1): só apura a parte aceita com **origem identificada** (autorização de
+  custódia ou fixação do próprio cooperado), registrada antes da primeira entrega do item. O que
+  passa das origens fica como "origem não identificada" e não é apurado.
+
+Apuração ≠ exigibilidade ≠ pagamento: nada nasce reconhecido, retido, pago nem com título.
+A apuração automática é efeito do aceite: não exige permissão financeira de quem registra a entrega.
+Os identificadores das apurações derivam da entrega (e da origem), então repetir comandos não duplica.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from datetime import date
+from decimal import ROUND_HALF_UP, Decimal
+from hashlib import sha256
+from uuid import UUID, uuid4
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from coopera.application.contribution_service import (
+    MANUAL_OPERATION_TYPE,
+    assess_in_session,
+    complete_pending_price_in_session,
+    compute_contribution,
+    resolve_policy_in_session,
+)
+from coopera.application.dtos import (
+    CommercialOperationDeliveryCreateDTO,
+    CommercialOperationDeliveryDTO,
+    ContributionPreviewDTO,
+    SaleItemOriginDTO,
+    SaleItemOriginStatusDTO,
+)
+from coopera.application.session_context import SessionContext
+from coopera.application.sync.local_mutation_coordinator import LocalSyncMutationCoordinator
+from coopera.domain.entities import utc_now
+from coopera.domain.exceptions import EntityNotFoundError, ValidationError
+from coopera.domain.value_objects import (
+    AuditAction,
+    CommercialModality,
+    ContributionAssessmentStatus,
+    CustodyAuthorizationStatus,
+    Permission,
+    PriceFixationStatus,
+    SaleDeliveryType,
+    SaleStatus,
+    SyncStatus,
+)
+from coopera.infrastructure.database.connection import get_session_factory
+from coopera.infrastructure.database.models import (
+    CommercialOperationDeliveryModel,
+    CommercialOperationModel,
+    ContributionAssessmentModel,
+    CustodyAuthorizationModel,
+    MemberModel,
+    PriceFixationModel,
+    SaleDeliveryModel,
+    SaleItemMemberOriginModel,
+    SaleItemModel,
+    SaleModel,
+)
+from coopera.infrastructure.repositories.audit_repo import AuditRepository
+from coopera.utils.validators import parse_decimal, parse_quantity
+
+ZERO_QTY = Decimal("0.000")
+ZERO = Decimal("0.00")
+SALE_DELIVERY_OPERATION_TYPE = "SaleDelivery"
+OPERATION_DELIVERY_TYPE = "CommercialOperationDelivery"
+
+
+def _q3(value) -> Decimal:
+    return Decimal(str(value)).quantize(Decimal("0.001"))
+
+
+def derived_command_id(label: str, *parts: str) -> str:
+    """UUID v4 estável derivado da entrega (e da origem): a mesma entrega gera sempre a mesma apuração."""
+    digest = sha256(":".join(("nexotiva", label, *parts)).encode()).digest()[:16]
+    return str(UUID(bytes=digest, version=4))
+
+
+def _base(quantity: Decimal, unit_price: Decimal | None) -> Decimal | None:
+    """Base = quantidade aceita × preço confirmado (2 casas, meio para cima); sem preço, None."""
+    if unit_price is None or unit_price <= ZERO:
+        return None
+    return (quantity * unit_price).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+def _origins(s: Session, sale_item_id: str) -> list[SaleItemMemberOriginModel]:
+    return list(
+        s.execute(
+            select(SaleItemMemberOriginModel)
+            .where(
+                SaleItemMemberOriginModel.sale_item_id == sale_item_id,
+                SaleItemMemberOriginModel.deleted_at.is_(None),
+            )
+            .order_by(SaleItemMemberOriginModel.created_at, SaleItemMemberOriginModel.id)
+        ).scalars()
+    )
+
+
+def _accepted_total(s: Session, sale_item_id: str, *, exclude_delivery_id: str | None = None) -> Decimal:
+    stmt = select(func.coalesce(func.sum(SaleDeliveryModel.accepted_quantity), 0)).where(
+        SaleDeliveryModel.sale_item_id == sale_item_id,
+        SaleDeliveryModel.delivery_type == SaleDeliveryType.DELIVERY.value,
+        SaleDeliveryModel.accepted_quantity.is_not(None),
+        SaleDeliveryModel.deleted_at.is_(None),
+    )
+    if exclude_delivery_id is not None:
+        stmt = stmt.where(SaleDeliveryModel.id != exclude_delivery_id)
+    return _q3(s.execute(stmt).scalar_one())
+
+
+def assess_sale_delivery_acceptance(
+    s: Session,
+    *,
+    delivery_id: str,
+    sale_item_id: str,
+    accepted: Decimal,
+    delivery_date: date,
+    device_id: str,
+    audit_repo: AuditRepository,
+    operator_name: str | None,
+    operator_id: str | None,
+) -> None:
+    """Apura, na transação do aceite, a parte aceita coberta pelas origens identificadas do item.
+
+    As origens são consumidas na ordem em que foram registradas (primeira a entrar, primeira a ser
+    usada): esta entrega ocupa a faixa [já aceito nas outras entregas, + aceito agora).
+    DECISÃO (11/12/2026, responsável pelo produto: "Manter ordem de registro"): com várias origens
+    no mesmo item, a divisão segue a ordem de registro das origens.
+    """
+    if accepted <= ZERO_QTY:
+        return
+    origins = _origins(s, sale_item_id)
+    if not origins:
+        return
+    item = s.get(SaleItemModel, sale_item_id)
+    unit_price = Decimal(str(item.unit_price)).quantize(Decimal("0.01"))
+    start = _accepted_total(s, sale_item_id, exclude_delivery_id=delivery_id)
+    end = start + accepted
+    cursor = ZERO_QTY
+    for origin in origins:
+        o_start, o_end = cursor, cursor + _q3(origin.quantity)
+        cursor = o_end
+        share = min(end, o_end) - max(start, o_start)
+        if share <= ZERO_QTY:
+            continue
+        assess_in_session(
+            s,
+            device_id=device_id,
+            audit_repo=audit_repo,
+            operator_name=operator_name,
+            operator_id=operator_id,
+            command_id=derived_command_id("sale-delivery-origin", delivery_id, origin.id),
+            modality=CommercialModality.COOP_LED,
+            operation_type=SALE_DELIVERY_OPERATION_TYPE,
+            operation_id=delivery_id,
+            member_id=origin.member_id,
+            operation_date=delivery_date,
+            base_amount=_base(share, unit_price),
+            notes=f"Entrega aceita: {share} {origin.unit} com origem identificada.",
+        )
+
+
+class AutomaticContributionService:
+    """Origem identificada, entregas aceitas das operações mediadas e previsão de contribuição."""
+
+    def __init__(
+        self,
+        audit_repo: AuditRepository | None = None,
+        session_factory: Callable[[], Session] | None = None,
+    ):
+        self.audit_repo = audit_repo or AuditRepository()
+        self._session_factory = session_factory
+
+    def _create_session(self) -> Session:
+        factory = self._session_factory or get_session_factory()
+        return factory()
+
+    # ------------------------------------------------------------------ previsão
+    def preview_contribution(
+        self, modality: CommercialModality, operation_date: date, base_amount: Decimal | str
+    ) -> ContributionPreviewDTO:
+        """Previsão (não gravada) da contribuição; sem política, não há valor previsto."""
+        SessionContext.require_any_permission(Permission.SALES_READ, Permission.FINANCE_READ)
+        if type(operation_date) is not date:
+            raise ValidationError("Informe uma data válida para a previsão.")
+        base = parse_decimal(base_amount)
+        with self._create_session() as s:
+            state, policy = resolve_policy_in_session(s, modality, operation_date)
+        rate = policy.rate_percent if policy is not None else None
+        return ContributionPreviewDTO(
+            policy_state=state,
+            applied_rate_percent=rate,
+            estimated_amount=None if policy is None else compute_contribution(base, rate),
+            policy_name=policy.name if policy is not None else None,
+        )
+
+    # ------------------------------------------------------------------ venda da cooperativa
+    @staticmethod
+    def _origin_dto(row: SaleItemMemberOriginModel) -> SaleItemOriginDTO:
+        return SaleItemOriginDTO(
+            id=row.id,
+            command_id=row.command_id,
+            sale_item_id=row.sale_item_id,
+            member_id=row.member_id,
+            quantity=_q3(row.quantity),
+            unit=row.unit,
+            custody_authorization_id=row.custody_authorization_id,
+            price_fixation_id=row.price_fixation_id,
+        )
+
+    def register_sale_item_origin(
+        self,
+        *,
+        command_id: str,
+        sale_item_id: str,
+        member_id: str,
+        quantity: Decimal | str,
+        custody_authorization_id: str | None = None,
+        price_fixation_id: str | None = None,
+        notes: str = "",
+    ) -> SaleItemOriginDTO:
+        """Registra de qual cooperado vem parte do item de venda (idempotente por ``command_id``).
+
+        Exige prova: autorização de custódia ou fixação do próprio cooperado, do mesmo produto.
+        Só antes da primeira entrega do item, para que a apuração nunca seja retroativa.
+        """
+        SessionContext.require_permission(Permission.SALES_WRITE)
+        cmd_id = (command_id or "").strip()
+        if not cmd_id:
+            raise ValidationError("O identificador do comando de origem é obrigatório.")
+        try:
+            qty = parse_quantity(quantity)
+        except ValueError as exc:
+            raise ValidationError("Informe uma quantidade válida para a origem.") from exc
+        if qty <= ZERO_QTY:
+            raise ValidationError("A quantidade da origem deve ser maior que zero.")
+        if not custody_authorization_id and not price_fixation_id:
+            raise ValidationError(
+                "Informe a autorização de custódia ou fixação de preço que mostra de qual cooperado veio o produto."
+            )
+        operator_name = SessionContext.get_current_username()
+        operator_id = SessionContext.get_current_user_id()
+
+        with self._create_session() as s:
+            try:
+                coordinator = LocalSyncMutationCoordinator(session=s)
+                coordinator.acquire_begin_immediate()
+                prior = s.execute(
+                    select(SaleItemMemberOriginModel).where(
+                        SaleItemMemberOriginModel.command_id == cmd_id,
+                        SaleItemMemberOriginModel.deleted_at.is_(None),
+                    )
+                ).scalar_one_or_none()
+                if prior is not None:
+                    if (
+                        prior.sale_item_id != sale_item_id
+                        or prior.member_id != member_id
+                        or _q3(prior.quantity) != qty
+                    ):
+                        raise ValidationError("O identificador do comando já foi usado com outros dados.")
+                    return self._origin_dto(prior)
+
+                item = s.get(SaleItemModel, sale_item_id)
+                if item is None or item.deleted_at is not None:
+                    raise EntityNotFoundError("Item de venda não encontrado.")
+                sale = s.get(SaleModel, item.sale_id)
+                if sale is None or sale.deleted_at is not None or sale.status == SaleStatus.CANCELLED.value:
+                    raise ValidationError("Não é possível registrar origem em venda cancelada.")
+                member = s.get(MemberModel, member_id)
+                if member is None or member.deleted_at is not None:
+                    raise EntityNotFoundError("Cooperado não encontrado.")
+                if custody_authorization_id:
+                    auth = s.get(CustodyAuthorizationModel, custody_authorization_id)
+                    if auth is None or auth.deleted_at is not None:
+                        raise EntityNotFoundError("Autorização de custódia não encontrada.")
+                    if auth.member_id != member_id:
+                        raise ValidationError("A autorização de custódia pertence a outro cooperado.")
+                    if auth.product_id != item.product_id:
+                        raise ValidationError("A autorização de custódia é de outro produto.")
+                    if auth.status != CustodyAuthorizationStatus.ACTIVE.value:
+                        raise ValidationError("A autorização de custódia não está ativa.")
+                if price_fixation_id:
+                    fix = s.get(PriceFixationModel, price_fixation_id)
+                    if fix is None or fix.deleted_at is not None:
+                        raise EntityNotFoundError("Fixação de preço não encontrada.")
+                    if fix.member_id != member_id:
+                        raise ValidationError("A fixação de preço pertence a outro cooperado.")
+                    if fix.product_id != item.product_id:
+                        raise ValidationError("A fixação de preço é de outro produto.")
+                    if fix.status != PriceFixationStatus.CONFIRMED.value:
+                        raise ValidationError("A fixação de preço não está confirmada.")
+                has_delivery = s.execute(
+                    select(SaleDeliveryModel.id).where(
+                        SaleDeliveryModel.sale_item_id == item.id,
+                        SaleDeliveryModel.deleted_at.is_(None),
+                    ).limit(1)
+                ).scalar_one_or_none()
+                if has_delivery is not None:
+                    raise ValidationError(
+                        "Registre a origem do produto antes da primeira entrega deste item de venda."
+                    )
+                used = sum((_q3(o.quantity) for o in _origins(s, item.id)), ZERO_QTY)
+                item_qty = _q3(item.quantity)
+                if used + qty > item_qty:
+                    raise ValidationError(
+                        f"A origem informada excede o item de venda: já há {used} de {item_qty} {item.unit} "
+                        "com origem registrada."
+                    )
+                now = utc_now()
+                row = SaleItemMemberOriginModel(
+                    id=str(uuid4()),
+                    created_at=now,
+                    updated_at=now,
+                    deleted_at=None,
+                    version=1,
+                    device_id=coordinator.device_id,
+                    sync_status=SyncStatus.LOCAL_ONLY.value,
+                    command_id=cmd_id,
+                    sale_item_id=item.id,
+                    member_id=member_id,
+                    custody_authorization_id=custody_authorization_id or None,
+                    price_fixation_id=price_fixation_id or None,
+                    quantity=qty,
+                    unit=item.unit,
+                    notes=(notes or "").strip() or None,
+                    recorded_by=operator_name,
+                )
+                s.add(row)
+                self.audit_repo.log(
+                    action=AuditAction.CREATE,
+                    entity_name="SaleItemMemberOrigin",
+                    entity_id=row.id,
+                    user=operator_name,
+                    user_id=operator_id,
+                    details={"sale_item_id": item.id, "member_id": member_id, "quantity": str(qty)},
+                    session=s,
+                )
+                result = self._origin_dto(row)
+                s.commit()
+                return result
+            except Exception:
+                s.rollback()
+                raise
+
+    def list_sale_item_origins(self, sale_item_id: str) -> list[SaleItemOriginDTO]:
+        """Origens registradas do item de venda, na ordem de registro (só leitura)."""
+        SessionContext.require_any_permission(Permission.SALES_READ, Permission.FINANCE_READ)
+        with self._create_session() as s:
+            return [self._origin_dto(o) for o in _origins(s, sale_item_id)]
+
+    def get_sale_item_origin_status(self, sale_item_id: str) -> SaleItemOriginStatusDTO:
+        """Aceito, com origem identificada (apurado) e sem origem identificada (não apurado)."""
+        SessionContext.require_any_permission(Permission.SALES_READ, Permission.FINANCE_READ)
+        with self._create_session() as s:
+            accepted = _accepted_total(s, sale_item_id)
+            origins_total = sum((_q3(o.quantity) for o in _origins(s, sale_item_id)), ZERO_QTY)
+            identified = min(accepted, origins_total)
+            return SaleItemOriginStatusDTO(
+                sale_item_id=sale_item_id,
+                accepted_quantity=accepted,
+                identified_quantity=_q3(identified),
+                unidentified_quantity=_q3(accepted - identified),
+            )
+
+    # ------------------------------------------------------------------ operação mediada
+    @staticmethod
+    def _op_delivery_dto(row: CommercialOperationDeliveryModel) -> CommercialOperationDeliveryDTO:
+        return CommercialOperationDeliveryDTO(
+            id=row.id,
+            command_id=row.command_id,
+            operation_id=row.operation_id,
+            delivery_date=row.delivery_date,
+            delivered_quantity=_q3(row.delivered_quantity),
+            accepted_quantity=_q3(row.accepted_quantity),
+            rejected_quantity=_q3(row.rejected_quantity),
+            unit=row.unit,
+            unit_price=(
+                None if row.unit_price is None else Decimal(str(row.unit_price)).quantize(Decimal("0.01"))
+            ),
+        )
+
+    @staticmethod
+    def _parse_price(value) -> Decimal | None:
+        if value is None:
+            return None
+        try:
+            price = parse_decimal(value)
+        except ValueError as exc:
+            raise ValidationError("Informe um preço válido.") from exc
+        if price <= ZERO:
+            raise ValidationError("O preço confirmado deve ser maior que zero.")
+        return price
+
+    def register_operation_delivery(
+        self, dto: CommercialOperationDeliveryCreateDTO
+    ) -> CommercialOperationDeliveryDTO:
+        """Registra a entrega aceita de uma operação mediada e apura a contribuição do cooperado.
+
+        DECISÃO (11/12/2026, responsável pelo produto: "Manter sem registro"): a parte recusada numa
+        operação mediada fica com o cooperado (não entra no estoque da cooperativa), então não tem
+        destinação registrada aqui.
+        """
+        SessionContext.require_permission(Permission.SALES_WRITE)
+        cmd_id = (dto.command_id or "").strip()
+        if not cmd_id:
+            raise ValidationError("O identificador do comando da entrega é obrigatório.")
+        if type(dto.delivery_date) is not date:
+            raise ValidationError("Informe uma data válida para a entrega.")
+        try:
+            delivered = parse_quantity(dto.delivered_quantity)
+            accepted = parse_quantity(dto.accepted_quantity)
+        except ValueError as exc:
+            raise ValidationError("Informe quantidades válidas para a entrega.") from exc
+        if delivered <= ZERO_QTY:
+            raise ValidationError("A quantidade entregue deve ser maior que zero.")
+        if accepted < ZERO_QTY or accepted > delivered:
+            raise ValidationError("A quantidade aceita deve ficar entre zero e a quantidade entregue.")
+        price = self._parse_price(dto.unit_price)
+        operator_name = SessionContext.get_current_username()
+        operator_id = SessionContext.get_current_user_id()
+
+        with self._create_session() as s:
+            try:
+                coordinator = LocalSyncMutationCoordinator(session=s)
+                coordinator.acquire_begin_immediate()
+                prior = s.execute(
+                    select(CommercialOperationDeliveryModel).where(
+                        CommercialOperationDeliveryModel.command_id == cmd_id,
+                        CommercialOperationDeliveryModel.deleted_at.is_(None),
+                    )
+                ).scalar_one_or_none()
+                if prior is not None:
+                    prior_price = (
+                        None if prior.unit_price is None else Decimal(str(prior.unit_price)).quantize(Decimal("0.01"))
+                    )
+                    if (
+                        prior.operation_id != dto.operation_id
+                        or _q3(prior.delivered_quantity) != delivered
+                        or _q3(prior.accepted_quantity) != accepted
+                        or prior_price != price
+                    ):
+                        raise ValidationError("O identificador do comando já foi usado com outros dados.")
+                    return self._op_delivery_dto(prior)
+
+                op = s.get(CommercialOperationModel, dto.operation_id)
+                if op is None or op.deleted_at is not None:
+                    raise EntityNotFoundError("Operação comercial não encontrada.")
+                if op.modality != CommercialModality.MEDIATED_DIRECT.value:
+                    raise ValidationError("Entrega aceita só se registra em operação mediada.")
+                manual = s.execute(
+                    select(ContributionAssessmentModel.id).where(
+                        ContributionAssessmentModel.operation_type == MANUAL_OPERATION_TYPE,
+                        ContributionAssessmentModel.operation_id == op.id,
+                        ContributionAssessmentModel.status != ContributionAssessmentStatus.CANCELLED.value,
+                        ContributionAssessmentModel.deleted_at.is_(None),
+                    ).limit(1)
+                ).scalar_one_or_none()
+                if manual is not None:
+                    raise ValidationError(
+                        "Esta operação já tem contribuição apurada pelo valor total; as entregas aceitas "
+                        "não podem apurar de novo."
+                    )
+                already = _q3(
+                    s.execute(
+                        select(func.coalesce(func.sum(CommercialOperationDeliveryModel.delivered_quantity), 0)).where(
+                            CommercialOperationDeliveryModel.operation_id == op.id,
+                            CommercialOperationDeliveryModel.deleted_at.is_(None),
+                        )
+                    ).scalar_one()
+                )
+                op_qty = _q3(op.quantity)
+                if already + delivered > op_qty:
+                    raise ValidationError(
+                        f"As entregas ({already + delivered} {op.unit}) passariam da quantidade da operação "
+                        f"({op_qty} {op.unit})."
+                    )
+                now = utc_now()
+                row = CommercialOperationDeliveryModel(
+                    id=str(uuid4()),
+                    created_at=now,
+                    updated_at=now,
+                    deleted_at=None,
+                    version=1,
+                    device_id=coordinator.device_id,
+                    sync_status=SyncStatus.LOCAL_ONLY.value,
+                    command_id=cmd_id,
+                    operation_id=op.id,
+                    delivery_date=dto.delivery_date,
+                    delivered_quantity=delivered,
+                    accepted_quantity=accepted,
+                    rejected_quantity=(delivered - accepted).quantize(Decimal("0.001")),
+                    unit=op.unit,
+                    unit_price=price,
+                    rejection_destination=None,
+                    document_reference=(dto.document_reference or "").strip() or None,
+                    notes=(dto.notes or "").strip() or None,
+                    recorded_by=operator_name,
+                )
+                s.add(row)
+                self.audit_repo.log(
+                    action=AuditAction.CREATE,
+                    entity_name="CommercialOperationDelivery",
+                    entity_id=row.id,
+                    user=operator_name,
+                    user_id=operator_id,
+                    details={
+                        "operation_id": op.id,
+                        "delivered_quantity": str(delivered),
+                        "accepted_quantity": str(accepted),
+                        "unit_price": None if price is None else str(price),
+                    },
+                    session=s,
+                )
+                if accepted > ZERO_QTY:
+                    assess_in_session(
+                        s,
+                        device_id=coordinator.device_id,
+                        audit_repo=self.audit_repo,
+                        operator_name=operator_name,
+                        operator_id=operator_id,
+                        command_id=derived_command_id("operation-delivery", row.id),
+                        modality=CommercialModality.MEDIATED_DIRECT,
+                        operation_type=OPERATION_DELIVERY_TYPE,
+                        operation_id=row.id,
+                        member_id=op.member_id,
+                        operation_date=dto.delivery_date,
+                        base_amount=_base(accepted, price),
+                        notes=f"Entrega aceita: {accepted} {op.unit}.",
+                    )
+                result = self._op_delivery_dto(row)
+                s.commit()
+                return result
+            except Exception:
+                s.rollback()
+                raise
+
+    def list_operation_deliveries(self, operation_id: str) -> list[CommercialOperationDeliveryDTO]:
+        """Entregas registradas de uma operação mediada, em ordem de data (só leitura)."""
+        SessionContext.require_any_permission(Permission.SALES_READ, Permission.FINANCE_READ)
+        with self._create_session() as s:
+            rows = s.execute(
+                select(CommercialOperationDeliveryModel)
+                .where(
+                    CommercialOperationDeliveryModel.operation_id == operation_id,
+                    CommercialOperationDeliveryModel.deleted_at.is_(None),
+                )
+                .order_by(CommercialOperationDeliveryModel.delivery_date, CommercialOperationDeliveryModel.created_at)
+            ).scalars().all()
+            return [self._op_delivery_dto(r) for r in rows]
+
+    def confirm_operation_delivery_price(
+        self, delivery_id: str, unit_price: Decimal | str
+    ) -> CommercialOperationDeliveryDTO:
+        """Confirma o preço de uma entrega aceita e conclui a apuração pendente (uma vez só)."""
+        SessionContext.require_permission(Permission.SALES_WRITE)
+        price = self._parse_price(unit_price)
+        operator_name = SessionContext.get_current_username()
+        operator_id = SessionContext.get_current_user_id()
+        with self._create_session() as s:
+            try:
+                coordinator = LocalSyncMutationCoordinator(session=s)
+                coordinator.acquire_begin_immediate()
+                row = s.get(CommercialOperationDeliveryModel, delivery_id)
+                if row is None or row.deleted_at is not None:
+                    raise EntityNotFoundError("Entrega da operação não encontrada.")
+                if row.unit_price is not None:
+                    if Decimal(str(row.unit_price)).quantize(Decimal("0.01")) != price:
+                        raise ValidationError("O preço desta entrega já foi confirmado com outro valor.")
+                    return self._op_delivery_dto(row)
+                row.unit_price = price
+                row.updated_at = utc_now()
+                row.version += 1
+                self.audit_repo.log(
+                    action=AuditAction.UPDATE,
+                    entity_name="CommercialOperationDelivery",
+                    entity_id=row.id,
+                    user=operator_name,
+                    user_id=operator_id,
+                    details={"unit_price": str(price)},
+                    session=s,
+                )
+                accepted = _q3(row.accepted_quantity)
+                if accepted > ZERO_QTY:
+                    complete_pending_price_in_session(
+                        s,
+                        command_id=derived_command_id("operation-delivery", row.id),
+                        base_amount=_base(accepted, price),
+                        audit_repo=self.audit_repo,
+                        operator_name=operator_name,
+                        operator_id=operator_id,
+                    )
+                result = self._op_delivery_dto(row)
+                s.commit()
+                return result
+            except Exception:
+                s.rollback()
+                raise

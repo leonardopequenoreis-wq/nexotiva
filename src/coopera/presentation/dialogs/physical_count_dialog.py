@@ -1,0 +1,203 @@
+"""Diálogo de Inventário Físico Guiado (F16) sobre o saldo próprio (`OWN`)."""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+from uuid import uuid4
+
+from PySide6.QtCore import QDate, Qt
+from PySide6.QtGui import QColor
+from PySide6.QtWidgets import (
+    QDateEdit,
+    QDialog,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPushButton,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+)
+
+from coopera.application.dtos import (
+    PhysicalCountItemDTO,
+    PhysicalCountResultDTO,
+    StockBalanceDTO,
+)
+from coopera.application.inventory_service import InventoryService
+from coopera.domain.device_identity import domain_error_title
+from coopera.domain.exceptions import CooperaDomainError
+from coopera.presentation.components.responsive_layout import install_responsive_dialog_fit
+from coopera.presentation.components.table_utils import (
+    configure_responsive_table,
+    finalize_table_display,
+)
+from coopera.presentation.styles.palette import palette
+from coopera.utils.validators import parse_quantity
+
+
+class PhysicalCountDialog(QDialog):
+    """Guia a conferência física de estoque próprio e gera ajustes auditados."""
+
+    def __init__(
+        self,
+        inventory_service: InventoryService,
+        positions: list[StockBalanceDTO],
+        parent=None,
+    ):
+        super().__init__(parent)
+        self.inventory_service = inventory_service
+        self.positions = positions
+        self.result_dto: PhysicalCountResultDTO | None = None
+        self._count_inputs: list[QLineEdit] = []
+        self.setWindowTitle("Inventário Físico Guiado (Contagem de Estoque Próprio)")
+        self.resize(820, 520)
+        self.setMinimumSize(540, 360)
+        self._init_ui()
+        install_responsive_dialog_fit(
+            self,
+            preferred_width=820,
+            preferred_height=520,
+            min_width=540,
+            min_height=360,
+        )
+
+    def _init_ui(self) -> None:
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 14, 16, 16)
+        layout.setSpacing(10)
+
+        hint = QLabel(
+            "Informe a quantidade física conferida para cada produto (regime Próprio). "
+            "Saldos em Custódia permanecem segregados e não são alterados por esta contagem."
+        )
+        hint.setWordWrap(True)
+        hint.setStyleSheet(f"color: {palette.text_secondary}; font-size: 12px;")
+        layout.addWidget(hint)
+
+        top_bar = QHBoxLayout()
+        top_bar.setSpacing(10)
+        lbl_date = QLabel("Data da Contagem:")
+        lbl_date.setStyleSheet(f"font-weight: 600; color: {palette.text_primary};")
+        top_bar.addWidget(lbl_date)
+
+        self.date_edit = QDateEdit(QDate.currentDate())
+        self.date_edit.setCalendarPopup(True)
+        self.date_edit.setDisplayFormat("dd/MM/yyyy")
+        self.date_edit.setAccessibleName("Data da contagem física")
+        lbl_date.setBuddy(self.date_edit)
+        top_bar.addWidget(self.date_edit)
+
+        lbl_reason = QLabel("Motivo / Justificativa:")
+        lbl_reason.setStyleSheet(f"font-weight: 600; color: {palette.text_primary};")
+        top_bar.addWidget(lbl_reason)
+
+        self.reason_input = QLineEdit()
+        self.reason_input.setAccessibleName("Motivo ou justificativa da contagem física")
+        self.reason_input.setPlaceholderText("Obrigatório se houver divergência (ex.: Conferência mensal de galpão)")
+        lbl_reason.setBuddy(self.reason_input)
+        top_bar.addWidget(self.reason_input, 1)
+        layout.addLayout(top_bar)
+
+        self.table = QTableWidget(len(self.positions), 5)
+        self.table.setTabKeyNavigation(False)
+        self.table.setAccessibleName("Tabela de contagem física de produtos")
+        self.table.setHorizontalHeaderLabels([
+            "Produto",
+            "Saldo Próprio",
+            "Reservado",
+            "Qtd. Contada",
+            "Divergência",
+        ])
+        configure_responsive_table(
+            self.table,
+            {0: 210, 1: 120, 2: 110, 3: 130, 4: 130},
+            fit_content_cols=(1, 2, 4),
+            stretch_col=0,
+        )
+        self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.table.verticalHeader().setVisible(False)
+
+        for row, pos in enumerate(self.positions):
+            p_it = QTableWidgetItem(f"{pos.product_name} ({pos.product_unit})")
+            p_it.setData(Qt.ItemDataRole.UserRole, pos)
+            exp_it = QTableWidgetItem(f"{pos.own_balance:.3f}".replace(".", ","))
+            exp_it.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            res_it = QTableWidgetItem(f"{pos.reserved_balance:.3f}".replace(".", ","))
+            res_it.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+
+            inp = QLineEdit(f"{pos.own_balance:.3f}".replace(".", ","))
+            inp.setAccessibleName(f"Quantidade contada para {pos.product_name}")
+            inp.setAlignment(Qt.AlignmentFlag.AlignRight)
+            inp.textChanged.connect(lambda _text, r=row: self._update_variance(r))
+            self._count_inputs.append(inp)
+
+            var_it = QTableWidgetItem("0,000")
+            var_it.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+
+            self.table.setItem(row, 0, p_it)
+            self.table.setItem(row, 1, exp_it)
+            self.table.setItem(row, 2, res_it)
+            self.table.setCellWidget(row, 3, inp)
+            self.table.setItem(row, 4, var_it)
+
+        finalize_table_display(self.table)
+        layout.addWidget(self.table, 1)
+
+        footer = QHBoxLayout()
+        footer.addStretch(1)
+        self.btn_cancel = QPushButton("Cancelar")
+        self.btn_cancel.setObjectName("secondaryBtn")
+        self.btn_cancel.clicked.connect(self.reject)
+        footer.addWidget(self.btn_cancel)
+
+        self.btn_apply = QPushButton("Aplicar Contagem")
+        self.btn_apply.setObjectName("primaryBtn")
+        self.btn_apply.setAccessibleName("Aplicar contagem física e gravar ajustes")
+        self.btn_apply.clicked.connect(self._on_apply)
+        footer.addWidget(self.btn_apply)
+        layout.addLayout(footer)
+
+    def _update_variance(self, row: int) -> None:
+        pos = self.positions[row]
+        var_it = self.table.item(row, 4)
+        if var_it is None:
+            return
+        try:
+            counted = parse_quantity(self._count_inputs[row].text().strip())
+            diff = (counted - pos.own_balance).quantize(Decimal("0.001"))
+            sign = "+" if diff > Decimal("0.000") else ""
+            var_it.setText(f"{sign}{diff:.3f}".replace(".", ","))
+            if diff > Decimal("0.000"):
+                var_it.setForeground(QColor(palette.income_green))
+            elif diff < Decimal("0.000"):
+                var_it.setForeground(QColor(palette.expense_red))
+            else:
+                var_it.setForeground(QColor(palette.text_secondary))
+        except Exception:
+            var_it.setText("Inválido")
+            var_it.setForeground(QColor(palette.expense_red))
+
+    def _on_apply(self) -> None:
+        try:
+            items: list[PhysicalCountItemDTO] = []
+            for row, pos in enumerate(self.positions):
+                counted = parse_quantity(self._count_inputs[row].text().strip())
+                items.append(
+                    PhysicalCountItemDTO(product_id=pos.product_id, counted_quantity=counted)
+                )
+            qd = self.date_edit.date()
+            self.result_dto = self.inventory_service.apply_physical_count(
+                command_id=f"ui-pcount-{uuid4()}",
+                items=items,
+                count_date=date(qd.year(), qd.month(), qd.day()),
+                reason=self.reason_input.text().strip(),
+            )
+            self.accept()
+        except CooperaDomainError as exc:
+            QMessageBox.warning(self, domain_error_title(exc), str(exc))
+        except Exception as exc:
+            QMessageBox.critical(self, "Erro na Contagem Física", str(exc))

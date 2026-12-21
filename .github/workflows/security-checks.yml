@@ -1,0 +1,145 @@
+name: Security & Quality Checks
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+  schedule:
+    - cron: "15 2 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint-sast-sca:
+    name: Ruff, Bandit (SAST) & pip-audit (SCA)
+    runs-on: windows-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Install security & lint tools
+        id: install-tools
+        # Ruff, Bandit e pip-audit nas versões travadas (com hashes) do requirements.lock.
+        run: python -m pip install --require-hashes -r requirements.lock
+
+      - name: Ruff lint check
+        run: ruff check .
+
+      - name: Bandit SAST (src + scripts)
+        if: ${{ !cancelled() && steps.install-tools.outcome == 'success' }}
+        run: bandit -r src scripts/build_exe.py scripts/generate_third_party_licenses.py scripts/package_release.py scripts/run_synthetic_tests.py -ll -ii --format txt
+
+      - name: Audit locked dependencies (requirements.lock)
+        if: ${{ !cancelled() && steps.install-tools.outcome == 'success' }}
+        # C-10 (Inc 178): audita as versões exatas do lock, as mesmas que o build empacota, sem
+        # resolver de novo. As faixas ">=" do pyproject.toml podiam levar a auditar versões mais novas
+        # que as do executável e deixar a CI verde com um pacote vulnerável no lock.
+        run: python -I -m pip_audit --strict --progress-spinner off --disable-pip --require-hashes --requirement requirements.lock
+
+  secrets-extra-sast:
+    name: Gitleaks (segredos no histórico) & Semgrep (SAST extra)
+    # Linux: gasta menos minutos do Actions que o Windows e as duas ferramentas rodam nativas.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GITLEAKS_VERSION: "8.30.1"
+      # SHA-256 de gitleaks_8.30.1_linux_x64.tar.gz, da lista oficial checksums.txt da versão.
+      GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+      # Semgrep CE 1.189.0, imagem oficial travada pelo digest (a etiqueta pode ser movida).
+      SEMGREP_IMAGE: "semgrep/semgrep@sha256:2408c330d17e5454690bb878ecbe48161ca20dca131c763128f0dc4b01e27d40"
+
+    steps:
+      - name: Checkout repository (histórico completo)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Todo o histórico: um segredo apagado continua acessível nos commits antigos.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install Gitleaks (versão travada, SHA-256 conferido)
+        run: |
+          archive="$RUNNER_TEMP/gitleaks.tar.gz"
+          curl -sSfL -o "$archive" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  $archive" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/gitleaks-bin"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/gitleaks-bin" gitleaks
+
+      - name: Gitleaks - todo o histórico (bloqueia)
+        run: |
+          "$RUNNER_TEMP/gitleaks-bin/gitleaks" git --config .gitleaks.toml --redact --exit-code 1 --no-banner .
+
+      - name: Semgrep CE (bloqueia)
+        if: ${{ !cancelled() }}
+        # Decisão do responsável (13/12/2026, Inc 175): bloqueante. Exceção só com
+        # "# nosemgrep: <regra completa>" e o motivo logo acima (ver test_semgrep_blocking_inc175).
+        run: |
+          mkdir -p "$RUNNER_TEMP/semgrep" && chmod 777 "$RUNNER_TEMP/semgrep"
+          docker run --rm -v "$GITHUB_WORKSPACE:/src:ro" -v "$RUNNER_TEMP/semgrep:/out" -w /src "$SEMGREP_IMAGE" \
+            semgrep scan --config p/python --config p/security-audit --metrics off --disable-version-check --error \
+            --sarif-output=/out/semgrep.sarif --text-output=/out/semgrep.txt src scripts
+
+      - name: Upload Semgrep report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: semgrep-report
+          path: ${{ runner.temp }}/semgrep/
+          if-no-files-found: warn
+          retention-days: 14
+
+  synthetic-tests:
+    name: Synthetic bootstrap tests (${{ matrix.suite }}, Windows, Python 3.14)
+    runs-on: windows-latest
+    # A integração passou de 20 min no runner (CI #44/#45); localmente a suíte inteira leva ~37 min.
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [unit, integration]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Install runtime and test dependencies
+        run: |
+          python -m venv .venv
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Instala exatamente o ambiente travado (versões e hashes do requirements.lock),
+          # o mesmo usado nos testes locais e no build. O lock mantém pytest 9.1.1 e
+          # pluggy 1.6.0: o bootstrap confinado inventaria apenas módulos, sem metadados
+          # dist-info, e o pluggy 1.7 consulta esses metadados ao iniciar.
+          .\.venv\Scripts\python.exe -m pip install --require-hashes -r requirements.lock
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # O projeto entra sem resolver dependências e sem isolamento de build
+          # (o setuptools também vem do lock), para nada ser baixado sem trava.
+          .\.venv\Scripts\python.exe -m pip install --no-deps --no-build-isolation .
+
+      - name: Run the synthetic suite
+        env:
+          # The hosted runner owns this short path and clears it after the job.
+          COOPERA_CI_SUITE: ${{ matrix.suite }}
+          QT_QPA_PLATFORM: offscreen
+          TMPDIR: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        run: .\.venv\Scripts\python.exe -B scripts/run_synthetic_tests.py $env:COOPERA_CI_SUITE

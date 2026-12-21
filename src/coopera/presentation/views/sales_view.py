@@ -1,0 +1,804 @@
+"""Visão de Comercialização, Vendas e Gestão de Compradores (v0.3)."""
+
+from datetime import date
+from decimal import Decimal
+
+from PySide6.QtCore import QDate, QSize, Qt
+from PySide6.QtGui import QColor
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QDateEdit,
+    QDialog,
+    QFormLayout,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPushButton,
+    QTableWidget,
+    QTableWidgetItem,
+    QTabWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from coopera.application import code_labels
+from coopera.application.automatic_contribution_service import AutomaticContributionService
+from coopera.application.buyer_service import BuyerService
+from coopera.application.commercial_operation_service import CommercialOperationService
+from coopera.application.contract_fulfillment_service import ContractFulfillmentService
+from coopera.application.contract_supply_service import ContractSupplyService
+from coopera.application.contribution_service import ContributionService
+from coopera.application.custody_authorization_service import CustodyAuthorizationService
+from coopera.application.dtos import SaleDTO
+from coopera.application.member_service import MemberService
+from coopera.application.price_fixation_service import PriceFixationService
+from coopera.application.product_service import ProductService
+from coopera.application.sale_delivery_service import SaleDeliveryService
+from coopera.application.sale_service import SaleService
+from coopera.application.session_context import SessionContext
+from coopera.application.stock_reservation_service import StockReservationService
+from coopera.domain.device_identity import domain_error_title
+from coopera.domain.exceptions import CooperaDomainError
+from coopera.domain.value_objects import PaymentMethod, PaymentStatus, Permission, SaleStatus
+from coopera.presentation.components.action_state import set_action_state
+from coopera.presentation.components.brand_logo import load_sidebar_icon
+from coopera.presentation.components.stat_card import StatCard
+from coopera.presentation.components.table_utils import (
+    configure_responsive_table,
+    finalize_table_display,
+)
+from coopera.presentation.dialogs.buyer_dialog import BuyerDialog
+from coopera.presentation.dialogs.sale_deliveries_dialog import SaleDeliveriesDialog
+from coopera.presentation.dialogs.sale_dialog import SaleDialog
+from coopera.presentation.dialogs.sale_payments_dialog import SalePaymentsDialog
+from coopera.presentation.styles.palette import palette
+from coopera.presentation.views.commercial_operations_panel import CommercialOperationsPanel
+from coopera.presentation.views.contracts_supply_panel import ContractsSupplyPanel
+from coopera.utils.formatting import format_currency
+from coopera.utils.validators import parse_decimal
+
+
+class SalesView(QWidget):
+    """Tela de comercialização: histórico de vendas, faturamento e cadastro de compradores."""
+
+    def __init__(
+        self,
+        sale_service: SaleService,
+        buyer_service: BuyerService,
+        product_service: ProductService,
+        parent=None,
+        *,
+        commercial_operation_service: CommercialOperationService | None = None,
+        member_service: MemberService | None = None,
+        contribution_service: ContributionService | None = None,
+        sale_delivery_service: SaleDeliveryService | None = None,
+        stock_reservation_service: StockReservationService | None = None,
+        contract_supply_service: ContractSupplyService | None = None,
+        contract_fulfillment_service: ContractFulfillmentService | None = None,
+        automatic_contribution_service: AutomaticContributionService | None = None,
+        custody_authorization_service: CustodyAuthorizationService | None = None,
+        price_fixation_service: PriceFixationService | None = None,
+    ):
+        super().__init__(parent)
+        self.sale_service = sale_service
+        self.buyer_service = buyer_service
+        self.product_service = product_service
+        self.commercial_operation_service = commercial_operation_service
+        self.member_service = member_service
+        self.contribution_service = contribution_service
+        self.sale_delivery_service = sale_delivery_service
+        self.stock_reservation_service = stock_reservation_service
+        self.contract_supply_service = contract_supply_service
+        self.contract_fulfillment_service = contract_fulfillment_service
+        self.automatic_contribution_service = automatic_contribution_service
+        self.custody_authorization_service = custody_authorization_service
+        self.price_fixation_service = price_fixation_service
+        self.commercial_panel: CommercialOperationsPanel | None = None
+        self.contracts_panel: ContractsSupplyPanel | None = None
+        self.tabs: QTabWidget | None = None
+        self.current_sales: list[SaleDTO] = []
+        self._can_write: bool = False
+        self._init_ui()
+
+    def _init_ui(self) -> None:
+        outer_layout = QVBoxLayout(self)
+        outer_layout.setContentsMargins(16, 14, 16, 16)
+        outer_layout.setSpacing(10)
+
+        use_tabs = (
+            self.commercial_operation_service is not None
+            and self.member_service is not None
+        )
+        if use_tabs:
+            self.tabs = QTabWidget()
+            self.tabs.setAccessibleName("Abas do módulo de comercialização")
+            sales_tab = QWidget()
+            layout = QVBoxLayout(sales_tab)
+            layout.setContentsMargins(10, 10, 10, 10)
+            layout.setSpacing(10)
+        else:
+            sales_tab = None
+            layout = outer_layout
+
+        # Linha 1: Filtro de Comprador
+        filter_bar = QHBoxLayout()
+        filter_bar.setSpacing(8)
+        buyer_lbl = QLabel("Comprador:")
+        buyer_lbl.setStyleSheet(f"font-weight: 600; color: {palette.text_primary};")
+        filter_bar.addWidget(buyer_lbl)
+        self.buyer_filter_combo = QComboBox()
+        self.buyer_filter_combo.setAccessibleName("Filtrar vendas por comprador")
+        self.buyer_filter_combo.setMinimumWidth(180)
+        self.buyer_filter_combo.addItem("Todos os Compradores", None)
+        self.buyer_filter_combo.currentIndexChanged.connect(self._load_data)
+        buyer_lbl.setBuddy(self.buyer_filter_combo)
+        filter_bar.addWidget(self.buyer_filter_combo, 1)
+
+        payment_lbl = QLabel("Pagamento:")
+        payment_lbl.setStyleSheet(f"font-weight: 600; color: {palette.text_primary}; margin-left: 8px;")
+        filter_bar.addWidget(payment_lbl)
+        self.payment_filter_combo = QComboBox()
+        self.payment_filter_combo.setAccessibleName("Filtrar vendas por situação de pagamento")
+        self.payment_filter_combo.addItem("Todos", None)
+        self.payment_filter_combo.addItem("A Receber", "receivable")
+        self.payment_filter_combo.addItem("Pago", PaymentStatus.PAID)
+        self.payment_filter_combo.currentIndexChanged.connect(self._load_data)
+        payment_lbl.setBuddy(self.payment_filter_combo)
+        filter_bar.addWidget(self.payment_filter_combo)
+
+        # Inc 209: livro de baixas da venda, com estorno e conferência de duplicidade. Fica junto do
+        # filtro de pagamento porque a barra de ações não comporta mais um botão em 980x620.
+        self.btn_payments_ledger = QPushButton("Baixas")
+        self.btn_payments_ledger.setObjectName("secondaryBtn")
+        self.btn_payments_ledger.setAccessibleName("Ver e conferir as baixas da venda selecionada")
+        self.btn_payments_ledger.setToolTip("Ver as baixas da venda, estornar ou conferir possível duplicidade")
+        self.btn_payments_ledger.setEnabled(False)
+        self.btn_payments_ledger.clicked.connect(self.open_payments_ledger_dialog)
+        filter_bar.addWidget(self.btn_payments_ledger)
+
+        filter_bar.addStretch(1)
+        layout.addLayout(filter_bar)
+
+        # Linha 2: Ações (evita esmagamento em 980x620)
+        action_bar = QHBoxLayout()
+        action_bar.setSpacing(6)
+
+        self.btn_new_sale = QPushButton("+ Nova Venda")
+        self.btn_new_sale.setObjectName("primaryBtn")
+        self.btn_new_sale.clicked.connect(self._open_new_sale_dialog)
+        action_bar.addWidget(self.btn_new_sale)
+
+        self.btn_buyers = QPushButton(" Novo comprador")
+        self.btn_buyers.setObjectName("secondaryBtn")
+        self.btn_buyers.setIcon(load_sidebar_icon("members", color=palette.primary, size=15))
+        self.btn_buyers.setIconSize(QSize(15, 15))
+        self.btn_buyers.setAccessibleName("Cadastrar novo comprador")
+        self.btn_buyers.clicked.connect(self._open_buyers_management)
+        action_bar.addWidget(self.btn_buyers)
+
+        self.btn_register_payment = QPushButton("Pagamento")
+        self.btn_register_payment.setObjectName("secondaryBtn")
+        self.btn_register_payment.setAccessibleName("Registrar pagamento da venda selecionada")
+        self.btn_register_payment.setToolTip("Dar baixa de pagamento na venda selecionada e lançar entrada no Financeiro")
+        self.btn_register_payment.setEnabled(False)
+        self.btn_register_payment.clicked.connect(self._open_register_payment_dialog)
+        action_bar.addWidget(self.btn_register_payment)
+
+        self.btn_deliveries = QPushButton("Entregas")
+        self.btn_deliveries.setObjectName("secondaryBtn")
+        self.btn_deliveries.setAccessibleName("Abrir entregas parciais e devoluções da venda selecionada")
+        self.btn_deliveries.setToolTip("Registrar entregas parciais e devoluções da venda selecionada")
+        self.btn_deliveries.setEnabled(False)
+        self.btn_deliveries.setVisible(self.sale_delivery_service is not None)
+        self.btn_deliveries.clicked.connect(self.open_deliveries_dialog)
+        action_bar.addWidget(self.btn_deliveries)
+
+        action_bar.addStretch(1)
+
+        self.btn_cancel_sale = QPushButton(" Cancelar Venda")
+        self.btn_cancel_sale.setObjectName("dangerBtn")
+        self.btn_cancel_sale.setIcon(load_sidebar_icon("close", color=palette.expense_red, size=15))
+        self.btn_cancel_sale.setIconSize(QSize(15, 15))
+        self.btn_cancel_sale.setAccessibleName("Cancelar venda selecionada")
+        self.btn_cancel_sale.setToolTip("Cancelar a venda selecionada na tabela")
+        self.btn_cancel_sale.setEnabled(False)
+        self.btn_cancel_sale.clicked.connect(self._cancel_selected_sale)
+        action_bar.addWidget(self.btn_cancel_sale)
+
+        layout.addLayout(action_bar)
+
+        # Cards de Resumo Executivo
+        cards_layout = QGridLayout()
+        cards_layout.setSpacing(12)
+
+        self.card_sales_count = StatCard(
+            title="VENDAS REALIZADAS",
+            value="0",
+            icon="sales",
+            border_color="#059669",
+        )
+        self.card_total_revenue = StatCard(
+            title="FATURAMENTO TOTAL",
+            value="R$ 0,00",
+            icon="finance",
+            border_color="#0B5FA5",
+        )
+        self.card_active_buyers = StatCard(
+            title="CLIENTES ATIVOS",
+            value="0",
+            icon="members",
+            border_color="#D97706",
+        )
+
+        cards_layout.addWidget(self.card_sales_count, 0, 0)
+        cards_layout.addWidget(self.card_total_revenue, 0, 1)
+        cards_layout.addWidget(self.card_active_buyers, 0, 2)
+        for col in range(3):
+            cards_layout.setColumnStretch(col, 1)
+        layout.addLayout(cards_layout)
+
+        # Tabela de Vendas
+        self.table = QTableWidget()
+        self.table.setTabKeyNavigation(False)
+        self.table.setAccessibleName("Tabela de vendas")
+        self.table.setColumnCount(6)
+        self.table.setHorizontalHeaderLabels([
+            "Data",
+            "Comprador",
+            "Itens",
+            "Total (R$)",
+            "Status",
+            "Pagamento",
+        ])
+        configure_responsive_table(
+            self.table,
+            {0: 78, 1: 115, 2: 120, 3: 92, 4: 82, 5: 80},
+            fit_content_cols=(0, 3, 4, 5),
+            stretch_col=2,
+        )
+        self.table.setAlternatingRowColors(True)
+        self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
+        self.table.setSortingEnabled(True)
+        self.table.verticalHeader().setVisible(False)
+        self.table.itemSelectionChanged.connect(self._update_action_buttons)
+
+        layout.addWidget(self.table)
+        self.empty_sales = QLabel()
+        layout.addWidget(self.empty_sales)
+
+        if (
+            self.tabs is not None
+            and sales_tab is not None
+            and self.commercial_operation_service is not None
+            and self.member_service is not None
+        ):
+            self.tabs.addTab(sales_tab, "Vendas da Cooperativa")
+            self.commercial_panel = CommercialOperationsPanel(
+                self.commercial_operation_service,
+                self.member_service,
+                self.product_service,
+                self.buyer_service,
+                contribution_service=self.contribution_service,
+                parent=self,
+                automatic_contribution_service=self.automatic_contribution_service,
+            )
+            self.tabs.addTab(self.commercial_panel, "Mediação e Particulares")
+            if self.contract_supply_service is not None:
+                self.contracts_panel = ContractsSupplyPanel(
+                    self.contract_supply_service,
+                    self.buyer_service,
+                    self.product_service,
+                    self.member_service,
+                    parent=self,
+                    contract_fulfillment_service=self.contract_fulfillment_service,
+                    sale_service=self.sale_service,
+                )
+                self.tabs.addTab(self.contracts_panel, "Contratos && Oferta")
+            outer_layout.addWidget(self.tabs)
+
+    def reset_session(self) -> None:
+        """Limpa filtros, abas internas, tabela e subpainéis ao encerrar ou trocar sessão."""
+        if self.tabs is not None and self.tabs.count() > 0:
+            self.tabs.setCurrentIndex(0)
+        self.buyer_filter_combo.blockSignals(True)
+        self.payment_filter_combo.blockSignals(True)
+        try:
+            self.buyer_filter_combo.clear()
+            self.buyer_filter_combo.addItem("Todos os Compradores", None)
+            self.payment_filter_combo.setCurrentIndex(0)
+        finally:
+            self.buyer_filter_combo.blockSignals(False)
+            self.payment_filter_combo.blockSignals(False)
+        self._can_write = False
+        self.current_sales = []
+        self.table.clearSelection()
+        self.table.setRowCount(0)
+        self.empty_sales.setVisible(False)
+        self.card_sales_count.set_value("0")
+        self.card_total_revenue.set_value("R$ 0,00")
+        self.card_active_buyers.set_value("0")
+        self._update_action_buttons()
+        if self.commercial_panel is not None:
+            self.commercial_panel.reset_session()
+        if self.contracts_panel is not None:
+            self.contracts_panel._contracts = []
+            self.contracts_panel.status_combo.blockSignals(True)
+            try:
+                self.contracts_panel.status_combo.setCurrentIndex(0)
+            finally:
+                self.contracts_panel.status_combo.blockSignals(False)
+            self.contracts_panel.table_contracts.clearSelection()
+            self.contracts_panel.table_contracts.setRowCount(0)
+            self.contracts_panel.table_items.setRowCount(0)
+            self.contracts_panel.table_balance.setRowCount(0)
+            self.contracts_panel._update_buttons()
+
+    def refresh(self) -> None:
+        """Atualiza listas, opções e tabela."""
+        self._can_write = SessionContext.has_permission(Permission.SALES_WRITE)
+        no_profile = "Seu perfil de acesso não permite esta ação."
+        set_action_state(self.btn_buyers, self._can_write, no_profile)
+        set_action_state(self.btn_new_sale, self._can_write, no_profile)
+        # Atualizar combo de compradores
+        current_data = self.buyer_filter_combo.currentData()
+        self.buyer_filter_combo.blockSignals(True)
+        self.buyer_filter_combo.clear()
+        self.buyer_filter_combo.addItem("Todos os Compradores", None)
+
+        buyers = self.buyer_service.list_buyers(include_inactive=False)
+        for b in buyers:
+            self.buyer_filter_combo.addItem(b.name, b.id)
+
+        idx = self.buyer_filter_combo.findData(current_data)
+        if idx >= 0:
+            self.buyer_filter_combo.setCurrentIndex(idx)
+        self.buyer_filter_combo.blockSignals(False)
+
+        self._load_data()
+        if self.commercial_panel is not None:
+            self.commercial_panel.refresh()
+        if self.contracts_panel is not None:
+            self.contracts_panel.refresh()
+
+    def _load_data(self) -> None:
+        buyer_id = self.buyer_filter_combo.currentData()
+
+        if buyer_id:
+            sales = self.sale_service.list_sales_by_buyer(buyer_id)
+        else:
+            sales = self.sale_service.list_sales(include_cancelled=True)
+
+        payment_filter = self.payment_filter_combo.currentData()
+        if payment_filter == "receivable":
+            sales = [
+                s
+                for s in sales
+                if s.status != SaleStatus.CANCELLED
+                and s.payment_status in (PaymentStatus.PENDING, PaymentStatus.PARTIALLY_PAID, PaymentStatus.OVERDUE)
+            ]
+        elif payment_filter in PaymentStatus._value2member_map_:
+            target_status = PaymentStatus(payment_filter)
+            sales = [s for s in sales if s.payment_status == target_status]
+
+        self.empty_sales.setText(
+            "Nenhuma venda encontrada para os filtros selecionados."
+            if (buyer_id or payment_filter is not None)
+            else "Nenhuma venda registrada."
+        )
+        self.empty_sales.setVisible(not sales)
+        self.current_sales = sales
+        self._populate_table(sales)
+
+        # Atualizar Cards
+        valid_sales = [s for s in sales if s.status != SaleStatus.CANCELLED]
+        total_rev = sum((s.total_amount for s in valid_sales), Decimal("0.00"))
+        buyers_count = len(self.buyer_service.list_buyers(include_inactive=False))
+
+        self.card_sales_count.set_value(str(len(valid_sales)))
+        self.card_total_revenue.set_value(format_currency(total_rev))
+        self.card_active_buyers.set_value(str(buyers_count))
+
+    def _populate_table(self, sales: list[SaleDTO]) -> None:
+        self.table.setUpdatesEnabled(False)
+        self.table.setSortingEnabled(False)
+        try:
+            self.table.setRowCount(0)
+            self.table.setRowCount(len(sales))
+
+            for row, s in enumerate(sales):
+                date_item = QTableWidgetItem(s.formatted_date)
+                date_item.setData(Qt.ItemDataRole.UserRole, s)
+                self.table.setItem(row, 0, date_item)
+                self.table.setItem(row, 1, QTableWidgetItem(s.buyer_name))
+
+                # Resumo dos itens
+                items_str = ", ".join(f"{it.product_name} ({it.formatted_quantity})" for it in s.items)
+                self.table.setItem(row, 2, QTableWidgetItem(items_str or "Sem itens"))
+
+                # Total
+                tot_item = QTableWidgetItem(s.formatted_total)
+                tot_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                self.table.setItem(row, 3, tot_item)
+
+                # Status Venda
+                status_item = QTableWidgetItem(s.status_label)
+                if s.status == SaleStatus.CANCELLED:
+                    status_item.setForeground(QColor("#DC2626"))
+                else:
+                    status_item.setForeground(QColor("#059669"))
+                self.table.setItem(row, 4, status_item)
+
+                # Status Pagamento (rótulo compacto para caber em 980x620 sem rolagem horizontal)
+                compact_pay_labels = {
+                    PaymentStatus.PENDING: "Pendente",
+                    PaymentStatus.PARTIALLY_PAID: "Parcial",
+                    PaymentStatus.PAID: "Pago",
+                    PaymentStatus.OVERDUE: "Atrasado",
+                    PaymentStatus.CANCELLED: "Cancelado",
+                }
+                pay_item = QTableWidgetItem(compact_pay_labels.get(s.payment_status, s.payment_status_label))
+                pay_item.setToolTip(s.payment_status_label)
+                alert = s.payment_alert
+                if alert:
+                    # Inc 209 (D3): recebido a mais ou possível duplicidade ficam à vista para conferência.
+                    pay_item.setText("Conferir")
+                    pay_item.setToolTip(f"{s.payment_status_label}. {alert}")
+                    pay_item.setForeground(QColor("#DC2626"))
+                elif s.payment_status == PaymentStatus.PAID:
+                    pay_item.setForeground(QColor("#059669"))
+                elif s.payment_status in (PaymentStatus.PENDING, PaymentStatus.PARTIALLY_PAID):
+                    pay_item.setForeground(QColor("#B45309"))
+                elif s.payment_status in (PaymentStatus.OVERDUE, PaymentStatus.CANCELLED):
+                    pay_item.setForeground(QColor("#DC2626"))
+                self.table.setItem(row, 5, pay_item)
+        finally:
+            self.table.setSortingEnabled(True)
+            self.table.setUpdatesEnabled(True)
+            finalize_table_display(self.table)
+            self._update_action_buttons()
+
+    def _selected_sale(self) -> SaleDTO | None:
+        row = self.table.currentRow()
+        if row < 0:
+            return None
+        item = self.table.item(row, 0)
+        if item is None:
+            return None
+        data = item.data(Qt.ItemDataRole.UserRole)
+        return data if isinstance(data, SaleDTO) else None
+
+    def _update_action_buttons(self) -> None:
+        sale = self._selected_sale()
+        no_profile = "Seu perfil de acesso não permite esta ação."
+        no_row = "Selecione uma venda na tabela."
+        is_cancelled = sale is not None and sale.status == SaleStatus.CANCELLED
+
+        if not self._can_write:
+            cancel_reason = no_profile
+            pay_reason = no_profile
+        elif sale is None:
+            cancel_reason = no_row
+            pay_reason = no_row
+        elif is_cancelled:
+            cancel_reason = "Esta venda já está cancelada."
+            pay_reason = "Não é possível registrar pagamento de uma venda cancelada."
+        else:
+            cancel_reason = ""
+            if "OVERPAID" in sale.review_flags:
+                pay_reason = "Recebido a mais nesta venda. Estorne a baixa excedente em \"Baixas\"."
+            elif "LEGACY_UNVERIFIED" in sale.review_flags or "DUPLICATE_ATTESTATION" in sale.review_flags:
+                pay_reason = "Parcelas antigas sem saldo confirmado. Confira em \"Baixas\"."
+            elif sale.payment_status == PaymentStatus.PAID:
+                pay_reason = "Esta venda já está totalmente paga."
+            else:
+                pay_reason = ""
+
+        if self.sale_delivery_service is None:
+            del_reason = "Serviço de entregas indisponível nesta tela."
+        elif sale is None:
+            del_reason = no_row
+        elif is_cancelled:
+            del_reason = "Vendas canceladas não permitem entregas ou devoluções."
+        else:
+            del_reason = ""
+
+        del_help = (
+            "Registrar ou consultar entregas parciais e devoluções da venda selecionada"
+            if self._can_write
+            else "Consultar entregas parciais e devoluções da venda selecionada"
+        )
+        self.btn_deliveries.setProperty("actionHelpText", del_help)
+        set_action_state(self.btn_cancel_sale, not cancel_reason, cancel_reason)
+        set_action_state(self.btn_register_payment, not pay_reason, pay_reason)
+        set_action_state(self.btn_deliveries, not del_reason, del_reason)
+        ledger_reason = no_row if sale is None else ""
+        set_action_state(self.btn_payments_ledger, not ledger_reason, ledger_reason)
+
+    def open_payments_ledger_dialog(self) -> None:
+        """Abre o livro de baixas da venda selecionada (Inc 209)."""
+        sale = self._selected_sale()
+        if sale is None:
+            return
+        dlg = SalePaymentsDialog(self.sale_service, sale, parent=self)
+        dlg.exec()
+        if dlg.changed:
+            self.refresh()
+
+    def open_deliveries_dialog(self) -> None:
+        """Abre diálogo de entregas parciais e devoluções da venda selecionada."""
+        if self.sale_delivery_service is None:
+            return
+        sale = self._selected_sale()
+        if sale is None or sale.status == SaleStatus.CANCELLED:
+            return
+        dlg = SaleDeliveriesDialog(
+            self.sale_delivery_service,
+            sale,
+            reservation_service=self.stock_reservation_service,
+            parent=self,
+            automatic_contribution_service=self.automatic_contribution_service,
+            member_service=self.member_service,
+            custody_service=self.custody_authorization_service,
+            price_fixation_service=self.price_fixation_service,
+        )
+        dlg.exec()
+
+    def _open_register_payment_dialog(self) -> None:
+        """Abre modal para dar baixa de pagamento (integral ou parcial) e lançar entrada no Financeiro."""
+        if not self._can_write:
+            return
+        sale = self._selected_sale()
+        if sale is None or sale.status == SaleStatus.CANCELLED or sale.payment_status == PaymentStatus.PAID:
+            return
+
+        try:
+            already_paid, remaining, _ = self.sale_service.get_sale_payment_progress(sale.id)
+        except CooperaDomainError as exc:
+            QMessageBox.warning(self, "Confira o saldo da venda", str(exc))
+            return
+
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Registrar Pagamento de Venda")
+        dialog.setMinimumWidth(440)
+        dialog.setStyleSheet(f"QDialog {{ background-color: {palette.bg_card}; }}")
+
+        dlg_layout = QVBoxLayout(dialog)
+        dlg_layout.setSpacing(12)
+        dlg_layout.setContentsMargins(20, 18, 20, 18)
+
+        info_lbl = QLabel(
+            f"Venda de {sale.formatted_date} — {sale.buyer_name} ({sale.formatted_total})"
+        )
+        info_lbl.setWordWrap(True)
+        info_lbl.setStyleSheet(f"font-size: 13px; font-weight: 600; color: {palette.text_primary};")
+        dlg_layout.addWidget(info_lbl)
+
+        balance_text = (
+            f"Já recebido: {format_currency(already_paid)} • Saldo restante: {format_currency(remaining)}"
+            if already_paid > Decimal("0.00")
+            else f"Saldo restante a receber: {format_currency(remaining)}"
+        )
+        balance_lbl = QLabel(balance_text)
+        balance_lbl.setWordWrap(True)
+        balance_lbl.setStyleSheet(f"font-size: 12px; color: {palette.text_secondary};")
+        dlg_layout.addWidget(balance_lbl)
+
+        form = QFormLayout()
+        form.setSpacing(10)
+
+        date_edit = QDateEdit()
+        date_edit.setAccessibleName("Data do recebimento da venda")
+        date_edit.setCalendarPopup(True)
+        date_edit.setDate(QDate.currentDate())
+        date_edit.setDisplayFormat("dd/MM/yyyy")
+        lbl_date = QLabel("Data do Recebimento:")
+        lbl_date.setBuddy(date_edit)
+        form.addRow(lbl_date, date_edit)
+
+        amount_input = QLineEdit(f"{remaining:.2f}".replace(".", ","))
+        amount_input.setAccessibleName("Valor recebido em reais")
+        lbl_amt = QLabel("Valor Recebido (R$):")
+        lbl_amt.setBuddy(amount_input)
+        form.addRow(lbl_amt, amount_input)
+
+        method_combo = QComboBox()
+        method_combo.setAccessibleName("Forma de pagamento recebida")
+        for pm in PaymentMethod:
+            method_combo.addItem(code_labels.PAYMENT_METHOD_LABELS.get(pm.value, pm.value), pm)
+        idx_tr = method_combo.findData(PaymentMethod.TRANSFERENCIA)
+        if idx_tr >= 0:
+            method_combo.setCurrentIndex(idx_tr)
+        lbl_method = QLabel("Forma de Pagamento:")
+        lbl_method.setBuddy(method_combo)
+        form.addRow(lbl_method, method_combo)
+
+        auto_hint = QLabel(
+            "Ao quitar o saldo restante, a venda será marcada como Paga automaticamente; "
+            "valores menores registram parcela."
+        )
+        auto_hint.setWordWrap(True)
+        auto_hint.setStyleSheet(f"font-size: 12px; color: {palette.text_secondary};")
+        form.addRow("", auto_hint)
+
+        can_finance = SessionContext.has_permission(Permission.FINANCE_WRITE)
+        chk_finance = QCheckBox("Lançar entrada automaticamente no Financeiro")
+        chk_finance.setAccessibleName("Lançar entrada automaticamente no Financeiro")
+        chk_finance.setChecked(can_finance)
+        chk_finance.setEnabled(can_finance)
+        form.addRow("", chk_finance)
+
+        notes_input = QLineEdit()
+        notes_input.setAccessibleName("Observações do recebimento")
+        notes_input.setPlaceholderText("Ex: Ordem bancária PNAE, 1ª parcela (opcional)")
+        lbl_notes = QLabel("Observações:")
+        lbl_notes.setBuddy(notes_input)
+        form.addRow(lbl_notes, notes_input)
+
+        dlg_layout.addLayout(form)
+
+        btn_row = QHBoxLayout()
+        btn_row.addStretch()
+        btn_cancel = QPushButton("Cancelar")
+        btn_cancel.setObjectName("secondaryBtn")
+        btn_cancel.setAutoDefault(False)
+        btn_cancel.setDefault(False)
+        btn_cancel.clicked.connect(dialog.reject)
+        btn_confirm = QPushButton("Confirmar Pagamento")
+        btn_confirm.setObjectName("primaryBtn")
+        btn_confirm.setAutoDefault(False)
+        btn_confirm.setDefault(False)
+        btn_confirm.clicked.connect(dialog.accept)
+        btn_row.addWidget(btn_cancel)
+        btn_row.addWidget(btn_confirm)
+        dlg_layout.addLayout(btn_row)
+
+        while dialog.exec() == QDialog.DialogCode.Accepted:
+            qd = date_edit.date()
+            pay_date = date(qd.year(), qd.month(), qd.day())
+            raw_amount = amount_input.text().strip()
+            if not raw_amount:
+                QMessageBox.warning(
+                    self,
+                    "Valor Obrigatório",
+                    "Informe o valor recebido (ex.: 150,00).",
+                )
+                amount_input.setFocus()
+                continue
+            try:
+                parsed_amount = parse_decimal(raw_amount)
+                if parsed_amount <= Decimal("0.00"):
+                    raise ValueError("O valor recebido deve ser maior que zero.")
+            except ValueError:
+                QMessageBox.warning(
+                    self,
+                    "Valor inválido",
+                    "Informe um valor recebido válido maior que zero (ex.: 150,00).",
+                )
+                amount_input.setFocus()
+                continue
+
+            raw_method = method_combo.currentData()
+            try:
+                payment_method = (
+                    PaymentMethod(raw_method)
+                    if raw_method is not None
+                    else PaymentMethod.TRANSFERENCIA
+                )
+            except ValueError:
+                QMessageBox.warning(
+                    self,
+                    "Forma de Pagamento Inválida",
+                    "Selecione uma forma de pagamento válida.",
+                )
+                method_combo.setFocus()
+                continue
+
+            try:
+                self.sale_service.register_sale_payment(
+                    sale.id,
+                    payment_date=pay_date,
+                    payment_method=payment_method,
+                    record_in_finance=chk_finance.isChecked(),
+                    received_amount=parsed_amount,
+                    notes=notes_input.text().strip() or None,
+                )
+                QMessageBox.information(
+                    self,
+                    "Pagamento Registrado",
+                    "Baixa de pagamento registrada com sucesso!",
+                )
+                self.refresh()
+                break
+            except CooperaDomainError as e:
+                QMessageBox.warning(self, domain_error_title(e, "Erro ao Registrar Pagamento"), str(e))
+            except ValueError as e:
+                QMessageBox.warning(self, "Valor inválido", str(e))
+            except Exception as e:
+                QMessageBox.critical(
+                    self,
+                    "Erro Inesperado",
+                    f"Não foi possível registrar o pagamento: {e}",
+                )
+
+    def _cancel_selected_sale(self) -> None:
+        if not self._can_write:
+            return
+        sale = self._selected_sale()
+        if sale is not None and sale.status != SaleStatus.CANCELLED:
+            self._cancel_sale(sale.id)
+
+    def _open_new_sale_dialog(self) -> None:
+        if not SessionContext.has_permission(Permission.SALES_WRITE):
+            return
+        buyers = self.buyer_service.list_buyers(include_inactive=False)
+        if not buyers:
+            QMessageBox.information(
+                self,
+                "Nenhum Comprador",
+                "Cadastre pelo menos um comprador antes de registrar vendas.",
+            )
+            self._open_buyers_management()
+            return
+
+        products = self.product_service.list_products(include_inactive=False)
+        if not products:
+            QMessageBox.warning(
+                self,
+                "Produto Necessário",
+                "Cadastre pelo menos um produto ativo no catálogo antes de registrar vendas.",
+            )
+            return
+        dialog = SaleDialog(buyers=buyers, products=products, parent=self)
+        while dialog.exec() == QDialog.DialogCode.Accepted:
+            try:
+                dto = dialog.get_create_dto()
+                self.sale_service.create_sale(dto)
+                QMessageBox.information(self, "Sucesso", "Venda confirmada e estoque baixado com sucesso!")
+                self.refresh()
+                break
+            except CooperaDomainError as e:
+                QMessageBox.warning(self, domain_error_title(e, "Não foi possível registrar a venda"), str(e))
+            except Exception as e:
+                QMessageBox.critical(self, "Erro Inesperado", f"Ocorreu um erro: {e}")
+
+    def _cancel_sale(self, sale_id: str) -> None:
+        if not SessionContext.has_permission(Permission.SALES_WRITE):
+            return
+        resp = QMessageBox.question(
+            self,
+            "Confirmar Cancelamento",
+            "Deseja realmente cancelar esta venda?\n\n"
+            "As saídas de estoque serão estornadas automaticamente no histórico de entradas e saídas.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if resp == QMessageBox.StandardButton.Yes:
+            try:
+                self.sale_service.cancel_sale(sale_id)
+                QMessageBox.information(self, "Venda Cancelada", "A venda foi cancelada e os estoques estornados.")
+                self.refresh()
+            except CooperaDomainError as e:
+                QMessageBox.warning(self, domain_error_title(e, "Aviso"), str(e))
+            except Exception as e:
+                QMessageBox.critical(self, "Erro", f"Não foi possível cancelar: {e}")
+
+    def _open_buyers_management(self) -> None:
+        if not SessionContext.has_permission(Permission.SALES_WRITE):
+            return
+        dialog = BuyerDialog(parent=self)
+        while dialog.exec() == QDialog.DialogCode.Accepted:
+            try:
+                dto = dialog.get_create_dto()
+                self.buyer_service.create_buyer(dto)
+                QMessageBox.information(self, "Sucesso", "Comprador cadastrado com sucesso!")
+                self.refresh()
+                break
+            except CooperaDomainError as e:
+                QMessageBox.warning(self, domain_error_title(e, "Aviso"), str(e))
+            except Exception as e:
+                QMessageBox.critical(self, "Erro", str(e))

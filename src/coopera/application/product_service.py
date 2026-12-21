@@ -1,0 +1,197 @@
+"""Serviço de aplicação para o Catálogo de Produtos da Cooperativa."""
+
+from coopera.application.dtos import ProductCreateDTO, ProductDTO, ProductUpdateDTO
+from coopera.application.session_context import SessionContext
+from coopera.domain.entities import Product
+from coopera.domain.exceptions import DuplicateEntityError, EntityNotFoundError, ValidationError
+from coopera.domain.value_objects import AuditAction, Permission
+from coopera.infrastructure.repositories.audit_repo import AuditRepository
+from coopera.infrastructure.repositories.product_repo import ProductRepository
+
+
+class ProductService:
+    """Casos de uso para gestão do catálogo de produtos florestais e agropecuários."""
+
+    def __init__(
+        self,
+        product_repo: ProductRepository | None = None,
+        audit_repo: AuditRepository | None = None,
+    ):
+        self.product_repo = product_repo or ProductRepository()
+        self.audit_repo = audit_repo or AuditRepository(session=self.product_repo.session)
+
+    def _to_dto(self, entity: Product) -> ProductDTO:
+        return ProductDTO(
+            id=entity.id,
+            name=entity.name,
+            code=entity.code,
+            category=entity.category,
+            default_unit=entity.default_unit,
+            is_active=entity.is_active,
+            notes=entity.notes,
+        )
+
+    def create_product(self, dto: ProductCreateDTO, user: str = "administrador") -> ProductDTO:
+        """Cadastra um novo produto no catálogo com validação de unicidade por nome."""
+        SessionContext.require_permission(Permission.PRODUCTION_WRITE)
+
+        operator_name = SessionContext.get_current_username() if SessionContext.is_authenticated() else user
+        operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
+
+        existing = self.product_repo.get_by_name(dto.name)
+        if existing:
+            raise DuplicateEntityError(f"Já existe um produto com o nome '{dto.name}'.")
+
+        product = Product(
+            name=dto.name.strip(),
+            code=dto.code.strip() if dto.code else None,
+            category=dto.category.strip() if dto.category else "Agroflorestal",
+            default_unit=dto.default_unit.strip().lower() if dto.default_unit else "kg",
+            notes=dto.notes.strip() if dto.notes else None,
+        )
+        product.validate()
+
+        session = self.product_repo.session
+        try:
+            saved = self.product_repo.add(product, commit=False)
+            self.audit_repo.log(
+                action=AuditAction.CREATE,
+                entity_name="Product",
+                entity_id=saved.id,
+                user=operator_name,
+                user_id=operator_id,
+                details={"name": saved.name, "category": saved.category},
+                session=session,
+            )
+            session.commit()
+        except Exception:
+            session.rollback()
+            raise
+        return self._to_dto(saved)
+
+    def update_product(self, dto: ProductUpdateDTO, user: str = "administrador") -> ProductDTO:
+        """Atualiza dados cadastrais de um produto."""
+        SessionContext.require_permission(Permission.PRODUCTION_WRITE)
+
+        operator_name = SessionContext.get_current_username() if SessionContext.is_authenticated() else user
+        operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
+
+        product = self.product_repo.get_by_id(dto.id)
+        if not product:
+            raise EntityNotFoundError(f"Produto {dto.id} não encontrado.")
+
+        # Valida colisão de nome
+        if dto.name.strip().lower() != product.name.lower():
+            existing = self.product_repo.get_by_name(dto.name)
+            if existing and existing.id != product.id:
+                raise DuplicateEntityError(f"Já existe outro produto com o nome '{dto.name}'.")
+
+        new_unit = dto.default_unit.strip().lower() if dto.default_unit else "kg"
+        if (
+            new_unit.casefold() != product.default_unit.strip().casefold()
+            and self.product_repo.has_operational_history(product.id)
+        ):
+            raise ValidationError(
+                "Não é possível alterar a unidade padrão de um produto que já possui histórico operacional. "
+                "Cadastre um novo produto para trabalhar com outra unidade."
+            )
+
+        product.name = dto.name.strip()
+        product.code = dto.code.strip() if dto.code else None
+        product.category = dto.category.strip() if dto.category else "Agroflorestal"
+        product.default_unit = new_unit
+        product.notes = dto.notes.strip() if dto.notes else None
+        product.is_active = dto.is_active
+        product.mark_updated()
+        product.validate()
+
+        session = self.product_repo.session
+        try:
+            updated = self.product_repo.update(product, commit=False)
+            self.audit_repo.log(
+                action=AuditAction.UPDATE,
+                entity_name="Product",
+                entity_id=updated.id,
+                user=operator_name,
+                user_id=operator_id,
+                details={"name": updated.name, "is_active": updated.is_active},
+                session=session,
+            )
+            session.commit()
+        except Exception:
+            session.rollback()
+            raise
+        return self._to_dto(updated)
+
+    def has_operational_history(self, product_id: str) -> bool:
+        """Verifica se o produto já possui registros operacionais vinculados."""
+        SessionContext.require_any_permission(
+            Permission.PRODUCTION_READ,
+            Permission.PRODUCTION_WRITE,
+            Permission.INVENTORY_READ,
+            Permission.SALES_READ,
+        )
+        return self.product_repo.has_operational_history(product_id)
+
+    def get_product(self, product_id: str) -> ProductDTO | None:
+        """Obtém produto por ID."""
+        SessionContext.require_any_permission(
+            Permission.PRODUCTION_READ,
+            Permission.SALES_READ,
+            Permission.INVENTORY_READ,
+            Permission.COSTS_READ,
+        )
+        p = self.product_repo.get_by_id(product_id)
+        return self._to_dto(p) if p else None
+
+    def list_products(self, include_inactive: bool = False) -> list[ProductDTO]:
+        """Lista todos os produtos."""
+        SessionContext.require_any_permission(
+            Permission.PRODUCTION_READ,
+            Permission.SALES_READ,
+            Permission.INVENTORY_READ,
+            Permission.COSTS_READ,
+        )
+        products = self.product_repo.list_all(include_inactive=include_inactive)
+        return [self._to_dto(p) for p in products]
+
+    def search_products(self, query: str, active_only: bool = True) -> list[ProductDTO]:
+        """Pesquisa produtos por nome, código ou categoria."""
+        SessionContext.require_any_permission(
+            Permission.PRODUCTION_READ,
+            Permission.SALES_READ,
+            Permission.INVENTORY_READ,
+            Permission.COSTS_READ,
+        )
+        products = self.product_repo.search(query, active_only=active_only)
+        return [self._to_dto(p) for p in products]
+
+    def deactivate_product(self, product_id: str, user: str = "administrador") -> ProductDTO:
+        """Inativa um produto preservando o histórico de entregas anteriores."""
+        SessionContext.require_permission(Permission.PRODUCTION_WRITE)
+
+        operator_name = SessionContext.get_current_username() if SessionContext.is_authenticated() else user
+        operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
+
+        product = self.product_repo.get_by_id(product_id)
+        if not product:
+            raise EntityNotFoundError(f"Produto {product_id} não encontrado.")
+        product.is_active = False
+        product.mark_updated()
+
+        session = self.product_repo.session
+        try:
+            updated = self.product_repo.update(product, commit=False)
+            self.audit_repo.log(
+                action=AuditAction.DEACTIVATE,
+                entity_name="Product",
+                entity_id=updated.id,
+                user=operator_name,
+                user_id=operator_id,
+                session=session,
+            )
+            session.commit()
+        except Exception:
+            session.rollback()
+            raise
+        return self._to_dto(updated)

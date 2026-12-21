@@ -1,0 +1,123 @@
+"""Adapter de renderização de relatórios em PDF baseado no motor gráfico Qt (PySide6)."""
+
+import html
+import os
+import re
+from pathlib import Path
+
+from PySide6.QtCore import QMarginsF, QRectF, Qt, QUrl
+from PySide6.QtGui import QImage, QPageLayout, QPageSize, QPainter, QPdfWriter, QTextDocument
+from PySide6.QtSvg import QSvgRenderer
+from PySide6.QtWidgets import QApplication
+
+from coopera.application.ports.pdf_renderer import PdfRendererProtocol
+from coopera.config import config
+from coopera.presentation.components.brand_logo import get_brand_asset_path
+from coopera.utils.atomic_io import safe_create_temp_file
+
+_TITLE_RE = re.compile(r"<title>(.*?)</title>", re.IGNORECASE | re.DOTALL)
+
+
+def _extract_html_title(html_content: str) -> str:
+    match = _TITLE_RE.search(html_content or "")
+    if match:
+        cleaned = html.unescape(match.group(1)).strip()
+        if cleaned:
+            return cleaned
+    return f"Relatório {config.app_name}"
+
+
+def _render_brand_logo_image() -> QImage | None:
+    logo_path = get_brand_asset_path("horizontal")
+    if not logo_path.is_file():
+        return None
+    renderer = QSvgRenderer(str(logo_path))
+    if not renderer.isValid():
+        return None
+    width, height = 472, 120
+    image = QImage(width, height, QImage.Format.Format_ARGB32_Premultiplied)
+    image.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(image)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+    renderer.render(painter, QRectF(0, 0, width, height))
+    painter.end()
+    return image
+
+
+class SafeTextDocument(QTextDocument):
+    """Documento que só usa recursos registrados com ``addResource`` (S12, Inc 157).
+
+    Qualquer outro endereço citado no HTML (arquivo local, http, caminho de rede/UNC) é ignorado:
+    um relatório nunca deve ler arquivo do computador nem abrir conexão para montar o PDF.
+    """
+
+    def loadResource(self, type_: int, name: QUrl):  # noqa: N802 - nome da API do Qt
+        return None
+
+
+class PySidePdfRenderer(PdfRendererProtocol):
+    """Implementa renderização nativa de PDF em formato A4 utilizando o Qt."""
+
+    def render_html_to_pdf(
+        self,
+        html_content: str,
+        output_path: str | Path,
+        *,
+        title: str | None = None,
+        creator: str | None = None,
+    ) -> Path:
+        """Renderiza conteúdo HTML estilizado em arquivo PDF nativo A4 com metadados e logotipo."""
+        _ = QApplication.instance() or QApplication([])
+
+        path = Path(output_path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+
+        doc = SafeTextDocument()
+        render_html = html_content
+        logo_img = _render_brand_logo_image()
+        if logo_img is not None:
+            doc.addResource(
+                QTextDocument.ResourceType.ImageResource,
+                QUrl("nexotiva-logo"),
+                logo_img,
+            )
+            if "<!-- NEXOTIVA_LOGO -->" in render_html:
+                safe_app_name = html.escape(config.app_name, quote=True)
+                logo_tag = (
+                    f'<div style="margin-bottom: 3px;">'
+                    f'<img src="nexotiva-logo" width="118" height="30" alt="{safe_app_name}" />'
+                    f"</div>"
+                )
+                render_html = render_html.replace("<!-- NEXOTIVA_LOGO -->", logo_tag, 1)
+        doc.setHtml(render_html)
+
+        resolved_title = (title or _extract_html_title(html_content)).strip()
+        resolved_creator = (
+            creator or f"{config.app_name} — {config.app_subtitle} (v{config.version})"
+        ).strip()
+
+        fd, tmp_name = safe_create_temp_file(path.parent, prefix=".coopera_pdf_", suffix=".tmp")
+        os.close(fd)
+        try:
+            writer = QPdfWriter(tmp_name)
+            writer.setTitle(resolved_title)
+            writer.setCreator(resolved_creator)
+            writer.setPageSize(QPageSize(QPageSize.PageSizeId.A4))
+            layout = QPageLayout(
+                QPageSize(QPageSize.PageSizeId.A4),
+                QPageLayout.Orientation.Portrait,
+                QMarginsF(12, 12, 12, 12),
+            )
+            writer.setPageLayout(layout)
+
+            doc.print_(writer)
+            del writer
+            os.replace(tmp_name, path)
+        except Exception:
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
+            raise
+        return path

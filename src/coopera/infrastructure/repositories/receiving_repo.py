@@ -1,0 +1,192 @@
+"""Persistência da origem e do recebimento com seus fatos de custódia."""
+
+from datetime import UTC, date, datetime
+
+from sqlalchemy import select
+
+from coopera.domain.value_objects import SyncConflictStatus, SyncOperation
+from coopera.infrastructure.database.models import (
+    CooperativeModel,
+    ProductionOriginModel,
+    ReceivingModel,
+    SyncConflictModel,
+    SyncDatasetMetadataModel,
+    UserModel,
+)
+from coopera.infrastructure.repositories.base_repo import BaseRepository
+
+
+class ReceivingRepository(BaseRepository):
+    def begin_snapshot(self) -> None:
+        """SQLite legacy não inicia fotografia consistente apenas com SELECT."""
+        self.session.connection().exec_driver_sql("BEGIN")
+
+    def list_origins(self, member_id: str) -> list[ProductionOriginModel]:
+        stmt = (
+            select(ProductionOriginModel)
+            .where(
+                ProductionOriginModel.member_id == member_id,
+                ProductionOriginModel.deleted_at.is_(None),
+            )
+            .order_by(ProductionOriginModel.description, ProductionOriginModel.id)
+        )
+        return list(self.session.scalars(stmt))
+
+    def list_receipts(
+        self, *, collector: str | None = None, pending: bool = False
+    ) -> list[ReceivingModel]:
+        stmt = select(ReceivingModel).where(ReceivingModel.deleted_at.is_(None))
+        if collector is not None:
+            stmt = stmt.where(ReceivingModel.collected_by_id == collector)
+        if pending:
+            stmt = stmt.where(ReceivingModel.status == "PENDING")
+        return list(
+            self.session.scalars(
+                stmt.order_by(ReceivingModel.occurred_on.desc(), ReceivingModel.id)
+            )
+        )
+
+    def custody_rows(
+        self,
+        *,
+        collector: str | None = None,
+        start: date | None = None,
+        end: date | None = None,
+    ) -> list[ReceivingModel]:
+        """Entregas com saldo em custódia (aceitas integral ou parcialmente), sem soma no SQL.
+
+        A soma é feita em Decimal pela aplicação para não depender da afinidade numérica do
+        SQLite.
+        """
+        stmt = select(ReceivingModel).where(
+            ReceivingModel.deleted_at.is_(None),
+            ReceivingModel.status.in_(("ACCEPTED", "PARTIALLY_ACCEPTED")),
+        )
+        if collector is not None:
+            stmt = stmt.where(ReceivingModel.collected_by_id == collector)
+        if start is not None:
+            stmt = stmt.where(ReceivingModel.occurred_on >= start)
+        if end is not None:
+            stmt = stmt.where(ReceivingModel.occurred_on <= end)
+        return list(
+            self.session.scalars(
+                stmt.order_by(
+                    ReceivingModel.product_name,
+                    ReceivingModel.member_name,
+                    ReceivingModel.occurred_on,
+                    ReceivingModel.id,
+                )
+            )
+        )
+
+    def correction_of(self, previous_receipt_id: str) -> str | None:
+        return self.session.scalar(
+            select(ReceivingModel.id).where(
+                ReceivingModel.previous_receipt_id == previous_receipt_id,
+                ReceivingModel.deleted_at.is_(None),
+            ).limit(1)
+        )
+
+    def _lineage_state(self) -> tuple[dict[str, str], dict[str, list[str]], set[str]]:
+        """Identifica raízes em lote; ramos e ciclos não dependem da ordem de chegada."""
+        rows = self.session.execute(select(
+            ReceivingModel.id, ReceivingModel.previous_receipt_id, ReceivingModel.status,
+        ).where(ReceivingModel.deleted_at.is_(None))).all()
+        parents = {row.id: row.previous_receipt_id for row in rows}
+        roots: dict[str, str] = {}
+        invalid: set[str] = set()
+        for receipt_id in parents:
+            path: list[str] = []
+            visited: dict[str, int] = {}
+            current = receipt_id
+            while current not in roots and current not in visited and current in parents:
+                visited[current] = len(path)
+                path.append(current)
+                if parents[current] is None:
+                    break
+                current = parents[current]
+            if current in roots:
+                root = roots[current]
+            elif current in visited and parents.get(current) is not None:
+                root = min(path[visited[current]:])
+                invalid.add(root)
+            else:
+                root = current
+                if current not in parents:
+                    invalid.add(root)
+            for node in path:
+                roots[node] = root
+        active: dict[str, list[str]] = {}
+        for row in rows:
+            if row.status in {"PENDING", "ACCEPTED", "PARTIALLY_ACCEPTED"}:
+                active.setdefault(roots[row.id], []).append(row.id)
+        return roots, active, invalid
+
+    def correction_conflicts(self) -> set[str]:
+        """Uma única ramificação viva por entrega original; saldo ambíguo fica suspenso."""
+        _, active, invalid = self._lineage_state()
+        return {receipt_id for root, ids in active.items() if len(ids) > 1 or root in invalid for receipt_id in ids}
+
+    def has_active_lineage(self, receipt_id: str) -> bool:
+        roots, active, invalid = self._lineage_state()
+        root = roots.get(receipt_id, receipt_id)
+        return root in invalid or bool(active.get(root))
+
+    def user_names(self, user_ids: set[str]) -> dict[str, str]:
+        if not user_ids:
+            return {}
+        rows = self.session.execute(
+            select(UserModel.id, UserModel.full_name, UserModel.username).where(
+                UserModel.id.in_(user_ids)
+            )
+        )
+        return {row[0]: row[1] or row[2] for row in rows}
+
+    def cooperative_identity(self) -> tuple[str, str | None] | None:
+        row = self.session.execute(
+            select(CooperativeModel.trade_name, CooperativeModel.cnpj)
+            .where(CooperativeModel.deleted_at.is_(None))
+            .order_by(CooperativeModel.created_at)
+            .limit(1)
+        ).first()
+        return None if row is None else (row[0], row[1])
+
+    def open_conflicts(self, receipt_id: str | None = None) -> set[str]:
+        stmt = select(SyncConflictModel.entity_id).where(
+            SyncConflictModel.entity_type == "Receiving",
+            SyncConflictModel.sync_generation_id
+            == select(SyncDatasetMetadataModel.current_generation_id)
+            .where(SyncDatasetMetadataModel.id == 1)
+            .scalar_subquery(),
+            SyncConflictModel.status == SyncConflictStatus.OPEN.value,
+        )
+        if receipt_id is not None:
+            stmt = stmt.where(SyncConflictModel.entity_id == receipt_id)
+        return set(self.session.scalars(stmt))
+
+    def add_origin(self, origin: ProductionOriginModel) -> None:
+        self._add("ProductionOrigin", origin)
+
+    def add_receipt(self, receipt: ReceivingModel) -> None:
+        self._add("Receiving", receipt)
+
+    def _add(self, entity: str, model: ProductionOriginModel | ReceivingModel) -> None:
+        ctx = self.prepare_sync_mutation(entity, model.id, SyncOperation.CREATE)
+        self.session.add(model)
+        self.session.flush()
+        self.complete_sync_mutation(ctx, model)
+
+    def change_receipt(self, receipt: ReceivingModel, **fields: object) -> None:
+        ctx = self.prepare_sync_mutation(
+            "Receiving",
+            receipt.id,
+            SyncOperation.UPDATE,
+            receipt,
+            receipt.version,
+        )
+        for name, value in fields.items():
+            setattr(receipt, name, value)
+        receipt.version += 1
+        receipt.updated_at = datetime.now(UTC)
+        self.session.flush()
+        self.complete_sync_mutation(ctx, receipt)

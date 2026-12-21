@@ -1,0 +1,316 @@
+"""Aplicação controlada dos eventos guardados em quarentena numa base em recuperação coordenada.
+
+Regras (decididas pelo responsável do produto em 4/12/2026, "Aprovado"):
+
+* tudo ou nada: se algum evento recuperado não puder ser aplicado, nada é aplicado;
+* ordem causal: cada origem segue a própria sequência a partir da fronteira local
+  (próprios: ``contador + 1``; outros: ``última aplicada + 1``). Entre origens, aplica primeiro o
+  evento cujo predecessor exato (versão e hash de estado da entidade) já está na base;
+* nenhuma escolha entre versões: só avança quando o evento estende exatamente o estado atual;
+* conferência do resultado: o estado gravado precisa ter o hash declarado no evento;
+* próprios voltam ao journal com a identidade original (``event_id``, impressão digital, data);
+  contador e fronteira da própria origem passam a refletir o último próprio recuperado;
+* de outros dispositivos entram na inbox como aplicados, avançando a fronteira da origem.
+
+Esta camada **não** libera a geração e não decide divergências.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import uuid
+from dataclasses import dataclass
+from datetime import datetime
+from decimal import DecimalException
+
+from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError, StatementError
+from sqlalchemy.orm import Session
+
+from coopera.application.sync.contracts import SyncEventV1, jcs_canonical_bytes
+from coopera.application.sync.reconciliation_service import (
+    ENTITY_MODEL_MAP,
+    SyncReconciliationService,
+)
+from coopera.application.sync.recovery_quarantine import sequence_ranges, slots_by_origin
+from coopera.domain.exceptions import SyncCausalError, ValidationError
+from coopera.domain.value_objects import (
+    AuditAction,
+    RevisionKind,
+    SyncInboxStatus,
+    SyncOperation,
+    SyncOriginStreamStatus,
+    SyncStatus,
+)
+from coopera.infrastructure.database.models import (
+    SyncEntityHeadModel,
+    SyncEventModel,
+    SyncInboxEventModel,
+    SyncOriginStateModel,
+    SyncSequenceCounterModel,
+)
+from coopera.infrastructure.repositories.audit_repo import AuditRepository
+from coopera.utils.formatting import plural
+
+_NOTHING_APPLIED = "Nada foi aplicado."
+
+
+def stuck_refusal(count: int, slots: str) -> str:
+    """Recusa de aplicar eventos recuperados fora da ordem causal; o texto concorda com ``count``."""
+    what = plural(count, "evento recuperado não pode ser aplicado", "eventos recuperados não podem ser aplicados")
+    return (
+        f"{count} {what} em ordem causal: falta um lançamento anterior da mesma origem ou o estado da "
+        f"entidade não é o esperado ({slots}). {_NOTHING_APPLIED}"
+    )
+
+
+@dataclass(frozen=True)
+class RecoveryApplyResultDTO:
+    generation_id: str
+    generation_status: str
+    applied_own_sequences: tuple[int, ...]
+    applied_other: tuple[tuple[str, int], ...]
+    packages_used: int
+    counter_before: int
+    counter_after: int
+    nothing_to_apply: bool
+    # Posições deixadas de fora por decisão do administrador (versões divergentes).
+    excluded_slots: tuple[tuple[str, int], ...] = ()
+
+
+class RecoveryQuarantineApplier:
+    """Aplica, dentro da transação do chamador, um conjunto de eventos recuperados."""
+
+    def __init__(self, session: Session, *, generation_id: str, local_device_id: str,
+                 operator: str, operator_id: str | None, now: datetime):
+        self.session = session
+        self.generation_id = generation_id
+        self.local_device_id = local_device_id
+        self.operator = operator
+        self.operator_id = operator_id
+        self.now = now
+        self._reconciler = SyncReconciliationService(session)
+
+    def apply(self, events: list[SyncEventV1]) -> tuple[list[int], list[tuple[str, int]], int, int]:
+        """Retorna (próprios aplicados, outros aplicados, contador antes, contador depois)."""
+        counter = self._own_counter()
+        counter_before = counter.last_sequence
+        own_state = self._origin_state(self.local_device_id, create=False)
+        journal_max = self.session.scalar(
+            select(SyncEventModel.sequence)
+            .where(SyncEventModel.sync_generation_id == self.generation_id,
+                   SyncEventModel.origin_device_id == self.local_device_id,
+                   SyncEventModel.protocol_version == 1)
+            .order_by(SyncEventModel.sequence.desc()).limit(1)
+        ) or 0
+        if (own_state is None or journal_max != counter_before
+                or own_state.last_applied_contiguous_sequence != counter_before
+                or own_state.custody_contiguous_sequence != counter_before):
+            raise SyncCausalError(
+                "Estado local da própria numeração inconsistente (contador, journal e fronteira não "
+                f"coincidem). {_NOTHING_APPLIED} Procure o responsável técnico."
+            )
+
+        pending: dict[str, list[SyncEventV1]] = {}
+        for event in sorted(events, key=lambda item: (item.origin_device_id, item.sequence)):
+            pending.setdefault(event.origin_device_id, []).append(event)
+        expected: dict[str, int] = {}
+        states: dict[str, SyncOriginStateModel] = {}
+        for origin in pending:
+            if origin == self.local_device_id:
+                expected[origin] = counter_before + 1
+                continue
+            state = self._origin_state(origin, create=True)
+            if state.status != SyncOriginStreamStatus.ACTIVE.value:
+                raise SyncCausalError(
+                    f"A origem {origin} está suspensa ({state.status}). {_NOTHING_APPLIED}"
+                )
+            states[origin] = state
+            expected[origin] = state.last_applied_contiguous_sequence + 1
+
+        applied_own: list[int] = []
+        applied_other: list[tuple[str, int]] = []
+        progress = True
+        while pending and progress:
+            progress = False
+            ready = sorted(
+                (queue[0] for origin, queue in pending.items() if queue[0].sequence == expected[origin]),
+                key=lambda item: (item.created_at_utc, item.origin_device_id, item.sequence),
+            )
+            for event in ready:
+                if not self._apply_one(event, counter, own_state, states.get(event.origin_device_id)):
+                    continue
+                origin = event.origin_device_id
+                pending[origin].pop(0)
+                if not pending[origin]:
+                    del pending[origin]
+                expected[origin] += 1
+                if origin == self.local_device_id:
+                    applied_own.append(event.sequence)
+                else:
+                    applied_other.append((origin, event.sequence))
+                progress = True
+                break  # recalcula os prontos para manter a ordem por data entre origens
+
+        if pending:
+            stuck = [(origin, event.sequence) for origin, queue in pending.items() for event in queue]
+            raise SyncCausalError(stuck_refusal(len(stuck), slots_by_origin(stuck)))
+        return applied_own, applied_other, counter_before, counter.last_sequence
+
+    def _own_counter(self) -> SyncSequenceCounterModel:
+        counter = self.session.scalars(select(SyncSequenceCounterModel).where(
+            SyncSequenceCounterModel.sync_generation_id == self.generation_id,
+            SyncSequenceCounterModel.origin_device_id == self.local_device_id,
+        )).one_or_none()
+        if counter is None:
+            raise SyncCausalError(
+                f"Este computador não tem numeração própria na sincronização atual. {_NOTHING_APPLIED}"
+            )
+        return counter
+
+    def _origin_state(self, origin: str, *, create: bool) -> SyncOriginStateModel | None:
+        state = self.session.scalars(select(SyncOriginStateModel).where(
+            SyncOriginStateModel.sync_generation_id == self.generation_id,
+            SyncOriginStateModel.origin_device_id == origin,
+        )).one_or_none()
+        if state is None and create:
+            state = SyncOriginStateModel(
+                sync_generation_id=self.generation_id, origin_device_id=origin,
+                status=SyncOriginStreamStatus.ACTIVE.value, baseline_frontier_sequence=0,
+                last_applied_contiguous_sequence=0, custody_contiguous_sequence=0,
+                highest_seen_sequence=0, updated_at_utc=self.now,
+            )
+            self.session.add(state)
+            self.session.flush()
+        return state
+
+    def _apply_one(self, event: SyncEventV1, counter: SyncSequenceCounterModel,
+                   own_state: SyncOriginStateModel, other_state: SyncOriginStateModel | None) -> bool:
+        head = self.session.scalars(select(SyncEntityHeadModel).where(
+            SyncEntityHeadModel.sync_generation_id == self.generation_id,
+            SyncEntityHeadModel.entity_type == event.entity_type,
+            SyncEntityHeadModel.entity_id == event.entity_id,
+        )).one_or_none()
+        operation = event.operation.value
+        if operation == SyncOperation.CREATE.value:
+            extends = head is None
+        else:
+            extends = (head is not None and head.entity_version == event.base_version
+                       and head.state_hash == event.base_state_hash)
+        if not extends:
+            return False
+        own = event.origin_device_id == self.local_device_id
+        model_cls = ENTITY_MODEL_MAP.get(event.entity_type)
+        existing = self.session.get(model_cls, event.entity_id) if model_cls is not None else None
+        previous_status = getattr(existing, "sync_status", None)
+        try:
+            with self.session.begin_nested():
+                instance = self._reconciler._apply_payload_to_orm(
+                    entity_type=event.entity_type, entity_id=event.entity_id, payload=event.payload,
+                    device_id=event.origin_device_id, now=self.now,
+                    resolution=operation == SyncOperation.RESOLUTION_UPDATE.value,
+                )
+                # Lançamento próprio recuperado volta como era antes da perda: registro criado aqui
+                # continua local (a estação segue dona dele, podendo cancelar ou estornar); um
+                # registro que já existia mantém a marcação. ``SYNCED`` fica para o que veio de fora.
+                # Marcação técnica fora do estado: UPDATE direto que preserva ``updated_at`` (o
+                # ``onupdate`` mudaria o estado conferido pelo hash do evento).
+                if own and model_cls is not None and hasattr(instance, "sync_status"):
+                    table = model_cls.__table__
+                    self.session.execute(
+                        update(table).where(table.c.id == event.entity_id).values(
+                            sync_status=previous_status or SyncStatus.LOCAL_ONLY.value,
+                            updated_at=table.c.updated_at,
+                        )
+                    )
+                    self.session.expire(instance)  # a conferência do hash relê o que foi gravado
+        except IntegrityError as exc:
+            if "foreign key constraint failed" in str(exc).lower():
+                return False  # depende de outra entidade ainda não aplicada
+            raise self._invalid(event, exc) from exc
+        except (ValidationError, DecimalException, ValueError, TypeError, StatementError) as exc:
+            raise self._invalid(event, exc) from exc
+
+        stored = self._reconciler._current_entity_canonical_payload_json(event.entity_type, event.entity_id)
+        if hashlib.sha256(stored.encode("utf-8")).hexdigest() != event.new_state_hash:
+            raise ValidationError(
+                f"O estado resultante do evento {event.origin_device_id}:{event.sequence} não confere "
+                f"com o hash declarado. {_NOTHING_APPLIED}"
+            )
+
+        if head is None:
+            head = SyncEntityHeadModel(
+                sync_generation_id=self.generation_id, entity_type=event.entity_type,
+                entity_id=event.entity_id,
+            )
+            self.session.add(head)
+        head.revision_kind = RevisionKind.EVENT.value
+        head.origin_device_id = event.origin_device_id
+        head.event_id = event.event_id
+        head.sequence = event.sequence
+        head.entity_version = event.new_version
+        head.state_hash = event.new_state_hash
+        head.updated_at_utc = self.now
+
+        payload_json = jcs_canonical_bytes(event.payload).decode("utf-8")
+        common = {
+            "event_id": event.event_id, "protocol_version": event.protocol_version,
+            "sync_generation_id": event.sync_generation_id, "origin_device_id": event.origin_device_id,
+            "sequence": event.sequence, "entity_type": event.entity_type, "entity_id": event.entity_id,
+            "operation": operation, "base_version": event.base_version, "new_version": event.new_version,
+            "base_state_hash": event.base_state_hash, "new_state_hash": event.new_state_hash,
+            "payload_json": payload_json, "event_fingerprint": event.event_fingerprint,
+            "resolution_metadata_json": event.resolution_metadata_json,
+        }
+        if event.origin_device_id == self.local_device_id:
+            self.session.add(SyncEventModel(**common, created_at_utc=event.created_at_utc))
+            counter.last_sequence = event.sequence
+            counter.updated_at_utc = self.now
+            state = own_state
+        else:
+            self.session.add(SyncInboxEventModel(
+                **common, inbox_event_id=str(uuid.uuid4()), event_created_at_utc=event.created_at_utc,
+                status=SyncInboxStatus.APPLIED.value, received_at_utc=self.now, applied_at_utc=self.now,
+            ))
+            state = other_state
+        state.last_applied_contiguous_sequence = event.sequence
+        state.custody_contiguous_sequence = max(state.custody_contiguous_sequence, event.sequence)
+        state.highest_seen_sequence = max(state.highest_seen_sequence, event.sequence)
+        state.updated_at_utc = self.now
+
+        AuditRepository(self.session).log(
+            action=(AuditAction.CREATE if operation == SyncOperation.CREATE.value
+                    else AuditAction.DELETE if operation == SyncOperation.DELETE.value
+                    else AuditAction.UPDATE),
+            entity_name=event.entity_type, entity_id=event.entity_id,
+            user=self.operator, user_id=self.operator_id,
+            details={
+                "source": "sync_recovery_apply", "event_id": event.event_id,
+                "origin_device_id": event.origin_device_id, "sequence": event.sequence,
+                "operation": operation,
+            },
+            session=self.session,
+        )
+        self.session.flush()
+        return True
+
+    @staticmethod
+    def _invalid(event: SyncEventV1, exc: Exception) -> ValidationError:
+        return ValidationError(
+            f"O evento recuperado {event.origin_device_id}:{event.sequence} viola regras de dados "
+            f"({type(exc).__name__}). {_NOTHING_APPLIED}"
+        )
+
+
+def summary_details(result: RecoveryApplyResultDTO, digests: list[str]) -> dict:
+    """Registro de auditoria sem conteúdo de negócio."""
+    return {
+        "generation_id": result.generation_id,
+        "generation_status": result.generation_status,
+        "packages_sha256": sorted(digests),
+        "applied_own_ranges": sequence_ranges(result.applied_own_sequences),
+        "applied_other": slots_by_origin(result.applied_other),
+        "counter_before": result.counter_before,
+        "counter_after": result.counter_after,
+        "excluded_divergent": slots_by_origin(result.excluded_slots),
+    }

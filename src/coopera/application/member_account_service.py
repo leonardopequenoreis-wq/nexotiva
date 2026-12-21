@@ -1,0 +1,224 @@
+"""Serviço de Conta Operacional Individual do Cooperado (I2.3 — F07 / CND05).
+
+Consolida em uma visão explicável e conciliável por origem:
+- Entregas físicas aceitas em custódia (receivings);
+- Títulos a pagar ao cooperado (obrigações, adiantamentos/baixas parciais e saldo aberto);
+- Títulos a receber do cooperado (contribuições reconhecidas, descontos autorizados);
+- Apurações de contribuição com percentual aplicado e documento de referência;
+- Operações comerciais mediadas (e particulares apenas quando explicitamente autorizado).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from datetime import date
+from decimal import Decimal
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from coopera.application.commercial_operation_service import CommercialOperationService
+from coopera.application.contribution_service import ContributionService
+from coopera.application.dtos import (
+    MemberAccountStatementDTO,
+    MemberCustodyDeliveryItemDTO,
+)
+from coopera.application.price_fixation_service import PriceFixationService
+from coopera.application.session_context import SessionContext
+from coopera.application.title_service import (
+    TitleService,
+    hidden_private_title_ids,
+    private_title_ids,
+)
+from coopera.domain.exceptions import EntityNotFoundError
+from coopera.domain.receiving import ReceivingStatus
+from coopera.domain.value_objects import Permission, PriceFixationStatus, TitleStatus, TitleType
+from coopera.infrastructure.database.connection import get_session_factory
+from coopera.infrastructure.database.models import (
+    CommercialOperationModel,
+    ContributionAssessmentModel,
+    FinancialTitleModel,
+    MemberModel,
+    PriceFixationModel,
+    ReceivingModel,
+)
+
+ZERO = Decimal("0.00")
+
+
+class MemberAccountService:
+    """Consolidação explicável da conta operacional individual do cooperado."""
+
+    def __init__(self, session_factory: Callable[[], Session] | None = None):
+        self._session_factory = session_factory
+
+    def _create_session(self) -> Session:
+        factory = self._session_factory or get_session_factory()
+        return factory()
+
+    def get_member_account_statement(
+        self,
+        member_id: str,
+        start_date: date | None = None,
+        end_date: date | None = None,
+        *,
+        include_private: bool = False,
+        session: Session | None = None,
+    ) -> MemberAccountStatementDTO:
+        """Apura a posição operacional individual do cooperado no período."""
+        SessionContext.require_permission(Permission.MEMBER_READ)
+        SessionContext.require_permission(Permission.FINANCE_READ)
+        if include_private:
+            SessionContext.require_permission(Permission.PRIVATE_MEMBER_READ)
+        is_external = session is not None
+        s: Session = session if session is not None else self._create_session()
+        try:
+            member = s.get(MemberModel, member_id)
+            if member is None or member.deleted_at is not None:
+                raise EntityNotFoundError("Cooperado não encontrado para consulta de conta operacional.")
+
+            # 1. Entregas físicas em custódia aceitas
+            rec_stmt = (
+                select(ReceivingModel)
+                .where(
+                    ReceivingModel.member_id == member.id,
+                    ReceivingModel.deleted_at.is_(None),
+                    ReceivingModel.status.in_(
+                        [ReceivingStatus.ACCEPTED.value, ReceivingStatus.PARTIALLY_ACCEPTED.value]
+                    ),
+                )
+                .order_by(ReceivingModel.occurred_on.desc(), ReceivingModel.created_at.desc())
+            )
+            if start_date is not None:
+                rec_stmt = rec_stmt.where(ReceivingModel.occurred_on >= start_date)
+            if end_date is not None:
+                rec_stmt = rec_stmt.where(ReceivingModel.occurred_on <= end_date)
+            custody_deliveries = [
+                MemberCustodyDeliveryItemDTO(
+                    receipt_id=r.id,
+                    occurred_on=r.occurred_on,
+                    product_name=r.product_name,
+                    origin_description=r.origin_description,
+                    accepted_quantity=Decimal(str(r.accepted_quantity or Decimal("0.000"))).quantize(Decimal("0.001")),
+                    unit=r.unit,
+                )
+                for r in s.execute(rec_stmt).scalars().all()
+            ]
+
+            # 2. Títulos financeiros do cooperado (excluindo cancelados nos totais abertos)
+            title_stmt = (
+                select(FinancialTitleModel)
+                .where(
+                    FinancialTitleModel.member_id == member.id,
+                    FinancialTitleModel.deleted_at.is_(None),
+                )
+                .order_by(FinancialTitleModel.due_date.asc(), FinancialTitleModel.installment_number.asc())
+            )
+            if start_date is not None:
+                title_stmt = title_stmt.where(FinancialTitleModel.issue_date >= start_date)
+            if end_date is not None:
+                title_stmt = title_stmt.where(FinancialTitleModel.issue_date <= end_date)
+            # Inc 167: mesma regra das apurações particulares. C-01 (Inc 179): sem particulares, ficam
+            # de fora para todos, como nas seções 3 e 4; antes só a falta de permissão tirava o título.
+            hidden = hidden_private_title_ids(s) if include_private else private_title_ids(s)
+            all_titles = [
+                TitleService._to_title_dto(t)
+                for t in s.execute(title_stmt).scalars().all()
+                if t.id not in hidden
+            ]
+
+            payable_titles = [t for t in all_titles if t.title_type == TitleType.PAYABLE]
+            receivable_titles = [t for t in all_titles if t.title_type == TitleType.RECEIVABLE]
+
+            active_pay = [t for t in payable_titles if t.status != TitleStatus.CANCELLED]
+            active_rec = [t for t in receivable_titles if t.status != TitleStatus.CANCELLED]
+
+            total_pay_orig = sum((t.original_amount for t in active_pay), ZERO).quantize(Decimal("0.01"))
+            total_pay_set = sum((t.settled_amount for t in active_pay), ZERO).quantize(Decimal("0.01"))
+            total_pay_open = sum((t.remaining_amount for t in active_pay), ZERO).quantize(Decimal("0.01"))
+
+            total_rec_orig = sum((t.original_amount for t in active_rec), ZERO).quantize(Decimal("0.01"))
+            total_rec_set = sum((t.settled_amount for t in active_rec), ZERO).quantize(Decimal("0.01"))
+            total_rec_open = sum((t.remaining_amount for t in active_rec), ZERO).quantize(Decimal("0.01"))
+
+            # 3. Apurações de contribuição do cooperado
+            c_stmt = (
+                select(ContributionAssessmentModel)
+                .where(
+                    ContributionAssessmentModel.member_id == member.id,
+                    ContributionAssessmentModel.deleted_at.is_(None),
+                )
+                .order_by(ContributionAssessmentModel.operation_date.desc())
+            )
+            if not include_private:  # S01 (Inc 152): mesma regra da seção 4
+                c_stmt = c_stmt.where(ContributionAssessmentModel.modality != "PRIVATE_MEMBER")
+            if start_date is not None:
+                c_stmt = c_stmt.where(ContributionAssessmentModel.operation_date >= start_date)
+            if end_date is not None:
+                c_stmt = c_stmt.where(ContributionAssessmentModel.operation_date <= end_date)
+            contributions = [
+                ContributionService._to_assessment_dto(c) for c in s.execute(c_stmt).scalars().all()
+            ]
+            total_contrib = sum(
+                (c.computed_amount for c in contributions if c.status.value != "CANCELLED"),
+                ZERO,
+            ).quantize(Decimal("0.01"))
+
+            # 4. Operações comerciais mediadas (particulares somente se include_private=True)
+            op_stmt = select(CommercialOperationModel).where(
+                CommercialOperationModel.member_id == member.id,
+                CommercialOperationModel.deleted_at.is_(None),
+            )
+            if not include_private:
+                op_stmt = op_stmt.where(CommercialOperationModel.modality != "PRIVATE_MEMBER")
+            if start_date is not None:
+                op_stmt = op_stmt.where(CommercialOperationModel.operation_date >= start_date)
+            if end_date is not None:
+                op_stmt = op_stmt.where(CommercialOperationModel.operation_date <= end_date)
+            op_stmt = op_stmt.order_by(CommercialOperationModel.operation_date.desc())
+            commercial_ops = [
+                CommercialOperationService._to_dto(o) for o in s.execute(op_stmt).scalars().all()
+            ]
+
+            # 5. Fixações de preço do cooperado (A05 etapa 1, Inc 125)
+            #    total_fixed_amount = soma de gross_amount das fixações CONFIRMED do período.
+            fx_stmt = select(PriceFixationModel).where(
+                PriceFixationModel.member_id == member.id,
+                PriceFixationModel.deleted_at.is_(None),
+            )
+            if start_date is not None:
+                fx_stmt = fx_stmt.where(PriceFixationModel.fixation_date >= start_date)
+            if end_date is not None:
+                fx_stmt = fx_stmt.where(PriceFixationModel.fixation_date <= end_date)
+            fx_stmt = fx_stmt.order_by(PriceFixationModel.fixation_date.desc(), PriceFixationModel.created_at.desc())
+            price_fixations = [PriceFixationService._to_dto(s, f) for f in s.execute(fx_stmt).scalars().all()]
+            total_fixed = sum(
+                (f.gross_amount for f in price_fixations if f.status == PriceFixationStatus.CONFIRMED.value),
+                ZERO,
+            ).quantize(Decimal("0.01"))
+
+            net_payable = (total_pay_open - total_rec_open).quantize(Decimal("0.01"))
+            return MemberAccountStatementDTO(
+                member_id=member.id,
+                member_name=member.name,
+                start_date=start_date,
+                end_date=end_date,
+                custody_deliveries=custody_deliveries,
+                payable_titles=payable_titles,
+                receivable_titles=receivable_titles,
+                contributions=contributions,
+                commercial_operations=commercial_ops,
+                total_payable_original=total_pay_orig,
+                total_payable_settled=total_pay_set,
+                total_payable_open=total_pay_open,
+                total_receivable_original=total_rec_orig,
+                total_receivable_settled=total_rec_set,
+                total_receivable_open=total_rec_open,
+                total_contributions_assessed=total_contrib,
+                net_payable_balance=net_payable,
+                price_fixations=price_fixations,
+                total_fixed_amount=total_fixed,
+            )
+        finally:
+            if not is_external:
+                s.close()

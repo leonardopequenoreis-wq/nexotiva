@@ -1,0 +1,35 @@
+"""Exceções específicas para o subsistema de backup e restauração do COOPERA."""
+
+from coopera.domain.exceptions import CooperaDomainError
+
+
+class BackupError(CooperaDomainError):
+    """Exceção base para falhas em rotinas de backup e restauração."""
+
+
+class InvalidBackupArchiveError(BackupError):
+    """O arquivo de backup é inválido, corrompido ou viola regras de integridade estrutural."""
+
+
+class ZipSecurityError(InvalidBackupArchiveError):
+    """Violação de segurança detectada no pacote ZIP (ex: Zip Slip, path traversal)."""
+
+
+class ChecksumMismatchError(BackupError):
+    """O hash SHA-256 do arquivo difere daquele informado no manifesto."""
+
+
+class IncompatibleSchemaError(BackupError):
+    """A versão do schema do backup é incompatível com a versão suportada pela aplicação."""
+
+
+class CorruptDatabaseError(BackupError):
+    """O banco de dados SQLite falhou no teste de integridade estrutural ou relacional."""
+
+
+class DatabaseUnderMaintenanceError(BackupError):
+    """Operação rejeitada porque o banco de dados encontra-se em modo de manutenção/restauração."""
+
+
+class RestoreFailedError(BackupError):
+    """Falha crítica durante o processo de restauração que acionou ou exige rollback."""

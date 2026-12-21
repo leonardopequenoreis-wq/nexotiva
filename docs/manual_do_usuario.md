@@ -1,0 +1,204 @@
+# Manual do usuário — Nexotiva
+
+Este manual explica, em linguagem simples, como usar o sistema no dia a dia de uma cooperativa ou associação rural. Para atualizar uma instalação que já existe, use o [Roteiro de atualização](atualizacao.md).
+
+O sistema funciona **sem internet**. Os dados ficam no próprio computador. Por isso a **cópia de segurança** (seção 8) é a tarefa mais importante de todas.
+
+---
+
+## 1. Primeiro uso
+
+Na primeira vez que o sistema abre, aparece a tela **Configuração Inicial**. Ela grava o nome da cooperativa e cria o primeiro operador, que será o **Administrador**.
+
+1. Em **Nome da Cooperativa**, escreva o nome que deve aparecer no topo das telas e nos relatórios. **Cidade e UF** podem ficar para depois.
+2. Em **Nome Completo do Responsável**, escreva o nome de quem vai cuidar do sistema.
+3. Em **Nome de Usuário (Login)**, escolha um nome curto, sem espaços, por exemplo `maria.santos`.
+4. Escolha uma **Senha de Acesso** com **pelo menos 10 caracteres** e repita-a em **Confirmar Senha**. Uma frase fácil de lembrar funciona bem, por exemplo `acai bom da varzea`.
+5. Clique em **Criar Administrador e Iniciar**. O sistema já abre com o Administrador conectado.
+
+Guarde a senha do Administrador em lugar seguro. Sem ela não é possível cadastrar outros operadores nem restaurar cópias.
+
+## 2. Entrar no sistema
+
+Na tela **Acesso ao Sistema**, preencha **Nome de Usuário** e **Senha** e clique em **Acessar Sistema**.
+
+- Depois de **5 tentativas erradas** em um minuto, o acesso fica bloqueado por **até 1 minuto**. Espere e tente de novo com calma.
+- Quem recebe uma senha temporária do Administrador vê a tela **Alteração Obrigatória de Senha** no primeiro acesso. A senha temporária digitada no acesso já vale: basta escolher uma senha pessoal de pelo menos 10 caracteres e clique em **Gravar Nova Senha**.
+
+## 3. Perfis de acesso
+
+Cada operador tem um perfil, e o menu lateral mostra só o que o perfil permite usar.
+
+| Perfil | Menus que aparecem |
+|---|---|
+| Administrador | Painel Inicial, Cooperados, Produção, Recebimentos, Análise Gerencial, Planejamento, Financeiro, Vendas, Estoque, Custos de Produção, Indicadores, Relatórios, Sincronização, Cópias de Segurança, Auditoria, Operadores |
+| Gestor / Diretoria | Painel Inicial, Cooperados, Produção, Recebimentos, Análise Gerencial, Planejamento, Financeiro, Vendas, Estoque, Custos de Produção, Indicadores, Relatórios, Sincronização, Auditoria |
+| Financeiro | Painel Inicial, Cooperados, Produção, Análise Gerencial, Planejamento, Financeiro, Vendas, Estoque, Custos de Produção, Indicadores, Relatórios |
+| Técnico de Campo | Cooperados, Produção, Recebimentos, Estoque |
+| Consulta / Fiscal | Painel Inicial, Cooperados, Produção, Análise Gerencial, Planejamento, Financeiro, Vendas, Estoque, Custos de Produção, Indicadores, Relatórios, Auditoria |
+
+O perfil **Consulta / Fiscal** só olha: vê as telas, mas não grava nada. Quando um botão aparece apagado, pare o mouse sobre ele: a dica explica o motivo.
+
+---
+
+## 4. As telas, uma a uma
+
+### Painel Inicial
+
+É o resumo do dia: caixa, vendas, produção e avisos. Quando a última cópia de segurança passa de 7 dias, aparece o botão **Backup Rápido**. Os atalhos **+ Novo Cooperado** e **+ Novo Lançamento** levam direto aos cadastros mais usados.
+
+### Cooperados
+
+Lista de sócios e produtores.
+
+- **+ Novo Cooperado** abre a **Ficha do Cooperado**. Só o **Nome Completo** é obrigatório. CPF, telefone, comunidade e endereço ajudam a encontrar a pessoa depois.
+- **Editar** altera a ficha. **Ativar / Inativar** tira o cooperado das listas sem apagar o histórico dele.
+- **Conta Individual** mostra o produto guardado em nome do cooperado (custódia) e o saldo financeiro a pagar ou a receber.
+
+### Produção
+
+Anota a colheita de cada cooperado, para os relatórios e indicadores.
+
+- **+ Registrar Colheita** pede o cooperado, o produto, a data, a quantidade e a unidade (kg, lata, saca). Use **vírgula** nos decimais, por exemplo `45,500`.
+- **Catálogo de Produtos** cadastra os produtos e as unidades usadas pela cooperativa.
+- A colheita **não entra no estoque**. Quando o produto chegar ao armazém, selecione a colheita na tabela e clique em **Registrar entrega**, ali mesmo na Produção: o sistema abre Recebimentos com o cooperado, o produto, a data e a origem já preenchidos. Falta só pesar. Depois siga a seção 5.
+
+### Recebimentos
+
+Controla o produto que chega para a cooperativa guardar, conferir ou vender.
+
+- A aba **Entregas** tem **Registrar entrega**, **Conferir**, **Corrigir**, **Recusar** e **Estornar**. Os campos com asterisco (*) são obrigatórios. Se o cooperado ainda não tem origem, use **Nova origem**.
+- A aba **Coleta & Expedição** cuida dos pontos de coleta e do transporte.
+- A aba **Qualidade** guarda as análises de qualidade.
+- A aba **Posição em custódia** mostra quanto de cada produto está guardado e de quem é.
+
+### Análise Gerencial
+
+Gráficos e tabelas do período escolhido, com comparação com o ano anterior. **Exportar análise** gera uma planilha.
+
+### Planejamento
+
+Simula cenários de preço e quantidade. **Calcular cenário** mostra o resultado, e **Guardar cenário para comparar** permite pôr dois cenários lado a lado.
+
+### Financeiro
+
+Entradas e saídas de dinheiro.
+
+- **+ Novo Lançamento** registra uma movimentação: tipo (entrada ou saída), data, valor, categoria e descrição.
+- **Vincular Cooperado** liga um lançamento a um cooperado.
+- As abas são **Fluxo de Caixa**, **Títulos** (contas a pagar e a receber), **Contribuição** e **Conciliação** (comparar com o extrato do banco).
+
+### Vendas
+
+Vendas da cooperativa e os recebimentos de cada venda.
+
+- **+ Nova Venda** pede o comprador, a data, os itens e o **Status de Pagamento**:
+  - **Aguardando Pagamento**: a venda fica em aberto até o dinheiro chegar.
+  - **Pago Integralmente**: o sistema já grava uma baixa do total em **Baixas**. Essa baixa não entra no caixa sozinha: se o dinheiro entrou, faça também o lançamento no **Financeiro**.
+- **Pagamento** registra um recebimento total ou parcial de uma venda em aberto. Para quem tem acesso ao Financeiro, a opção **Lançar entrada automaticamente no Financeiro** já vem marcada.
+- **Baixas** mostra todos os recebimentos da venda. É ali que um recebimento lançado por engano é **estornado**.
+- **Entregas** registra entregas parciais e devoluções.
+- **Cancelar Venda** devolve o produto ao estoque.
+- Quando a coluna de pagamento mostra **Conferir** em vermelho, pare o mouse sobre ela para ver o motivo, por exemplo "Recebido a mais" ou "Venda cancelada com recebimento registrado". Resolva em **Baixas**.
+
+### Estoque
+
+Saldo de cada produto.
+
+- **Entradas** soma o que chegou ao armazém e **Saídas**, o que saiu. A liberação de custódia não entra nessas contas: o produto só muda de dono, sem sair do armazém.
+- **Com saldo disponível** conta os produtos que podem ser vendidos agora: o que é da cooperativa e não está reservado. Produto só em custódia ou todo reservado aparece em **Estoque zerado ou crítico**.
+- **Contagem Física** confere o saldo com o que existe de fato no armazém.
+- **+ Apontar Perda / Ajuste** registra perdas e acertos.
+- As abas **Custódia** e **Reservas** mostram o produto de terceiros guardado e o produto reservado para contratos.
+- Na aba **Custódia**, **+ Autorizar Liberação** passa o produto guardado em nome do cooperado para o estoque da cooperativa, que pode ser vendido.
+
+### Custos de Produção
+
+**+ Lançar Custo** registra os gastos (insumos, mão de obra, transporte). Esses valores alimentam os **Indicadores**.
+
+### Indicadores
+
+Mostra receita, custo total, margem bruta e ponto de equilíbrio, também por produto, calculados a partir de vendas e custos. **Atualizar** recalcula.
+
+### Relatórios
+
+Primeiro escolha o período no topo. Depois use um dos cartões:
+
+- relatório financeiro, de produção e boletim econômico, em PDF ou em planilha;
+- **extrato individual do cooperado**, em PDF;
+- prestação de contas das contribuições;
+- bases para pesquisa **pseudonimizadas**, sem nome nem CPF (LGPD).
+
+A aba **Documentos & Pendências** guarda documentos da cooperativa e marca os vencidos. Há um filtro que mostra só pendências e vencimentos.
+
+### Sincronização
+
+Só é usada quando há mais de um computador, as **estações**. As estações trocam arquivos `.coopera-data` por pendrive. Os passos de ativação estão no [Roteiro de atualização](atualizacao.md), etapa 6. No uso diário:
+
+- **Exportar Pacote** grava as novidades desta estação num arquivo.
+- **Importar Pacote** lê o arquivo de outra estação.
+- **Conflitos em aberto** lista o que duas estações mudaram ao mesmo tempo. Escolha **Manter Estado Local** ou **Aceitar Estado Remoto**.
+
+### Cópias de Segurança
+
+Veja a seção 8.
+
+### Auditoria
+
+Lista tudo o que foi criado, alterado ou inativado, com quem fez e quando. **Filtrar** procura por período ou por operador. **Ver Detalhes do Evento** mostra o antes e o depois. **Exportar CSV** e **Exportar Excel (XLSX)** geram planilhas.
+
+### Operadores
+
+Só o Administrador vê esta tela.
+
+- **+ Novo Operador** cadastra uma pessoa com o perfil adequado (seção 3).
+- **Redefinir Senha**: o Administrador digita uma senha temporária (pelo menos 10 caracteres) e a entrega à pessoa, que troca essa senha no primeiro acesso.
+- **Inativar / Ativar** bloqueia quem saiu da cooperativa, sem apagar o histórico dessa pessoa.
+
+---
+
+## 5. Do recebimento à venda
+
+O produto só pode ser vendido depois de entrar no estoque da cooperativa. O caminho é este:
+
+1. **Recebimentos → Registrar entrega**: escolha o cooperado, a origem e o produto, informe o peso e clique em **Registrar para conferência**.
+2. Selecione a entrega na lista **A conferir** e clique em **Conferir**. A quantidade aceita fica **em custódia**, guardada em nome do cooperado.
+3. **Estoque → Custódia → + Autorizar Liberação**: informe quanto passa para a cooperativa e o documento que autoriza (por exemplo, o termo assinado com o cooperado).
+4. **Vendas → + Nova Venda**: agora o produto aparece como disponível.
+
+O **+ Registrar Colheita** (em Produção) só anota a colheita para os relatórios e indicadores. Ele não coloca produto no estoque. Para não digitar tudo de novo, selecione a colheita em Produção e clique em **Registrar entrega**: o passo 1 abre já preenchido.
+
+## 6. Rotina sugerida
+
+| Quando | O que fazer |
+|---|---|
+| Todo dia de entrega | Registrar a produção ou o recebimento de cada cooperado |
+| A cada venda | Registrar a venda e, quando o dinheiro chegar, o **Pagamento** |
+| Toda semana | Fazer uma cópia de segurança num **pendrive** e guardá-lo fora do computador |
+| Todo mês | Conferir o caixa com o extrato do banco (aba **Conciliação**) e tirar os relatórios do mês |
+| Na assembleia | Extrato individual de cada cooperado e prestação de contas |
+
+## 7. Dúvidas comuns
+
+- **Errei um valor.** Quase tudo tem **Editar** ou **Estornar**. Nada some de verdade: a correção fica registrada na **Auditoria**.
+- **A venda diz "Estoque insuficiente".** O produto ainda não foi liberado para a cooperativa. A mensagem mostra quanto há em custódia; siga a seção 5.
+- **O botão está apagado.** Pare o mouse sobre ele: a dica diz o que falta, por exemplo selecionar uma linha da tabela ou um perfil com permissão.
+- **Esqueci minha senha.** Peça ao Administrador que use **Redefinir Senha** na tela **Operadores**.
+- **O Administrador esqueceu a senha.** Não há como recuperar sem uma cópia de segurança e a senha dela. Por isso, mantenha pelo menos dois Administradores.
+
+## 8. Cópias de segurança
+
+Os dados ficam só neste computador. Se o computador quebrar ou for roubado, só a cópia salva o trabalho.
+
+- **Backup Rápido** cria uma cópia na pasta padrão quando a última tem mais de 7 dias.
+- **Criar na Pasta Padrão** cria uma cópia agora, no próprio computador.
+- **Escolher Destino / Pendrive...** grava a cópia (arquivo `.coopera-backup`) onde você escolher. Use esta opção toda semana e guarde o pendrive **fora** do computador.
+- Não copie os arquivos da pasta de dados à mão. Use sempre as opções acima: elas gravam a cópia completa e conferida.
+
+Para **restaurar**:
+
+1. Escolha uma cópia na lista ou use **Selecionar Arquivo .coopera-backup...**.
+2. Clique em **Restaurar Cópia Selecionada**.
+3. Digite **RESTAURAR** para confirmar. Se a cópia veio de outra instalação, digite também a sua senha.
+
+Antes de substituir os dados, o sistema confere o arquivo e cria uma **cópia de emergência** dos dados atuais. Assim, uma restauração errada também tem volta.

@@ -1,0 +1,676 @@
+"""Casos de uso de recebimento físico em custódia."""
+
+from dataclasses import asdict, replace
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
+from hashlib import sha256
+from html import escape
+from pathlib import Path
+from uuid import uuid4
+
+from sqlalchemy import select
+
+from coopera.application.export_service import ExportService, validate_safe_export_path
+from coopera.application.ports.pdf_renderer import PdfRendererProtocol
+from coopera.application.receiving_contracts import (
+    CustodyPositionDTO,
+    CustodyProductTotalDTO,
+    OriginDTO,
+    ReceivingDecisionDTO,
+    ReceivingDTO,
+    ReceivingProposalDTO,
+    receiving_text,
+    receiving_uuid,
+)
+from coopera.application.session_context import SessionContext
+from coopera.application.sync.contracts import jcs_canonical_bytes
+from coopera.domain.entities import InventoryMovement
+from coopera.domain.exceptions import EntityNotFoundError, ValidationError
+from coopera.domain.receiving import (
+    LATE_ENTRY_DAYS,
+    ReceivingStatus,
+    decision_status,
+    net_quantity,
+    receiving_quantity,
+    requires_late_reason,
+)
+from coopera.domain.value_objects import AuditAction, MovementType, Permission
+from coopera.infrastructure.database.connection import get_session_factory
+from coopera.infrastructure.database.models import (
+    MemberModel,
+    ProductionOriginModel,
+    ProductModel,
+    ReceivingModel,
+)
+from coopera.infrastructure.repositories.audit_repo import AuditRepository
+from coopera.infrastructure.repositories.inventory_repo import InventoryRepository
+from coopera.infrastructure.repositories.receiving_repo import ReceivingRepository
+
+
+def _today() -> date:
+    """Dia do lançamento nesta estação (ponto único, para os testes fixarem o relógio)."""
+    return date.today()
+
+
+class ReceivingService:
+    def __init__(self, pdf_renderer: PdfRendererProtocol | None = None):
+        self.pdf_renderer = pdf_renderer
+
+    @staticmethod
+    def _dto(row: ReceivingModel, *, has_conflict: bool = False, has_correction_conflict: bool = False) -> ReceivingDTO:
+        return ReceivingDTO(
+            id=row.id,
+            status=ReceivingStatus(row.status),
+            version=row.version,
+            occurred_on=row.occurred_on,
+            member_id=row.member_id,
+            member_name=row.member_name,
+            origin_description=row.origin_description,
+            product_name=row.product_name,
+            unit=row.unit,
+            net_quantity=row.net_quantity,
+            accepted_quantity=row.accepted_quantity,
+            decision_by=row.decision_by,
+            decision_at=row.decision_at,
+            decision_reason=row.decision_reason,
+            reversed_by=row.reversed_by,
+            reversed_at=row.reversed_at,
+            reversal_reason=row.reversal_reason,
+            gross_quantity=row.gross_quantity,
+            tare_quantity=row.tare_quantity,
+            notes=row.notes,
+            has_conflict=has_conflict,
+            has_correction_conflict=has_correction_conflict,
+            previous_receipt_id=row.previous_receipt_id,
+            recorded_at=row.created_at,
+            collected_by_id=row.collected_by_id,
+        )
+
+    @staticmethod
+    def _audit(
+        repo: ReceivingRepository,
+        entity: str,
+        entity_id: str,
+        action: AuditAction,
+        details: dict[str, str],
+    ) -> None:
+        AuditRepository(session=repo.session).log(
+            action=action,
+            entity_name=entity,
+            entity_id=entity_id,
+            user=SessionContext.get_current_username(),
+            user_id=SessionContext.get_current_user_id(),
+            details=details,
+            session=repo.session,
+        )
+
+    @staticmethod
+    def _active_member(repo: ReceivingRepository, member_id: str) -> MemberModel:
+        member = repo.session.get(MemberModel, member_id)
+        if member is None or member.deleted_at is not None or not member.is_active:
+            raise ValidationError("Selecione um cooperado ativo.")
+        return member
+
+    @staticmethod
+    def _get_row(repo: ReceivingRepository, receipt_id: str) -> ReceivingModel:
+        row = repo.session.get(ReceivingModel, receiving_uuid(receipt_id))
+        if row is None or row.deleted_at is not None:
+            raise EntityNotFoundError("Recebimento não encontrado.")
+        return row
+
+    def create_origin(self, member_id: str, description: str) -> OriginDTO:
+        SessionContext.require_permission(Permission.RECEIVING_SUBMIT)
+        member_id = receiving_uuid(member_id)
+        description = receiving_text(description, "Origem", 150, required=True)
+        with get_session_factory()() as session:
+            repo = ReceivingRepository(session=session)
+            repo.mutation_coordinator.acquire_begin_immediate()
+            self._active_member(repo, member_id)
+            for existing in repo.list_origins(member_id):
+                if existing.description.casefold() == description.casefold():
+                    return OriginDTO(existing.id, member_id, existing.description)
+            origin = ProductionOriginModel(
+                id=str(uuid4()), member_id=member_id, description=description
+            )
+            repo.add_origin(origin)
+            self._audit(
+                repo, "ProductionOrigin", origin.id, AuditAction.CREATE, {"member_id": member_id}
+            )
+            result = OriginDTO(origin.id, member_id, description)
+            session.commit()
+            return result
+
+    def list_origins(self, member_id: str) -> list[OriginDTO]:
+        SessionContext.require_permission(Permission.RECEIVING_SUBMIT)
+        with get_session_factory()() as session:
+            repo = ReceivingRepository(session=session)
+            return [
+                OriginDTO(row.id, row.member_id, row.description)
+                for row in repo.list_origins(receiving_uuid(member_id))
+            ]
+
+    def submit_proposal(self, dto: ReceivingProposalDTO) -> ReceivingDTO:
+        SessionContext.require_permission(Permission.RECEIVING_SUBMIT)
+        for identifier in (
+            dto.command_id,
+            dto.receipt_id,
+            dto.member_id,
+            dto.origin_id,
+            dto.product_id,
+        ):
+            receiving_uuid(identifier)
+        unit = receiving_text(dto.unit, "Unidade", 30, required=True)
+        notes = receiving_text(dto.notes, "Observação", 500)
+        if type(dto.occurred_on) is not date:
+            raise ValidationError("Informe a data da entrega.")
+        today = _today()
+        # Tolera um dia por diferença de fuso entre a coleta e esta estação.
+        if dto.occurred_on > today + timedelta(days=1):
+            raise ValidationError("A data da entrega não pode estar no futuro. Confira o ano.")
+        net = net_quantity(
+            dto.measurement_mode, dto.gross_quantity, dto.tare_quantity, dto.measured_quantity
+        )
+        data = asdict(replace(dto, unit=unit, notes=notes))
+        for name in ("gross_quantity", "tare_quantity", "measured_quantity"):
+            if data[name] is not None:
+                data[name] = f"{data[name]:.3f}"
+        digest = sha256(jcs_canonical_bytes(data)).hexdigest()
+        actor = SessionContext.get_current_user_id() or ""
+        with get_session_factory()() as session:
+            repo = ReceivingRepository(session=session)
+            repo.mutation_coordinator.acquire_begin_immediate()
+            prior = session.scalar(
+                select(ReceivingModel).where(ReceivingModel.proposal_command_id == dto.command_id)
+            )
+            if prior is not None:
+                if (
+                    prior.collected_by_id != actor
+                    or prior.proposal_digest != digest
+                    or prior.deleted_at is not None
+                ):
+                    raise ValidationError("O identificador da proposta já foi utilizado.")
+                return self._dto(prior, has_conflict=bool(repo.open_conflicts(prior.id)),
+                                 has_correction_conflict=prior.id in repo.correction_conflicts())
+            # D-07 ("Exigir observação"): só para registro novo. O reenvio idêntico acima continua
+            # devolvendo o que já foi gravado, mesmo que o prazo tenha vencido depois.
+            late = requires_late_reason(dto.occurred_on, today)
+            if late and not notes:
+                raise ValidationError(
+                    f"A entrega é de {dto.occurred_on.strftime('%d/%m/%Y')}, mais de "
+                    f"{LATE_ENTRY_DAYS} dias atrás. Para registrar, escreva na Observação o motivo "
+                    "do atraso."
+                )
+            if session.get(ReceivingModel, dto.receipt_id) is not None:
+                raise ValidationError("Já existe um recebimento com esse identificador.")
+            if dto.previous_receipt_id is not None:
+                previous = self._get_row(repo, dto.previous_receipt_id)
+                if (
+                    previous.member_id != dto.member_id
+                    or repo.open_conflicts(previous.id)
+                    or previous.status not in (ReceivingStatus.REJECTED, ReceivingStatus.REVERSED)
+                ):
+                    raise ValidationError(
+                        "A correção exige entrega recusada ou estornada do mesmo cooperado."
+                    )
+                if (
+                    not SessionContext.has_permission(Permission.RECEIVING_DECIDE)
+                    and previous.collected_by_id != actor
+                ):
+                    raise EntityNotFoundError("Recebimento anterior não encontrado.")
+                if existing := repo.correction_of(previous.id):
+                    raise ValidationError(
+                        f"Esta entrega já foi corrigida pelo recebimento {existing[:8]}. "
+                        "Para nova correção, use esse recebimento."
+                    )
+                if repo.has_active_lineage(previous.id):
+                    raise ValidationError("A linhagem desta entrega já possui outro recebimento ativo. Confira as correções antes de criar um novo ramo.")
+            member = self._active_member(repo, dto.member_id)
+            origin = session.get(ProductionOriginModel, dto.origin_id)
+            if origin is None or origin.member_id != member.id or origin.deleted_at is not None:
+                raise ValidationError("Selecione uma origem cadastrada para esse cooperado.")
+            product = session.get(ProductModel, dto.product_id)
+            if product is None or product.deleted_at is not None or not product.is_active:
+                raise ValidationError("Selecione um produto ativo.")
+            if unit.casefold() != product.default_unit.strip().casefold():
+                raise ValidationError(
+                    "A unidade da entrega deve corresponder à unidade do produto."
+                )
+            row = ReceivingModel(
+                id=dto.receipt_id,
+                member_id=member.id,
+                origin_id=origin.id,
+                product_id=product.id,
+                member_name=member.name,
+                origin_description=origin.description,
+                product_name=product.name,
+                unit=product.default_unit.strip(),
+                occurred_on=dto.occurred_on,
+                measurement_mode=dto.measurement_mode,
+                gross_quantity=dto.gross_quantity,
+                tare_quantity=dto.tare_quantity,
+                net_quantity=net,
+                notes=notes,
+                status=ReceivingStatus.PENDING.value,
+                proposal_command_id=dto.command_id,
+                proposal_digest=digest,
+                collected_by_id=actor,
+                previous_receipt_id=dto.previous_receipt_id,
+            )
+            repo.add_receipt(row)
+            details = {"status": row.status}
+            if late:
+                details["registro_atrasado_dias"] = str((today - dto.occurred_on).days)
+            self._audit(repo, "Receiving", row.id, AuditAction.CREATE, details)
+            result = self._dto(row)
+            session.commit()
+            return result
+
+    def confirm(self, dto: ReceivingDecisionDTO) -> ReceivingDTO:
+        SessionContext.require_permission(Permission.RECEIVING_DECIDE)
+        receiving_uuid(dto.command_id)
+        reason = receiving_text(dto.reason, "Motivo", 500)
+        if type(dto.expected_version) is not int or dto.expected_version < 1:
+            raise ValidationError("A versão para conferência é inválida.")
+        quantity = receiving_quantity(dto.accepted_quantity)
+        with get_session_factory()() as session:
+            repo = ReceivingRepository(session=session)
+            repo.mutation_coordinator.acquire_begin_immediate()
+            row = self._get_row(repo, dto.receipt_id)
+            if repo.open_conflicts(row.id):
+                raise ValidationError(
+                    "Resolva o conflito de sincronização antes de conferir a entrega."
+                )
+            status = decision_status(row.net_quantity, quantity, reason)
+            if row.decision_command_id == dto.command_id:
+                if (
+                    row.accepted_quantity != quantity
+                    or (row.decision_reason or "") != reason
+                    or row.decision_base_version != dto.expected_version
+                ):
+                    raise ValidationError(
+                        "O identificador da decisão já foi utilizado com outros dados."
+                    )
+                return self._dto(row, has_correction_conflict=row.id in repo.correction_conflicts())
+            if quantity and row.id in repo.correction_conflicts():
+                raise ValidationError("Há correções concorrentes da mesma entrega. Recuse ou estorne o registro duplicado antes da conferência.")
+            if row.version != dto.expected_version or row.status != ReceivingStatus.PENDING:
+                raise ValidationError("A entrega já foi conferida. Atualize a fila.")
+            if session.scalar(
+                select(ReceivingModel.id).where(
+                    ReceivingModel.decision_command_id == dto.command_id
+                )
+            ):
+                raise ValidationError("O identificador já pertence a outra decisão.")
+            if quantity:
+                self._active_member(repo, row.member_id)
+            repo.change_receipt(
+                row,
+                status=status.value,
+                accepted_quantity=quantity,
+                decision_command_id=dto.command_id,
+                decision_base_version=dto.expected_version,
+                decision_at=datetime.now(UTC),
+                decision_by=SessionContext.get_current_username(),
+                decision_reason=reason,
+            )
+            result = self._dto(row)
+            if quantity > Decimal("0.000"):
+                movement = InventoryMovement(
+                    product_id=row.product_id,
+                    movement_type=MovementType.ENTRY_RECEIVING_CUSTODY,
+                    quantity=quantity,
+                    unit=row.unit,
+                    movement_date=row.occurred_on,
+                    reference_type="RECEIVING",
+                    reference_id=row.id,
+                    batch_or_lot=result.lot_id,
+                    notes=f"Recebimento em custódia — {row.member_name} ({row.origin_description})",
+                    responsible_user=row.decision_by,
+                    custody_regime="CUSTODY",
+                    receiving_id=row.id,
+                )
+                movement.validate()
+                InventoryRepository(session=session).add_movement(
+                    movement, commit=False, session=session
+                )
+            self._audit(
+                repo,
+                "Receiving",
+                row.id,
+                AuditAction.UPDATE,
+                {"status": row.status, "accepted_quantity": f"{quantity:.3f}"},
+            )
+            session.commit()
+            return result
+
+    def reject(
+        self, receipt_id: str, command_id: str, expected_version: int, reason: str
+    ) -> ReceivingDTO:
+        return self.confirm(
+            ReceivingDecisionDTO(receipt_id, command_id, expected_version, Decimal("0.000"), reason)
+        )
+
+    def reverse(
+        self, receipt_id: str, command_id: str, expected_version: int, reason: str
+    ) -> ReceivingDTO:
+        SessionContext.require_permission(Permission.RECEIVING_DECIDE)
+        receiving_uuid(command_id)
+        reason = receiving_text(reason, "Motivo", 500, required=True)
+        if type(expected_version) is not int or expected_version < 1:
+            raise ValidationError("A versão para estorno é inválida.")
+        with get_session_factory()() as session:
+            repo = ReceivingRepository(session=session)
+            repo.mutation_coordinator.acquire_begin_immediate()
+            row = self._get_row(repo, receipt_id)
+            if repo.open_conflicts(row.id):
+                raise ValidationError(
+                    "Resolva o conflito de sincronização antes de estornar a entrega."
+                )
+            if row.reverse_command_id == command_id:
+                if row.reversal_reason != reason or row.reversal_base_version != expected_version:
+                    raise ValidationError(
+                        "O identificador do estorno já foi utilizado com outro motivo."
+                    )
+                return self._dto(row)
+            # Nesta etapa, lote sob custódia tem somente entrada e devolução integral.
+            if row.version != expected_version or not self._dto(row).custody_balance:
+                raise ValidationError("A entrega não tem saldo integral disponível para estorno.")
+            if session.scalar(
+                select(ReceivingModel.id).where(ReceivingModel.reverse_command_id == command_id)
+            ):
+                raise ValidationError("O identificador já pertence a outro estorno.")
+            accepted_to_reverse = row.accepted_quantity or Decimal("0.000")
+            lot_id = self._dto(row).lot_id
+            repo.change_receipt(
+                row,
+                status=ReceivingStatus.REVERSED.value,
+                reverse_command_id=command_id,
+                reversal_base_version=expected_version,
+                reversed_at=datetime.now(UTC),
+                reversed_by=SessionContext.get_current_username(),
+                reversal_reason=reason,
+            )
+            if accepted_to_reverse > Decimal("0.000"):
+                rev_movement = InventoryMovement(
+                    product_id=row.product_id,
+                    movement_type=MovementType.EXIT_RECEIVING_REVERSAL,
+                    quantity=accepted_to_reverse,
+                    unit=row.unit,
+                    movement_date=row.occurred_on,
+                    reference_type="RECEIVING_REVERSAL",
+                    reference_id=row.id,
+                    batch_or_lot=lot_id,
+                    notes=f"Estorno de recebimento em custódia — {reason}",
+                    responsible_user=row.reversed_by,
+                    custody_regime="CUSTODY",
+                    receiving_id=row.id,
+                )
+                rev_movement.validate()
+                InventoryRepository(session=session).add_movement(
+                    rev_movement, commit=False, session=session
+                )
+            self._audit(
+                repo,
+                "Receiving",
+                row.id,
+                AuditAction.UPDATE,
+                {"status": row.status, "reason": reason},
+            )
+            result = self._dto(row)
+            session.commit()
+            return result
+
+    def list_receipts(self, *, pending: bool = False) -> list[ReceivingDTO]:
+        SessionContext.require_permission(Permission.RECEIVING_READ)
+        with get_session_factory()() as session:
+            repo = ReceivingRepository(session=session)
+            repo.begin_snapshot()
+            collector = (
+                None
+                if SessionContext.has_permission(Permission.RECEIVING_DECIDE)
+                else (SessionContext.get_current_user_id() or "")
+            )
+            conflicts = repo.open_conflicts()
+            corrections = repo.correction_conflicts()
+            return [
+                self._dto(row, has_conflict=row.id in conflicts, has_correction_conflict=row.id in corrections)
+                for row in repo.list_receipts(collector=collector, pending=pending)
+            ]
+
+    @staticmethod
+    def _local_time(value: datetime | None) -> str | None:
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            value = value.replace(tzinfo=UTC)
+        return value.astimezone().strftime("%d/%m/%Y %H:%M")
+
+    def export_receipt(self, receipt_id: str, output_path: str | Path) -> Path:
+        """Gera o comprovante interno de custódia. Reimprimir não cria operação nem número."""
+        row = self.get(receipt_id)
+        if row.has_correction_conflict:
+            raise ValidationError("Resolva as correções concorrentes antes de emitir o comprovante.")
+        if row.has_conflict:
+            raise ValidationError("Resolva o conflito antes de emitir o comprovante.")
+        if self.pdf_renderer is None:
+            raise ValidationError("O renderizador PDF não está disponível.")
+        with get_session_factory()() as session:
+            repo = ReceivingRepository(session=session)
+            names = repo.user_names({row.collected_by_id} - {""})
+            cooperative = repo.cooperative_identity()
+        status = {
+            ReceivingStatus.PENDING: "Provisório — aguardando conferência",
+            ReceivingStatus.ACCEPTED: "Definitivo — aceito",
+            ReceivingStatus.PARTIALLY_ACCEPTED: "Definitivo — aceito em parte",
+            ReceivingStatus.REJECTED: "Definitivo — recusado",
+            ReceivingStatus.REVERSED: "Estornado",
+        }[row.status]
+        lot = row.lot_id or (
+            "Aguardando entrada" if row.status == ReceivingStatus.PENDING else "Sem entrada"
+        )
+        fields = [
+            ("Comprovante", row.id[:8].upper()),
+            ("Identificador completo", row.id),
+            ("Situação", status),
+            ("Cooperado titular", f"{row.member_name} · {row.member_id[:8]}"),
+            ("Origem", row.origin_description),
+            ("Produto", row.product_name),
+            ("Data da entrega", row.occurred_on.strftime("%d/%m/%Y")),
+            ("Registrado em", self._local_time(row.recorded_at)),
+            ("Registrado por", names.get(row.collected_by_id)),
+            ("Lote", lot),
+            ("Regime", "Custódia — o produto continua sendo do cooperado"),
+        ]
+        if row.previous_receipt_id:
+            fields.append(("Recebimento corrigido", row.previous_receipt_id))
+        for label, quantity in (
+            ("Peso bruto", row.gross_quantity),
+            ("Tara", row.tare_quantity),
+            ("Quantidade líquida", row.net_quantity),
+            ("Quantidade aceita", row.accepted_quantity),
+            ("Quantidade recusada", row.rejected_quantity),
+            ("Saldo em custódia", row.custody_balance),
+        ):
+            if quantity is not None:
+                fields.append((label, f"{quantity:.3f}".replace(".", ",") + f" {row.unit}"))
+        for label, value in (
+            ("Conferente", row.decision_by),
+            ("Conferido em", self._local_time(row.decision_at)),
+            ("Motivo da conferência", row.decision_reason),
+            ("Responsável pelo estorno", row.reversed_by),
+            ("Estornado em", self._local_time(row.reversed_at)),
+            ("Motivo do estorno", row.reversal_reason),
+            ("Observação", row.notes),
+            ("Emitido em", self._local_time(datetime.now(UTC))),
+        ):
+            if value:
+                fields.append((label, value))
+        cells = "".join(
+            f"<tr><td><b>{escape(label)}</b></td><td>{escape(value)}</td></tr>"
+            for label, value in fields
+            if value
+        )
+        issuer = ""
+        if cooperative is not None:
+            name, cnpj = cooperative
+            issuer = f"<p>{escape(name)}" + (f" · CNPJ {escape(cnpj)}" if cnpj else "") + "</p>"
+        signatures = (
+            "<table width='100%' cellspacing='24' style='margin-top:36px'><tr>"
+            "<td width='50%' style='border-top:1px solid #1E293B'>Cooperado(a) titular</td>"
+            "<td width='50%' style='border-top:1px solid #1E293B'>Conferente</td>"
+            "</tr></table>"
+        )
+        html = (
+            "<html><head><title>Nexotiva — Comprovante de recebimento</title></head>"
+            "<body style='font-family:Segoe UI;color:#1E293B;font-size:11pt'>"
+            "<!-- NEXOTIVA_LOGO --><h1>Comprovante de recebimento</h1>"
+            f"{issuer}<table cellspacing='8'>{cells}</table>{signatures}"
+            "<p style='font-size:9pt'>Comprovante interno de recebimento em custódia. "
+            "Não substitui nota fiscal nem documento oficial.</p></body></html>"
+        )
+        return self.pdf_renderer.render_html_to_pdf(html, validate_safe_export_path(output_path))
+
+    @staticmethod
+    def _period(start: date | None, end: date | None) -> None:
+        for value in (start, end):
+            if value is not None and type(value) is not date:
+                raise ValidationError("Informe datas válidas para o período.")
+        if start is not None and end is not None and start > end:
+            raise ValidationError("A data inicial deve ser anterior ou igual à final.")
+
+    def _custody(
+        self, start: date | None, end: date | None
+    ) -> tuple[list[CustodyPositionDTO], list[ReceivingDTO]]:
+        SessionContext.require_permission(Permission.RECEIVING_READ)
+        self._period(start, end)
+        with get_session_factory()() as session:
+            repo = ReceivingRepository(session=session)
+            repo.begin_snapshot()
+            collector = (
+                None
+                if SessionContext.has_permission(Permission.RECEIVING_DECIDE)
+                else (SessionContext.get_current_user_id() or "")
+            )
+            conflicts = repo.open_conflicts()
+            corrections = repo.correction_conflicts()
+            rows = repo.custody_rows(collector=collector, start=start, end=end)
+            lots = [self._dto(row, has_conflict=row.id in conflicts, has_correction_conflict=row.id in corrections) for row in rows]
+            keys = {row.id: (row.product_id, row.member_id, row.origin_id) for row in rows}
+            product_names = dict(session.execute(
+                select(ProductModel.id, ProductModel.name).where(
+                    ProductModel.id.in_({row.product_id for row in rows})
+                )
+            ).all())
+        groups: dict[tuple[str, str, str, str], dict] = {}
+        for lot in lots:
+            product_id, member_id, origin_id = keys[lot.id]
+            key = (product_id, lot.unit.strip().casefold(), member_id, origin_id)
+            group = groups.setdefault(
+                key,
+                {
+                    "product_id": product_id,
+                    "product_name": product_names.get(product_id, lot.product_name),
+                    "unit": lot.unit.strip(),
+                    "member_id": member_id,
+                    "member_name": lot.member_name,
+                    "origin_id": origin_id,
+                    "origin_description": lot.origin_description,
+                    "deliveries": 0,
+                    "quantity": Decimal("0.000"),
+                    "first_on": lot.occurred_on,
+                    "last_on": lot.occurred_on,
+                    "conflicts": 0,
+                },
+            )
+            group["deliveries"] += 1
+            group["quantity"] += lot.custody_balance
+            group["conflicts"] += int(lot.requires_review)
+            group["first_on"] = min(group["first_on"], lot.occurred_on)
+            group["last_on"] = max(group["last_on"], lot.occurred_on)
+        positions = sorted(
+            (CustodyPositionDTO(**group) for group in groups.values()),
+            key=lambda p: (p.product_name.casefold(), p.unit, p.member_name.casefold(),
+                           p.origin_description.casefold(), p.member_id, p.origin_id),
+        )
+        return positions, lots
+
+    def custody_position(
+        self, *, start: date | None = None, end: date | None = None
+    ) -> list[CustodyPositionDTO]:
+        """Saldo em custódia por produto e unidade, cooperado e origem, derivado das entregas."""
+        return self._custody(start, end)[0]
+
+    def export_custody_position(
+        self, output_path: str | Path, *, start: date | None = None, end: date | None = None
+    ) -> Path:
+        SessionContext.require_permission(Permission.REPORT_EXPORT)
+        positions, lots = self._custody(start, end)
+        totals = self.summarize_custody(positions)
+        period = (
+            f"Entregas de {start:%d/%m/%Y} a {end:%d/%m/%Y}" if start and end
+            else f"Entregas a partir de {start:%d/%m/%Y}" if start
+            else f"Entregas até {end:%d/%m/%Y}" if end
+            else "Todas as entregas aceitas"
+        )
+        return ExportService.export_multisheet_xlsx(
+            {
+                "Por produto": (
+                    ["Produto", "Unidade", "Entregas", "Saldo em custódia", "Identificador do produto"],
+                    [[p.product_name, p.unit, p.deliveries, p.quantity, p.product_id] for p in totals],
+                ),
+                "Por cooperado e origem": (
+                    ["Produto", "Unidade", "Cooperado", "Identificador", "Origem", "Entregas",
+                     "Saldo em custódia", "Primeira entrega", "Última entrega", "Em conciliação"],
+                    [
+                        [p.product_name, p.unit, p.member_name, p.member_id[:8],
+                         p.origin_description, p.deliveries, p.quantity,
+                         p.first_on.isoformat(), p.last_on.isoformat(), p.conflicts]
+                        for p in positions
+                    ],
+                ),
+                "Lotes": (
+                    ["Recebimento", "Data", "Cooperado", "Origem", "Produto", "Unidade",
+                     "Aceito", "Saldo em custódia", "Em conciliação"],
+                    [
+                        [lot.id, lot.occurred_on.isoformat(), lot.member_name,
+                         lot.origin_description, lot.product_name, lot.unit,
+                         lot.accepted_quantity, lot.custody_balance,
+                         "Sim" if lot.requires_review else "Não"]
+                        for lot in lots
+                    ],
+                ),
+            },
+            output_path,
+            title="Posição em custódia Nexotiva",
+            institutional_header=period,
+        )
+
+    def list_pending(self) -> list[ReceivingDTO]:
+        return self.list_receipts(pending=True)
+
+    @staticmethod
+    def summarize_custody(positions: list[CustodyPositionDTO]) -> list[CustodyProductTotalDTO]:
+        """Mesma consolidação dimensional para tela e planilha, independente de nomes."""
+        totals: dict[tuple[str, str], CustodyProductTotalDTO] = {}
+        for p in positions:
+            key = (p.product_id, p.unit.strip().casefold())
+            previous = totals.get(key)
+            totals[key] = CustodyProductTotalDTO(
+                product_id=p.product_id, product_name=p.product_name, unit=p.unit.strip(),
+                deliveries=p.deliveries + (previous.deliveries if previous else 0),
+                quantity=p.quantity + (previous.quantity if previous else Decimal("0.000")),
+            )
+        return sorted(totals.values(), key=lambda p: (p.product_name.casefold(), p.unit, p.product_id))
+
+    def get(self, receipt_id: str) -> ReceivingDTO:
+        SessionContext.require_permission(Permission.RECEIVING_READ)
+        with get_session_factory()() as session:
+            repo = ReceivingRepository(session=session)
+            repo.begin_snapshot()
+            row = self._get_row(repo, receipt_id)
+            if (
+                not SessionContext.has_permission(Permission.RECEIVING_DECIDE)
+                and row.collected_by_id != SessionContext.get_current_user_id()
+            ):
+                raise EntityNotFoundError("Recebimento não encontrado.")
+            return self._dto(row, has_conflict=bool(repo.open_conflicts(row.id)), has_correction_conflict=row.id in repo.correction_conflicts())

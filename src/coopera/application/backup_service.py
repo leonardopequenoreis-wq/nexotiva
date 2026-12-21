@@ -1,0 +1,536 @@
+"""Serviço de aplicação para criação consistente de cópias de segurança (.coopera-backup).
+
+Utiliza a SQLite Online Backup API (sqlite3.Connection.backup) para gerar snapshots
+atômicos e íntegros sem bloqueio de leituras e sem riscos de corrupção em modo WAL.
+"""
+
+import hashlib
+import os
+import re
+import secrets
+import shutil
+import sqlite3
+import sys
+import tempfile
+from collections.abc import Callable
+from datetime import UTC, date, datetime
+from pathlib import Path
+
+from coopera.application.dtos import BackupHealthDTO, BackupMetadataDTO, format_backup_datetime
+from coopera.application.session_context import SessionContext
+from coopera.application.sync.keystore import KeyStoreUnavailableError, get_default_channel_keystore
+from coopera.config import config
+from coopera.domain.backup_exceptions import InvalidBackupArchiveError
+from coopera.domain.exceptions import ValidationError
+from coopera.domain.value_objects import AuditAction, Permission
+from coopera.infrastructure.backup.archive import MAX_UNCOMPRESSED_BYTES, BackupArchive
+from coopera.infrastructure.backup.validator import (
+    BACKUP_HMAC_KEY_REF,
+    CURRENT_BACKUP_FORMAT_VERSION,
+    CURRENT_SCHEMA_VERSION,
+    BackupValidator,
+    compute_backup_metadata_hmac,
+)
+from coopera.infrastructure.database.connection import DatabaseManager
+from coopera.infrastructure.repositories.audit_repo import AuditRepository
+from coopera.infrastructure.repositories.cooperative_repo import CooperativeRepository
+from coopera.utils.atomic_io import safe_create_temp_file
+
+_QUARANTINE_FILE_RE = re.compile(r"^([0-9a-f]{64})\.coopera-data$")
+
+
+def current_quarantine_dir() -> Path:
+    """Pasta da quarentena de recuperação (lida na hora, para respeitar a configuração ativa)."""
+    from coopera.application.sync import management_service
+
+    return management_service.recovery_quarantine_dir()
+
+
+def collect_quarantine_copies(work_dir: Path) -> tuple[list[tuple[str, Path]], dict]:
+    """Copia para ``work_dir`` as cópias guardadas cujo conteúdo confere com o nome (SHA-256).
+
+    Decisão do responsável pelo produto (4/12/2026, "Quarentena no backup"): o backup leva as
+    devoluções guardadas, para que uma restauração em outro computador (ou depois de perder a
+    pasta) não deixe a recuperação sem elas. Cópias danificadas não entram e são contadas no
+    manifesto (``skipped_damaged``); arquivos com outro nome são ignorados.
+    """
+    source = current_quarantine_dir()
+    files: list[tuple[str, Path]] = []
+    listed: list[dict] = []
+    damaged = 0
+    if source.is_dir():
+        work_dir.mkdir(parents=True, exist_ok=True)
+        for path in sorted(source.iterdir()):
+            match = _QUARANTINE_FILE_RE.fullmatch(path.name)
+            if not match or not path.is_file():
+                continue
+            copy = work_dir / path.name
+            shutil.copyfile(path, copy)
+            if hashlib.sha256(copy.read_bytes()).hexdigest() != match.group(1):
+                damaged += 1
+                copy.unlink(missing_ok=True)
+                continue
+            files.append((match.group(1), copy))
+            listed.append({"sha256": match.group(1), "size_bytes": copy.stat().st_size})
+    return files, {"files": listed, "skipped_damaged": damaged}
+
+
+def expected_quarantine_digests(metadata: dict) -> set[str]:
+    """SHA-256 das cópias de quarentena declaradas no manifesto (ausente: backup sem quarentena)."""
+    section = metadata.get("recovery_quarantine")
+    if section is None:
+        return set()
+    files = section.get("files") if isinstance(section, dict) else None
+    if not isinstance(files, list) or any(
+            not isinstance(item, dict) or not isinstance(item.get("sha256"), str)
+            or not _QUARANTINE_FILE_RE.fullmatch(f"{item['sha256']}.coopera-data") for item in files):
+        raise InvalidBackupArchiveError("Lista de cópias de quarentena inválida no manifesto do backup.")
+    digests = {item["sha256"] for item in files}
+    if len(digests) != len(files):
+        raise InvalidBackupArchiveError("Lista de cópias de quarentena repetida no manifesto do backup.")
+    return digests
+
+
+def place_quarantine_copies(extracted: dict[str, Path]) -> dict[str, int]:
+    """Recoloca na pasta da quarentena as cópias extraídas (já conferidas pelo SHA-256).
+
+    Só acrescenta: cópia igual já presente fica como está; arquivo com o mesmo nome e conteúdo
+    diferente (danificado) é renomeado para ``.danificada-<id>`` e a cópia boa toma o lugar.
+    Nada é apagado. Cada arquivo é gravado por temporário + troca atômica.
+    """
+    import uuid
+
+    directory = current_quarantine_dir()
+    summary = {"placed": 0, "already_present": 0, "repaired": 0}
+    if not extracted:
+        return summary
+    directory.mkdir(parents=True, exist_ok=True)
+    for digest, source in sorted(extracted.items()):
+        target = directory / f"{digest}.coopera-data"
+        if target.exists():
+            if hashlib.sha256(target.read_bytes()).hexdigest() == digest:
+                summary["already_present"] += 1
+                continue
+            os.replace(target, directory / f"{digest}.coopera-data.danificada-{uuid.uuid4().hex[:8]}")
+            summary["repaired"] += 1
+        else:
+            summary["placed"] += 1
+        fd, tmp_name = safe_create_temp_file(directory, prefix=".coopera_qrt_", suffix=".tmp")
+        os.close(fd)
+        try:
+            shutil.copyfile(source, tmp_name)
+            os.replace(tmp_name, target)
+        except Exception:
+            Path(tmp_name).unlink(missing_ok=True)
+            raise
+    return summary
+
+
+class BackupService:
+    """Orquestra a criação segura de arquivos .coopera-backup."""
+
+    MAX_BACKUP_ARCHIVE_BYTES = MAX_UNCOMPRESSED_BYTES  # 2 GiB alinhado ao limite de restauração
+    BACKUP_STALE_DAYS = 7
+    AUTO_BACKUP_PREFIX = "auto_backup_"
+
+    @classmethod
+    def inspect_backup_health(
+        cls,
+        *,
+        backup_dir: str | Path | None = None,
+        reference_date: date | None = None,
+        stale_days: int = BACKUP_STALE_DAYS,
+    ) -> BackupHealthDTO:
+        """Inspeciona a pasta de backups locais e informa se a cópia mais recente está desatualizada."""
+        # A-N09 (Inc 186): guarda própria, a mesma da lista de backups.
+        SessionContext.require_any_permission(Permission.BACKUP_CREATE, Permission.BACKUP_RESTORE)
+        target_dir = Path(backup_dir) if backup_dir else config.backups_dir
+        ref = reference_date or date.today()
+        backup_files: list[Path] = []
+        invalid_count = 0
+        if target_dir.is_dir():
+            for entry in target_dir.iterdir():
+                if entry.is_symlink() or not entry.is_file():
+                    continue
+                if entry.name.endswith(".coopera-backup"):
+                    try:
+                        meta = BackupArchive.read_metadata(entry)
+                        BackupValidator.validate_metadata(meta, allow_previous_schema=True)
+                        backup_files.append(entry)
+                    except Exception:
+                        invalid_count += 1
+
+        if not backup_files:
+            return BackupHealthDTO(
+                has_backup=False,
+                last_backup_date=None,
+                days_since_last_backup=None,
+                is_stale=True,
+                stale_threshold_days=stale_days,
+                backups_count=0,
+                invalid_backups_count=invalid_count,
+            )
+
+        newest_mtime = max(f.stat().st_mtime for f in backup_files)
+        last_date = datetime.fromtimestamp(newest_mtime, tz=UTC).astimezone().date()
+        days_since = max(0, (ref - last_date).days)
+        return BackupHealthDTO(
+            has_backup=True,
+            last_backup_date=last_date,
+            days_since_last_backup=days_since,
+            is_stale=days_since >= stale_days,
+            stale_threshold_days=stale_days,
+            backups_count=len(backup_files),
+            invalid_backups_count=invalid_count,
+        )
+
+    def get_backup_health(
+        self,
+        *,
+        backup_dir: str | Path | None = None,
+        reference_date: date | None = None,
+        stale_days: int = BACKUP_STALE_DAYS,
+    ) -> BackupHealthDTO:
+        """Retorna o estado de atualização dos backups locais exigindo BACKUP_CREATE."""
+        SessionContext.require_permission(Permission.BACKUP_CREATE)
+        return self.inspect_backup_health(
+            backup_dir=backup_dir,
+            reference_date=reference_date,
+            stale_days=stale_days,
+        )
+
+    def create_auto_backup_if_stale(
+        self,
+        *,
+        destination_dir: str | Path | None = None,
+        reference_date: date | None = None,
+        stale_days: int = BACKUP_STALE_DAYS,
+        max_auto_backups: int = 5,
+        user: str = "administrador",
+    ) -> BackupMetadataDTO | None:
+        """Cria um backup automático quando não há cópia recente e aplica retenção apenas nos automáticos."""
+        SessionContext.require_permission(Permission.BACKUP_CREATE)
+        dest_dir = Path(destination_dir) if destination_dir else config.backups_dir
+        health = self.inspect_backup_health(
+            backup_dir=dest_dir,
+            reference_date=reference_date,
+            stale_days=stale_days,
+        )
+        if not health.is_stale:
+            return None
+
+        stamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
+        filename = f"{self.AUTO_BACKUP_PREFIX}{stamp}_{secrets.token_hex(2)}.coopera-backup"
+        created = self.create_backup(
+            destination_dir=dest_dir,
+            custom_filename=filename,
+            user=user,
+        )
+
+        # Retenção segura: remove apenas cópias automáticas antigas além de max_auto_backups
+        if max_auto_backups >= 1 and dest_dir.is_dir():
+            auto_files = sorted(
+                (
+                    p
+                    for p in dest_dir.iterdir()
+                    if not p.is_symlink()
+                    and p.is_file()
+                    and p.name.startswith(self.AUTO_BACKUP_PREFIX)
+                    and p.name.endswith(".coopera-backup")
+                ),
+                key=lambda p: p.stat().st_mtime,
+                reverse=True,
+            )
+            for old_file in auto_files[max_auto_backups:]:
+                old_file.unlink(missing_ok=True)
+
+        return created
+
+    def __init__(
+        self,
+        audit_repo: AuditRepository | None = None,
+        coop_repo: CooperativeRepository | None = None,
+        db_path: str | Path | None = None,
+    ):
+        self.coop_repo = coop_repo or CooperativeRepository()
+        self.audit_repo = audit_repo or AuditRepository(session=self.coop_repo.session)
+        self._db_path = Path(db_path) if db_path else None
+
+    def create_backup(
+        self,
+        destination_dir: str | Path | None = None,
+        custom_filename: str | None = None,
+        progress_callback: Callable[[int, int], None] | None = None,
+        user: str = "administrador",
+    ) -> BackupMetadataDTO:
+        """Cria um arquivo .coopera-backup consistente e validado."""
+        SessionContext.require_permission(Permission.BACKUP_CREATE)
+
+        operator_name = SessionContext.get_current_username() if SessionContext.is_authenticated() else user
+        operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
+
+        dest_dir = Path(destination_dir) if destination_dir else config.backups_dir
+        dest_dir.mkdir(parents=True, exist_ok=True)
+
+        # 1. Testa permissão de escrita e espaço no destino
+        self._check_destination_writable_and_space(dest_dir)
+
+        now_utc = datetime.now(UTC)
+        now_local = datetime.now()
+        timestamp_str = now_local.strftime("%Y%m%d_%H%M%S")
+        filename = self._validate_safe_filename(
+            custom_filename or f"coopera_backup_{timestamp_str}.coopera-backup"
+        )
+        resolved_dest = dest_dir.resolve()
+        final_package_path = (resolved_dest / filename).resolve()
+        if not final_package_path.is_relative_to(resolved_dest):
+            raise ValidationError(f"Caminho de backup fora do diretório autorizado: '{filename}'.")
+
+        # 2. Cria diretório de trabalho temporário local
+        with tempfile.TemporaryDirectory(prefix="coopera_bkp_") as temp_dir:
+            temp_db = Path(temp_dir) / "snapshot.sqlite"
+            local_package = Path(temp_dir) / filename
+
+            # 3. Snapshot via SQLite Online Backup API a partir do banco ativo
+            self._create_online_backup_snapshot(temp_db, progress_callback)
+
+            # 3b. Cópias guardadas da quarentena de recuperação (copiadas e conferidas no temporário)
+            quarantine_files, quarantine_meta = collect_quarantine_copies(Path(temp_dir) / "quarentena")
+
+            # 4. Valida integridade e obtém contagens a partir do snapshot
+            BackupValidator.validate_sqlite_database(temp_db)
+            counts = self._extract_snapshot_counts(temp_db)
+            db_sha256 = BackupValidator.calculate_sha256(temp_db)
+            db_size = temp_db.stat().st_size
+
+            # 5. Obtém dados da cooperativa
+            coop = self.coop_repo.get_current()
+            coop_name = coop.trade_name or coop.legal_name if coop else config.default_cooperative_name
+
+            metadata_dict = {
+                "backup_format_version": CURRENT_BACKUP_FORMAT_VERSION,
+                "app_version": config.version,
+                "schema_version": CURRENT_SCHEMA_VERSION,
+                "created_at_utc": now_utc.isoformat(),
+                "created_at_local": now_local.strftime("%Y-%m-%d %H:%M:%S"),
+                "cooperative": {
+                    "trade_name": coop_name,
+                    "legal_name": coop.legal_name if coop else "",
+                    "cnpj": coop.cnpj if coop else "",
+                },
+                "database": {
+                    "sha256": db_sha256,
+                    "size_bytes": db_size,
+                    "counts": counts,
+                },
+                "recovery_quarantine": quarantine_meta,
+            }
+
+            # Autenticação HMAC-SHA256 com chave protegida fora do pacote (Windows DPAPI KeyStore)
+            try:
+                keystore = get_default_channel_keystore()
+                keys = keystore.load_channel_keys(BACKUP_HMAC_KEY_REF)
+                if keys is None:
+                    hmac_key = secrets.token_bytes(32)
+                    keystore.store_channel_keys(BACKUP_HMAC_KEY_REF, hmac_key, hmac_key)
+                else:
+                    hmac_key = keys[0]
+                metadata_dict["integrity"] = {
+                    "algorithm": "HMAC-SHA256",
+                    "key_ref": BACKUP_HMAC_KEY_REF,
+                    "hmac_sha256": compute_backup_metadata_hmac(hmac_key, metadata_dict),
+                }
+            except KeyStoreUnavailableError:
+                if sys.platform == "win32":
+                    raise
+
+            # 6. Empacota e valida localmente (garantindo o mesmo teto aceito na restauração)
+            BackupArchive.create_package(temp_db, metadata_dict, local_package, quarantine_files)
+            BackupArchive.validate_structure(local_package)
+            package_size = local_package.stat().st_size
+            if package_size > self.MAX_BACKUP_ARCHIVE_BYTES:
+                raise InvalidBackupArchiveError(
+                    f"O pacote de backup gerado ({package_size} bytes) excede o limite máximo suportado "
+                    f"para restauração ({self.MAX_BACKUP_ARCHIVE_BYTES} bytes)."
+                )
+
+            # 7. Gravação atômica do pacote validado no destino final (temp no mesmo diretório + os.replace)
+            fd, tmp_dest_name = safe_create_temp_file(
+                final_package_path.parent,
+                prefix=".coopera_bkp_",
+                suffix=".tmp",
+            )
+            os.close(fd)
+            try:
+                shutil.copy2(local_package, tmp_dest_name)
+                os.replace(tmp_dest_name, final_package_path)
+            except Exception:
+                try:
+                    os.unlink(tmp_dest_name)
+                except OSError:
+                    pass
+                raise
+
+        dto = BackupMetadataDTO(
+            file_path=str(final_package_path),
+            file_name=filename,
+            file_size_bytes=final_package_path.stat().st_size,
+            created_at_utc=now_utc.isoformat(),
+            created_at_local=now_local.strftime("%d/%m/%Y %H:%M:%S"),
+            app_version=config.version,
+            schema_version=CURRENT_SCHEMA_VERSION,
+            backup_format_version=CURRENT_BACKUP_FORMAT_VERSION,
+            cooperative_name=coop_name,
+            sha256_hash=db_sha256,
+            members_count=counts.get("members", 0),
+            productions_count=counts.get("production_records", 0),
+            sales_count=counts.get("sales", 0),
+            transactions_count=counts.get("financial_transactions", 0),
+            costs_count=counts.get("production_costs", 0),
+        )
+
+        # 8. Registra evento na trilha de auditoria
+        self.audit_repo.log(
+            action=AuditAction.BACKUP_CREATED,
+            entity_name="DatabaseBackup",
+            entity_id=filename,
+            user=operator_name,
+            user_id=operator_id,
+            details={
+                "file_path": str(final_package_path),
+                "file_size": dto.formatted_size,
+                "sha256": db_sha256,
+                "members": dto.members_count,
+            },
+            session=self.coop_repo.session,
+        )
+        self.coop_repo.session.commit()
+
+        return dto
+
+    def list_available_backups(self, backup_dir: str | Path | None = None) -> list[BackupMetadataDTO]:
+        """Lista cópias de segurança existentes no diretório especificado ou padrão."""
+        SessionContext.require_any_permission(Permission.BACKUP_CREATE, Permission.BACKUP_RESTORE)
+        target_dir = Path(backup_dir) if backup_dir else config.backups_dir
+        if not target_dir.exists():
+            return []
+
+        ranked_backups: list[tuple[float, int, str, BackupMetadataDTO]] = []
+        for file in target_dir.glob("*.coopera-backup"):
+            if file.is_symlink() or not file.is_file():
+                continue
+            try:
+                # S06 (Inc 158): só os metadados; o banco é descompactado apenas na restauração.
+                meta = BackupArchive.read_metadata(file)
+                BackupValidator.validate_metadata(meta, allow_previous_schema=True)
+                db_info = meta.get("database", {})
+                counts = db_info.get("counts", {})
+                coop_info = meta.get("cooperative", {})
+                stat_info = file.stat()
+                created_utc_raw = meta.get("created_at_utc", "")
+                created_ts = stat_info.st_mtime
+                if isinstance(created_utc_raw, str) and created_utc_raw.strip():
+                    try:
+                        parsed_utc = datetime.fromisoformat(created_utc_raw.strip())
+                        created_ts = parsed_utc.timestamp()
+                    except ValueError:
+                        created_ts = stat_info.st_mtime
+
+                dto = BackupMetadataDTO(
+                    file_path=str(file),
+                    file_name=file.name,
+                    file_size_bytes=stat_info.st_size,
+                    created_at_utc=created_utc_raw,
+                    created_at_local=format_backup_datetime(meta.get("created_at_local", "")),
+                    app_version=meta.get("app_version", ""),
+                    schema_version=meta.get("schema_version", ""),
+                    backup_format_version=meta.get("backup_format_version", 1),
+                    cooperative_name=coop_info.get("trade_name", "Cooperativa"),
+                    sha256_hash=db_info.get("sha256", ""),
+                    members_count=counts.get("members", 0),
+                    productions_count=counts.get("production_records", 0),
+                    sales_count=counts.get("sales", 0),
+                    transactions_count=counts.get("financial_transactions", 0),
+                    costs_count=counts.get("production_costs", 0),
+                )
+                ranked_backups.append((created_ts, stat_info.st_mtime_ns, file.name, dto))
+            except Exception:
+                # Arquivos corrompidos ou não conformes são ignorados na listagem
+                continue
+
+        # J8-07: ordenação cronológica (cópia mais recente primeiro, independente do prefixo)
+        ranked_backups.sort(key=lambda item: (item[0], item[1], item[2]), reverse=True)
+        return [item[3] for item in ranked_backups]
+
+    def _create_online_backup_snapshot(
+        self,
+        target_path: Path,
+        progress_callback: Callable[[int, int], None] | None = None,
+    ) -> None:
+        """Executa a cópia ponto-a-ponto via SQLite Online Backup API."""
+        src_conn = DatabaseManager.create_raw_connection(self._db_path)
+        dest_conn = sqlite3.connect(str(target_path))
+
+        try:
+            # No Python 3.14 / sqlite3, o callback de progresso recebe (status, remaining, total)
+            def step_callback(status: int, remaining: int, total: int) -> None:
+                if progress_callback:
+                    progress_callback(remaining, total)
+
+            # Executa backup atômico
+            src_conn.backup(dest_conn, pages=250, progress=step_callback)
+        finally:
+            dest_conn.close()
+            src_conn.close()
+
+    def _extract_snapshot_counts(self, snapshot_path: Path) -> dict[str, int]:
+        """Extrai contagens de registros a partir do snapshot isolado."""
+        counts = {}
+        conn = sqlite3.connect(str(snapshot_path))
+        cursor = conn.cursor()
+        tables = [
+            ("members", "members"),
+            ("production_records", "production_records"),
+            ("sales", "sales"),
+            ("financial_transactions", "financial_transactions"),
+            ("production_costs", "production_costs"),
+        ]
+        for key, table in tables:
+            try:
+                # O identificador vem da lista constante de tabelas acima.
+                cursor.execute(f"SELECT count(*) FROM {table} WHERE deleted_at IS NULL;")  # nosec B608
+                counts[key] = cursor.fetchone()[0]
+            except sqlite3.OperationalError:
+                counts[key] = 0
+        conn.close()
+        return counts
+
+    @staticmethod
+    def _validate_safe_filename(filename: str) -> str:
+        """Bloqueia Path Traversal, separadores de diretório e caracteres inválidos no nome do backup."""
+        if not isinstance(filename, str) or not filename.strip():
+            raise ValidationError("Nome do arquivo de backup inválido ou vazio.")
+        if "\x00" in filename or "/" in filename or "\\" in filename or ":" in filename:
+            raise ValidationError(f"Nome de arquivo de backup contém caracteres proibidos: '{filename}'.")
+        if filename in {".", ".."} or ".." in Path(filename).parts or Path(filename).name != filename:
+            raise ValidationError(f"Tentativa de Path Traversal bloqueada no nome do backup: '{filename}'.")
+        return filename
+
+    def _check_destination_writable_and_space(self, dest_dir: Path, min_free_mb: int = 50) -> None:
+        """Verifica se o destino suporta escrita e possui espaço livre suficiente."""
+        # 1. Teste de permissão de escrita
+        probe_file = dest_dir / ".coopera_write_test"
+        try:
+            probe_file.write_text("ok", encoding="utf-8")
+            probe_file.unlink(missing_ok=True)
+        except Exception as exc:
+            raise PermissionError(f"Sem permissão de escrita na unidade/pasta de destino: {dest_dir}") from exc
+
+        # 2. Teste de espaço em disco
+        usage = shutil.disk_usage(dest_dir)
+        free_mb = usage.free / (1024 * 1024)
+        if free_mb < min_free_mb:
+            raise OSError(
+                f"Espaço insuficiente na unidade de destino ({free_mb:.1f} MB livres). "
+                f"Mínimo necessário: {min_free_mb} MB."
+            )

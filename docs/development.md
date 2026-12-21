@@ -1,0 +1,117 @@
+# Guia de Desenvolvimento do Nexotiva
+
+Instruções para configuração do ambiente de desenvolvimento, execução, testes, migrações e compilação do executável.
+
+---
+
+## 1. Configuração do Ambiente
+
+O projeto requer **Python 3.11+ (64-bit)** e utiliza `venv` para isolamento de pacotes.
+
+```powershell
+# Criação do ambiente virtual
+python -m venv .venv
+
+# Ativação no PowerShell
+.\.venv\Scripts\Activate.ps1
+
+# Instalação das dependências
+python -m pip install -e ".[dev]"
+```
+
+---
+
+## 2. Executando a Aplicação
+
+### Modo Desenvolvimento
+```powershell
+python scripts/run_dev.py
+```
+ou executando o módulo principal:
+```powershell
+python -m coopera.main
+```
+
+### Povoamento Opcional com Dados Sintéticos de Demonstração
+Para carregar dados fictícios de exemplo (cooperados sintéticos, produtos, entregas e transações financeiras):
+```powershell
+python scripts/seed_data.py
+```
+
+---
+
+## 3. Gerenciamento do Banco de Dados e Migrações (Alembic)
+
+O esquema do banco de dados SQLite é versionado através do Alembic:
+
+* **Aplicar migrações pendentes**:
+  ```powershell
+  alembic upgrade head
+  ```
+* **Criar uma nova migração após alterar modelos**:
+  ```powershell
+  alembic revision -m "descricao_da_alteracao"
+  ```
+* **Reverter última migração** (somente desenvolvimento, em banco sintético):
+  ```powershell
+  alembic downgrade -1
+  ```
+  > **Atenção (A12):** a descida dos esquemas 013 a 018 apaga os dados de títulos, contribuições, custódia,
+  > reservas, entregas, documentos, extrato, contratos, coleta, fixação, laudos e perfil de módulos
+  > (`drop_table`). Faça backup antes e nunca rode a descida no banco de uma cooperativa. O aplicativo não
+  > oferece a descida ao usuário.
+
+---
+
+## 4. Testes Automatizados
+
+A suíte de testes cobre regras de domínio, cálculos com `Decimal`, serviços de aplicação, persistência SQLite e integridade da interface gráfica. Os checks de CI executam unitários e integração separadamente. O bootstrap sintético valida o contrato de teste com um duplo do sistema operacional.
+
+No Windows, instale as dependências na .venv do repositório antes de executar os comandos abaixo. O executor cria uma sessão sintética descartável e mantém a entrada operacional da B0.1-R bloqueada. Se a guarda lexical rejeitar o caminho temporário padrão, configure TEMP e TMP na sessão do PowerShell para um diretório de testes dedicado, com caminho aceito pelo validador lexical.
+
+* **Executar a suíte ampliada, incluindo os ensaios experimentais do controlador**:
+  ```powershell
+  .\.venv\Scripts\python.exe -B scripts\run_synthetic_tests.py
+  ```
+* **Executar apenas testes unitários**:
+  ```powershell
+  .\.venv\Scripts\python.exe -B scripts\run_synthetic_tests.py unit
+  ```
+* **Executar apenas testes de integração**:
+  ```powershell
+  .\.venv\Scripts\python.exe -B scripts\run_synthetic_tests.py integration
+  ```
+
+---
+
+## 5. Qualidade e Linting (Ruff)
+
+Utilizamos o **Ruff** para análise estática de código e conformidade de estilo:
+
+* **Verificar problemas de código**:
+  ```powershell
+  ruff check .
+  ```
+* **Corrigir automaticamente problemas aplicáveis**:
+  ```powershell
+  ruff check --fix .
+  ```
+
+---
+
+## 6. Geração do Executável Windows (.exe) com PyInstaller
+
+Para gerar a distribuição autônoma que funciona sem requerer Python instalado na máquina final:
+
+```powershell
+# Instalar PyInstaller (se ainda não instalado)
+pip install pyinstaller
+
+# Executar script automatizado de build
+python scripts/build_exe.py
+```
+
+O comando produzirá:
+* Diretório: `dist/COOPERA/`
+* Arquivo executável: `dist/COOPERA/COOPERA.exe`
+* Recursos incluídos: `alembic.ini` e diretório de migrações embutido.

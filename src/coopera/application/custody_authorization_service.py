@@ -1,0 +1,410 @@
+"""Serviço de Autorização Comercial de Custódia (I3 — §5.3 / CND02).
+
+Permite liberar explicitamente uma quantidade de estoque em custódia (`CUSTODY`)
+para o regime comercializável (`OWN`), gerando atomicamente na mesma transação
+`BEGIN IMMEDIATE` dois movimentos pareados (`EXIT_CUSTODY_RELEASE` em `CUSTODY`
+e `ENTRY_CUSTODY_RELEASE` em `OWN`), preservando o saldo físico total invariante.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from datetime import date
+from decimal import Decimal
+from uuid import uuid4
+
+from sqlalchemy import or_, select
+from sqlalchemy.orm import Session
+
+from coopera.application.dtos import CustodyAuthorizationCreateDTO, CustodyAuthorizationDTO
+from coopera.application.session_context import SessionContext
+from coopera.application.sync.local_mutation_coordinator import LocalSyncMutationCoordinator
+from coopera.domain.entities import InventoryMovement, utc_now
+from coopera.domain.exceptions import EntityNotFoundError, ValidationError
+from coopera.domain.value_objects import (
+    AuditAction,
+    CustodyAuthorizationStatus,
+    MovementType,
+    Permission,
+    QualityVerdict,
+    SyncStatus,
+)
+from coopera.infrastructure.database.connection import get_session_factory
+from coopera.infrastructure.database.models import (
+    CustodyAuthorizationModel,
+    MemberModel,
+    ProductModel,
+    QualityInspectionModel,
+    ReceivingModel,
+)
+from coopera.infrastructure.repositories.audit_repo import AuditRepository
+from coopera.infrastructure.repositories.inventory_repo import InventoryRepository
+from coopera.utils.validators import parse_quantity
+
+ZERO_QTY = Decimal("0.000")
+
+
+class CustodyAuthorizationService:
+    """Liberação e revogação rastreável de saldo em custódia para comercialização."""
+
+    def __init__(
+        self,
+        inventory_repo: InventoryRepository | None = None,
+        audit_repo: AuditRepository | None = None,
+        session_factory: Callable[[], Session] | None = None,
+    ):
+        self.inventory_repo = inventory_repo or InventoryRepository()
+        self.audit_repo = audit_repo or AuditRepository(session=self.inventory_repo.session)
+        self._session_factory = session_factory
+
+    def _create_session(self) -> Session:
+        factory = self._session_factory or get_session_factory()
+        return factory()
+
+    @staticmethod
+    def _to_dto(row: CustodyAuthorizationModel) -> CustodyAuthorizationDTO:
+        return CustodyAuthorizationDTO(
+            id=row.id,
+            command_id=row.command_id,
+            member_id=row.member_id,
+            product_id=row.product_id,
+            receiving_id=row.receiving_id,
+            quantity=Decimal(str(row.quantity)).quantize(Decimal("0.001")),
+            unit=row.unit,
+            authorization_date=row.authorization_date,
+            status=CustodyAuthorizationStatus(row.status),
+            document_reference=row.document_reference,
+            notes=row.notes,
+            authorized_by=row.authorized_by,
+            revoked_reason=row.revoked_reason,
+            exit_movement_id=row.exit_movement_id,
+            entry_movement_id=row.entry_movement_id,
+        )
+
+    @staticmethod
+    def ensure_lot_quality_not_rejected(
+        s: Session,
+        *,
+        member_id: str,
+        product_id: str,
+        receiving_id: str | None,
+        message: str | None = None,
+    ) -> None:
+        """A06 (Inc 122): lote com laudo reprovado não sai da custódia para venda.
+
+        Inc 171: a fixação de preço usa a mesma regra (``message`` troca o texto do aviso).
+
+        Cada lote é um recebimento do cooperado/produto; laudos sem recebimento, mas com o
+        cooperado, formam um lote "geral". Vale o laudo mais recente de cada lote (data da
+        inspeção e, no empate, o registro mais novo), de modo que revisar o veredito no laudo
+        (auditado) ou registrar nova inspeção libera o lote.
+        Com recebimento informado, só aquele lote conta; sem recebimento, qualquer lote do
+        cooperado/produto cujo laudo mais recente seja REPROVADO bloqueia a autorização.
+        DECISÃO (11/12/2026, responsável pelo produto: "Só Reprovado bloqueia"): CONDITIONAL e
+        PENDING não bloqueiam. DECISÃO (11/12/2026, responsável pelo produto: "Manter sem bloqueio"):
+        venda de estoque próprio (OWN) com laudo reprovado não é bloqueada.
+        """
+        member_receivings = select(ReceivingModel.id).where(
+            ReceivingModel.member_id == member_id,
+            ReceivingModel.product_id == product_id,
+            ReceivingModel.deleted_at.is_(None),
+        )
+        rows = s.execute(
+            select(QualityInspectionModel).where(
+                QualityInspectionModel.deleted_at.is_(None),
+                QualityInspectionModel.product_id == product_id,
+                or_(
+                    QualityInspectionModel.receiving_id.in_(member_receivings),
+                    (QualityInspectionModel.receiving_id.is_(None))
+                    & (QualityInspectionModel.member_id == member_id),
+                ),
+            )
+        ).scalars().all()
+        latest: dict[str | None, QualityInspectionModel] = {}
+        for row in rows:
+            current = latest.get(row.receiving_id)
+            if current is None or (row.inspection_date, row.created_at) > (
+                current.inspection_date,
+                current.created_at,
+            ):
+                latest[row.receiving_id] = row
+        if receiving_id is not None:
+            lots = [latest[receiving_id]] if receiving_id in latest else []
+        else:
+            lots = list(latest.values())
+        if any(lot.verdict == QualityVerdict.REJECTED.value for lot in lots):
+            raise ValidationError(
+                message
+                or (
+                    "Lote com laudo de qualidade reprovado: a liberação da custódia para venda está "
+                    "bloqueada. Revise o veredito do laudo (fica registrado na auditoria) ou registre "
+                    "uma nova inspeção antes de autorizar."
+                )
+            )
+
+    def authorize_release(self, dto: CustodyAuthorizationCreateDTO) -> CustodyAuthorizationDTO:
+        """Libera quantidade explícita de `CUSTODY` → `OWN` com idempotência e atomicidade."""
+        SessionContext.require_permission(Permission.INVENTORY_WRITE)
+        SessionContext.require_permission(Permission.SALES_WRITE)
+
+        cmd_id = (dto.command_id or "").strip()
+        if not cmd_id:
+            raise ValidationError("O identificador do comando de autorização é obrigatório.")
+        doc_ref = (dto.document_reference or "").strip()
+        if not doc_ref:
+            raise ValidationError("Informe o documento de referência da autorização comercial de custódia.")
+        if type(dto.authorization_date) is not date:
+            raise ValidationError("Informe uma data válida para a autorização.")
+        qty = parse_quantity(dto.quantity)
+        if qty <= ZERO_QTY:
+            raise ValidationError("A quantidade autorizada deve ser maior que zero.")
+
+        operator_name = SessionContext.get_current_username()
+        operator_id = SessionContext.get_current_user_id()
+
+        with self._create_session() as s:
+            try:
+                coordinator = LocalSyncMutationCoordinator(session=s)
+                coordinator.acquire_begin_immediate()
+
+                prior = s.execute(
+                    select(CustodyAuthorizationModel).where(
+                        CustodyAuthorizationModel.command_id == cmd_id,
+                        CustodyAuthorizationModel.deleted_at.is_(None),
+                    )
+                ).scalar_one_or_none()
+                if prior is not None:
+                    if (
+                        prior.product_id != dto.product_id
+                        or prior.member_id != dto.member_id
+                        or Decimal(str(prior.quantity)).quantize(Decimal("0.001")) != qty
+                    ):
+                        raise ValidationError("O identificador da autorização já foi usado com outros dados.")
+                    return self._to_dto(prior)
+
+                member = s.get(MemberModel, dto.member_id)
+                if member is None or member.deleted_at is not None:
+                    raise EntityNotFoundError("Cooperado não encontrado para autorização de custódia.")
+
+                product = s.get(ProductModel, dto.product_id)
+                if product is None or product.deleted_at is not None:
+                    raise EntityNotFoundError("Produto não encontrado para autorização de custódia.")
+
+                unit = (dto.unit or product.default_unit).strip()
+                if unit.lower() != product.default_unit.strip().lower():
+                    raise ValidationError("A unidade da autorização deve corresponder à unidade padrão do produto.")
+
+                if dto.receiving_id is not None:
+                    rec = s.get(ReceivingModel, dto.receiving_id)
+                    if rec is None or rec.deleted_at is not None or rec.member_id != member.id or rec.product_id != product.id:
+                        raise ValidationError("Recebimento informado não pertence ao cooperado/produto da autorização.")
+
+                self.ensure_lot_quality_not_rejected(
+                    s, member_id=member.id, product_id=product.id, receiving_id=dto.receiving_id
+                )
+
+                custody_bal = self.inventory_repo.get_balance_by_product(
+                    product.id, session=s, unit=unit, custody_regime="CUSTODY"
+                )
+                if custody_bal < qty:
+                    raise ValidationError(
+                        f"Saldo em custódia insuficiente para liberar {qty:.3f} {unit} "
+                        f"(disponível em custódia: {custody_bal:.3f} {unit})."
+                    )
+
+                now = utc_now()
+                auth_id = str(uuid4())
+
+                exit_mov = InventoryMovement(
+                    product_id=product.id,
+                    movement_type=MovementType.EXIT_CUSTODY_RELEASE,
+                    quantity=qty,
+                    unit=unit,
+                    movement_date=dto.authorization_date,
+                    reference_type="CUSTODY_AUTHORIZATION",
+                    reference_id=auth_id,
+                    notes=f"Liberação comercial de custódia ({doc_ref}) — {member.name}",
+                    responsible_user=operator_name,
+                    custody_regime="CUSTODY",
+                )
+                exit_mov.validate()
+                saved_exit = self.inventory_repo.add_movement(exit_mov, commit=False, session=s)
+
+                entry_mov = InventoryMovement(
+                    product_id=product.id,
+                    movement_type=MovementType.ENTRY_CUSTODY_RELEASE,
+                    quantity=qty,
+                    unit=unit,
+                    movement_date=dto.authorization_date,
+                    reference_type="CUSTODY_AUTHORIZATION",
+                    reference_id=auth_id,
+                    notes=f"Entrada comercializável por autorização de custódia ({doc_ref}) — {member.name}",
+                    responsible_user=operator_name,
+                    custody_regime="OWN",
+                )
+                entry_mov.validate()
+                saved_entry = self.inventory_repo.add_movement(entry_mov, commit=False, session=s)
+
+                row = CustodyAuthorizationModel(
+                    id=auth_id,
+                    created_at=now,
+                    updated_at=now,
+                    deleted_at=None,
+                    version=1,
+                    device_id=coordinator.device_id,
+                    sync_status=SyncStatus.LOCAL_ONLY.value,
+                    command_id=cmd_id,
+                    member_id=member.id,
+                    product_id=product.id,
+                    receiving_id=dto.receiving_id,
+                    quantity=qty,
+                    unit=unit,
+                    authorization_date=dto.authorization_date,
+                    status=CustodyAuthorizationStatus.ACTIVE.value,
+                    document_reference=doc_ref,
+                    notes=(dto.notes or "").strip() or None,
+                    authorized_by=operator_name,
+                    exit_movement_id=saved_exit.id,
+                    entry_movement_id=saved_entry.id,
+                )
+                s.add(row)
+                self.audit_repo.log(
+                    action=AuditAction.CREATE,
+                    entity_name="CustodyAuthorization",
+                    entity_id=auth_id,
+                    user=operator_name,
+                    user_id=operator_id,
+                    details={
+                        "member_id": member.id,
+                        "product_id": product.id,
+                        "quantity": str(qty),
+                        "document_reference": doc_ref,
+                    },
+                    session=s,
+                )
+                result = self._to_dto(row)
+                s.commit()
+                return result
+            except Exception:
+                s.rollback()
+                raise
+
+    def revoke_authorization(
+        self,
+        authorization_id: str,
+        *,
+        reason: str,
+        revocation_date: date | None = None,
+    ) -> CustodyAuthorizationDTO:
+        """Revoga uma autorização ativa devolvendo o saldo livre `OWN` → `CUSTODY`."""
+        SessionContext.require_permission(Permission.INVENTORY_WRITE)
+        SessionContext.require_permission(Permission.SALES_WRITE)
+
+        clean_reason = (reason or "").strip()
+        if not clean_reason:
+            raise ValidationError("Informe o motivo da revogação da autorização de custódia.")
+        rev_date = revocation_date or date.today()
+        operator_name = SessionContext.get_current_username()
+        operator_id = SessionContext.get_current_user_id()
+
+        with self._create_session() as s:
+            try:
+                coordinator = LocalSyncMutationCoordinator(session=s)
+                coordinator.acquire_begin_immediate()
+
+                row = s.execute(
+                    select(CustodyAuthorizationModel).where(
+                        CustodyAuthorizationModel.id == authorization_id,
+                        CustodyAuthorizationModel.deleted_at.is_(None),
+                    )
+                ).scalar_one_or_none()
+                if row is None:
+                    raise EntityNotFoundError("Autorização comercial de custódia não encontrada.")
+                if row.status != CustodyAuthorizationStatus.ACTIVE.value:
+                    raise ValidationError("Esta autorização comercial de custódia já foi revogada.")
+
+                qty = Decimal(str(row.quantity)).quantize(Decimal("0.001"))
+                own_bal = self.inventory_repo.get_balance_by_product(
+                    row.product_id, session=s, unit=row.unit, custody_regime="OWN"
+                )
+                reserved = self.inventory_repo.get_active_reserved_by_product(row.product_id, session=s)
+                free_own = (own_bal - reserved).quantize(Decimal("0.001"))
+                if free_own < qty:
+                    raise ValidationError(
+                        "Não é possível revogar a autorização: parte do saldo liberado já foi vendida ou reservada."
+                    )
+
+                exit_own = InventoryMovement(
+                    product_id=row.product_id,
+                    movement_type=MovementType.EXIT_CUSTODY_RELEASE,
+                    quantity=qty,
+                    unit=row.unit,
+                    movement_date=rev_date,
+                    reference_type="CUSTODY_AUTHORIZATION_REVOKE",
+                    reference_id=row.id,
+                    notes=f"Revogação de autorização de custódia: {clean_reason}",
+                    responsible_user=operator_name,
+                    custody_regime="OWN",
+                )
+                exit_own.validate()
+                self.inventory_repo.add_movement(exit_own, commit=False, session=s)
+
+                entry_cust = InventoryMovement(
+                    product_id=row.product_id,
+                    movement_type=MovementType.ENTRY_CUSTODY_RELEASE,
+                    quantity=qty,
+                    unit=row.unit,
+                    movement_date=rev_date,
+                    reference_type="CUSTODY_AUTHORIZATION_REVOKE",
+                    reference_id=row.id,
+                    notes=f"Retorno à custódia por revogação de autorização: {clean_reason}",
+                    responsible_user=operator_name,
+                    custody_regime="CUSTODY",
+                )
+                entry_cust.validate()
+                self.inventory_repo.add_movement(entry_cust, commit=False, session=s)
+
+                row.status = CustodyAuthorizationStatus.REVOKED.value
+                row.revoked_reason = clean_reason
+                row.updated_at = utc_now()
+                row.version += 1
+
+                self.audit_repo.log(
+                    action=AuditAction.UPDATE,
+                    entity_name="CustodyAuthorization",
+                    entity_id=row.id,
+                    user=operator_name,
+                    user_id=operator_id,
+                    details={"status": row.status, "reason": clean_reason},
+                    session=s,
+                )
+                result = self._to_dto(row)
+                s.commit()
+                return result
+            except Exception:
+                s.rollback()
+                raise
+
+    def list_authorizations(
+        self,
+        *,
+        product_id: str | None = None,
+        member_id: str | None = None,
+        status: CustodyAuthorizationStatus | None = None,
+    ) -> list[CustodyAuthorizationDTO]:
+        SessionContext.require_any_permission(Permission.INVENTORY_READ, Permission.SALES_READ)
+        with self._create_session() as s:
+            stmt = select(CustodyAuthorizationModel).where(
+                CustodyAuthorizationModel.deleted_at.is_(None)
+            )
+            if product_id is not None:
+                stmt = stmt.where(CustodyAuthorizationModel.product_id == product_id)
+            if member_id is not None:
+                stmt = stmt.where(CustodyAuthorizationModel.member_id == member_id)
+            if status is not None:
+                stmt = stmt.where(CustodyAuthorizationModel.status == status.value)
+            stmt = stmt.order_by(
+                CustodyAuthorizationModel.authorization_date.desc(),
+                CustodyAuthorizationModel.created_at.desc(),
+            )
+            return [self._to_dto(r) for r in s.execute(stmt).scalars().all()]

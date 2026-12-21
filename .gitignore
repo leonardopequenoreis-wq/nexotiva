@@ -1,0 +1,76 @@
+# Ambientes virtuais
+.venv/
+.venv-build/
+venv/
+ENV/
+env/
+
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+
+# Banco de dados local de desenvolvimento/testes
+*.db
+*.sqlite
+*.sqlite3
+*.db-wal
+*.db-shm
+*.coopera-backup
+*.coopera-data
+device_id
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3-wal
+*.sqlite3-shm
+*.restore.lock
+keystore/
+recovery/
+data/
+
+# Credenciais e configurações locais
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Documentos privados/externos e evidências locais de máquina
+*.docx
+*.pdf
+docs/evidencias/
+*.xlsx
+*.xls
+*.sarif
+
+
+# Distribuição e builds
+dist/
+build/
+*.egg-info/
+*.spec
+# Exceção: especificação PyInstaller versionada, só com caminhos relativos (Inc 162)
+!COOPERA.spec
+
+# Testes e cobertura
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Logs e IDEs
+*.log
+.vscode/
+.idea/
+.ruff_cache/
+
+# Arquivos de sistema operacional
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Sessões locais de empacotamento Windows Sandbox (B0.1-R)
+.b01r_host_sessions/
