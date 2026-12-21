@@ -62,8 +62,11 @@ class ParsedBankRow:
     external_fitid: str | None = None
 
 
-_PT_BR_THOUSANDS = re.compile(r"^\d{1,3}(\.\d{3})+$")
-_PLAIN_NUMBER = re.compile(r"^\d+(\.\d+)?$")
+# Só os dígitos 0-9 (R5-07, 21/12/2026): "\d" aceitaria dígitos arábicos e de largura total.
+_PT_BR_THOUSANDS = re.compile(r"^[0-9]{1,3}(\.[0-9]{3})+$")
+_PLAIN_NUMBER = re.compile(r"^[0-9]{1,10}(\.[0-9]+)?$")
+# Teto de Numeric(12, 2), a coluna do valor do extrato e do caixa.
+_MAX_STATEMENT_AMOUNT = Decimal("9999999999.99")
 
 
 def _parse_money_signed(raw: str, *, brazilian_csv: bool = False) -> Decimal:
@@ -98,9 +101,11 @@ def _parse_money_signed(raw: str, *, brazilian_csv: bool = False) -> Decimal:
         txt = txt.replace(",", ".")
     elif brazilian_csv and _PT_BR_THOUSANDS.match(txt):
         txt = txt.replace(".", "")
-    if not _PLAIN_NUMBER.match(txt):
+    if not _PLAIN_NUMBER.match(txt) or len(txt) > 40:
         raise ValidationError(f"Valor monetário inválido no extrato: '{original}'.")
     value = Decimal(txt)
+    if value > _MAX_STATEMENT_AMOUNT:
+        raise ValidationError(f"Valor '{original}' é grande demais para um lançamento do extrato.")
     if negative:
         value = -value
     rounded = value.quantize(Decimal("0.01"))
@@ -117,9 +122,12 @@ def _parse_flexible_date(raw: str) -> date:
     txt = (raw or "").strip()
     if not txt:
         raise ValidationError("Data vazia no extrato.")
-    m_ofx = re.match(r"^(\d{4})(\d{2})(\d{2})", txt)
+    m_ofx = re.match(r"^([0-9]{4})([0-9]{2})([0-9]{2})", txt)
     if m_ofx:
-        return date(int(m_ofx.group(1)), int(m_ofx.group(2)), int(m_ofx.group(3)))
+        try:
+            return date(int(m_ofx.group(1)), int(m_ofx.group(2)), int(m_ofx.group(3)))
+        except ValueError as exc:  # R5-07: dia ou mês impossível (ex.: 20261399)
+            raise ValidationError(f"Data inválida no extrato: '{raw}'.") from exc
     for fmt in ("%d/%m/%Y", "%Y-%m-%d", "%d-%m-%Y", "%Y/%m/%d"):
         try:
             return datetime.strptime(txt[:10], fmt).date()  # noqa: DTZ007 - só a data do extrato
@@ -224,10 +232,14 @@ def parse_csv_content(content: str) -> list[ParsedBankRow]:
     first_line = cleaned.splitlines()[0]
     delimiter = ";" if first_line.count(";") >= first_line.count(",") else ","
     reader = csv.DictReader(io.StringIO(cleaned), delimiter=delimiter)
-    if not reader.fieldnames:
+    try:
+        fieldnames = reader.fieldnames
+    except csv.Error as exc:  # R5-07: cabeçalho malformado
+        raise ValidationError("Cabeçalho CSV malformado no extrato: confira o arquivo.") from exc
+    if not fieldnames:
         raise ValidationError("Cabeçalho CSV não encontrado no extrato.")
 
-    norm_map = {h.strip().casefold(): h for h in reader.fieldnames if h}
+    norm_map = {h.strip().casefold(): h for h in fieldnames if h}
 
     def _find_col(candidates: tuple[str, ...]) -> str | None:
         for cand in candidates:
@@ -248,6 +260,21 @@ def parse_csv_content(content: str) -> list[ParsedBankRow]:
         )
 
     rows: list[ParsedBankRow] = []
+    try:
+        return _read_csv_rows(reader, rows, col_date, col_desc, col_amount, col_type, col_fitid)
+    except csv.Error as exc:  # R5-07: campo gigante, aspas sem fechar, caractere nulo
+        raise ValidationError(f"Extrato CSV malformado, linha {reader.line_num}: confira o arquivo.") from exc
+
+
+def _read_csv_rows(
+    reader: csv.DictReader,
+    rows: list[ParsedBankRow],
+    col_date: str,
+    col_desc: str | None,
+    col_amount: str,
+    col_type: str | None,
+    col_fitid: str | None,
+) -> list[ParsedBankRow]:
     for raw_row in reader:
         dt_val = (raw_row.get(col_date) or "").strip()
         amt_val = (raw_row.get(col_amount) or "").strip()

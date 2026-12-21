@@ -34,7 +34,7 @@ def _load(name: str, monkeypatch: pytest.MonkeyPatch) -> types.ModuleType:
 
 
 def test_every_target_is_an_atheris_harness_listed_in_the_workflow():
-    assert TARGETS == ["fuzz_caminhos", "fuzz_documentos", "fuzz_valores"]
+    assert TARGETS == ["fuzz_caminhos", "fuzz_documentos", "fuzz_extratos", "fuzz_valores"]
     workflow = WORKFLOW.read_text(encoding="utf-8")
     matrix = re.search(r"target:\s*\[(?P<items>[^\]]+)\]", workflow)
     assert matrix is not None
@@ -146,3 +146,31 @@ def test_path_harness_reaches_accepted_session_paths(monkeypatch):
         session, "SESSAO", anchor=harness.ANCHOR, expected_uuid=harness.SESSION_UUID
     )
     assert result.components[-1] == f"coopera_test_{harness.SESSION_UUID}"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "",
+        "<STMTTRN><DTPOSTED>20261201<TRNAMT>-150.25<MEMO>Tarifa</STMTTRN>",
+        "<STMTTRN><DTPOSTED>20261201<TRNAMT>" + "9" * 40,
+        "<STMTTRN><DTPOSTED>99999999<TRNAMT>1.00",
+        "<STMTTRN><DTPOSTED>20261201<TRNAMT>١٢٣.٤٥",
+        "Data;Valor;Descrição\n01/12/2026;1.500,00;Venda PNAE",
+        "Data;Valor\n01/12/2026;" + "9" * 40,
+        "Data;Valor\n01/12/2026;" + "x" * 200_000,
+        "x" * 200_000 + ";Valor\n1",
+        "Data;Valor\n\"01/12/2026;1,00",
+        "Data;Valor\n01/12/2026;1,00\x00",
+    ],
+    ids=lambda text: f"len{len(text)}",  # textos de 200 mil caracteres não cabem no nome do teste
+)
+def test_statement_properties_hold_on_edge_cases(text, monkeypatch):
+    """R5-07: estes casos levantavam InvalidOperation, csv.Error ou ValueError antes da correção."""
+    _load("fuzz_extratos", monkeypatch).check_statement_text(text)
+
+
+def test_statement_harness_reaches_accepted_rows(monkeypatch):
+    harness = _load("fuzz_extratos", monkeypatch)
+    rows = harness.parse_csv_content("Data;Valor\n01/12/2026;1.500,00")
+    assert [str(r.amount) for r in rows] == ["1500.00"]
