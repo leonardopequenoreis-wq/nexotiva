@@ -18,6 +18,7 @@ Este arquivo resume, para quem usa o Nexotiva, o que muda em cada versão e o qu
 - Segurança: a trava de escrita do banco passa a reconhecer PRAGMA de escrita, VACUUM e ATTACH, e um "--" dentro de nome entre aspas duplas não esconde mais o resto da instrução.
 - Segurança: a exceção do Gitleaks nos testes vale só para as senhas sintéticas conhecidas; qualquer outro segredo genérico colado num teste volta a ser acusado.
 - Diagnóstico: os avisos nativos do Qt (por exemplo, timer criado em outra thread) passam a ir para o log técnico, com o mesmo filtro de dados sensíveis.
+- Correção: a importação de extrato OFX ou CSV com valor gigante, data impossível ou CSV malformado mostra uma mensagem clara em vez de "Erro inesperado". Valores do extrato aceitam só os dígitos 0 a 9 e respeitam o teto do caixa. Novo alvo de fuzzing para os extratos.
 
 ## [0.9.4] — dezembro de 2026
 
