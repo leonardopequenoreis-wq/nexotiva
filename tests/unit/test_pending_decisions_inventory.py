@@ -33,6 +33,10 @@ OPEN: dict[tuple[str, int], str] = {
         "Inc 213 (revisão do PR #16): baixas antigas com responsável acima de 100 caracteres na adesão; "
         "Inc 215 (revisão do PR #18): pendências do Inc 211 sem a marca de espera por atualização"
     ),
+    ("src/coopera/domain/money_dates.py", 1): (
+        "Rodada 5 de auditoria (R5-06): trava de mês fechado para baixas e lançamentos; "
+        "hoje a tela só avisa quando a data cai num mês anterior"
+    ),
     ("src/coopera/presentation/views/sales_view.py", 1): (
         "Rodada 5 de auditoria (R5-03): cancelamento local de venda com baixa ativa — recusar ou "
         "exigir a permissão do estorno; hoje cancela e mostra o valor recebido"

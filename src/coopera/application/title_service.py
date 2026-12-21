@@ -23,6 +23,7 @@ from coopera.application.session_context import SessionContext
 from coopera.application.sync.local_mutation_coordinator import LocalSyncMutationCoordinator
 from coopera.domain.entities import FinancialCategory, FinancialTransaction, utc_now
 from coopera.domain.exceptions import EntityNotFoundError, ValidationError
+from coopera.domain.money_dates import check_money_date
 from coopera.domain.value_objects import (
     AuditAction,
     CommercialModality,
@@ -481,6 +482,7 @@ class TitleService:
             raise ValidationError("O valor da baixa deve ser maior que zero.")
         if type(dto.settlement_date) is not date:
             raise ValidationError("Informe uma data válida para a baixa.")
+        check_money_date(dto.settlement_date, date.today(), what="da baixa")  # R5-06
 
         operator_name = SessionContext.get_current_username()
         operator_id = SessionContext.get_current_user_id()
@@ -659,6 +661,10 @@ class TitleService:
                 raise EntityNotFoundError("Baixa financeira não encontrada para estorno.")
             if original.is_reversal:
                 raise ValidationError("Não é possível estornar um registro que já é estorno.")
+            check_money_date(  # R5-06
+                rev_date, date.today(),
+                what="do estorno", not_before=original.settlement_date, not_before_label="da baixa estornada",
+            )
             if self.title_repo.has_reversal_for(original.id, session=s):
                 raise ValidationError("Esta baixa financeira já foi estornada anteriormente.")
             if (

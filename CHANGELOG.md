@@ -14,6 +14,7 @@ Este arquivo resume, para quem usa o Nexotiva, o que muda em cada versão e o qu
 - Ao cancelar uma venda que já tem recebimento registrado, a confirmação mostra o valor recebido e avisa que ele continua no caixa até um Gestor ou Administrador estornar a baixa.
 - Correção: nas telas de baixas e nas dicas das tabelas, observações, motivos, comprovantes, nomes e descrições aparecem como texto simples. Um texto com marcação (por exemplo <b>) não muda mais de cor nem de estilo.
 - Correção: as 12 categorias financeiras padrão deixam de ser criadas numa simples consulta (inclusive pelo perfil Consulta). Elas são criadas no primeiro lançamento, baixa com caixa, estorno ou geração da adesão, com registro na auditoria.
+- Correção: a data de recebimentos, estornos e lançamentos de caixa não pode ser futura nem anterior à venda ou à baixa estornada. A tela avisa quando a data cai num mês anterior. A trava de mês fechado continua como decisão pendente.
 
 ## [0.9.4] — dezembro de 2026
 

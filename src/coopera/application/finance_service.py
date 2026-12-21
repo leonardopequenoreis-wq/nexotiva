@@ -13,6 +13,7 @@ from coopera.application.session_context import SessionContext
 from coopera.application.title_service import mask_private_cash, private_cash_labels
 from coopera.domain.entities import FinancialCategory, FinancialTransaction
 from coopera.domain.exceptions import EntityNotFoundError, ValidationError
+from coopera.domain.money_dates import check_money_date
 from coopera.domain.value_objects import AuditAction, Permission, TransactionType
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
 from coopera.infrastructure.repositories.finance_repo import FinanceRepository
@@ -135,6 +136,7 @@ class FinanceService:
             responsible_user=operator_name,
         )
         transaction.validate()
+        check_money_date(dto.transaction_date, date.today(), what="do lançamento")  # R5-06
 
         session = self.finance_repo.session
         try:

@@ -45,6 +45,7 @@ from coopera.domain.exceptions import CooperaDomainError
 from coopera.domain.value_objects import PaymentMethod, PaymentStatus, Permission, SaleStatus
 from coopera.presentation.components.action_state import set_action_state
 from coopera.presentation.components.brand_logo import load_sidebar_icon
+from coopera.presentation.components.money_date import guard_money_date
 from coopera.presentation.components.stat_card import StatCard
 from coopera.presentation.components.table_utils import (
     configure_responsive_table,
@@ -628,6 +629,9 @@ class SalesView(QWidget):
         lbl_date = QLabel("Data do Recebimento:")
         lbl_date.setBuddy(date_edit)
         form.addRow(lbl_date, date_edit)
+        # R5-06: nem no futuro nem antes da venda; aviso se cair num mês anterior.
+        date_warning = guard_money_date(date_edit, not_before=sale.sale_date)
+        form.addRow(date_warning)
 
         amount_input = QLineEdit(f"{remaining:.2f}".replace(".", ","))
         amount_input.setAccessibleName("Valor recebido em reais")
