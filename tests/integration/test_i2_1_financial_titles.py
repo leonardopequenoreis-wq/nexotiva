@@ -239,6 +239,7 @@ def test_projected_cash_flow_separates_realized_from_projected_and_overdue(db_se
         member_repo=MemberRepository(session=db_session),
         audit_repo=AuditRepository(session=db_session),
     )
+    fin_svc.ensure_default_categories()  # R5-05: a consulta não cria mais
     cats = fin_svc.list_categories()
     in_cat = next(c for c in cats if c.category_type == TransactionType.ENTRADA)
     fin_svc.record_transaction(

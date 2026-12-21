@@ -506,6 +506,7 @@ class SaleService:
 
             saved_tx_id: str | None = None
             if record_in_finance:
+                self.finance_repo.ensure_default_categories(session=s, user=operator_name, user_id=operator_id)
                 income_cats = self.finance_repo.list_categories(
                     category_type=TransactionType.ENTRADA,
                     session=s,
@@ -894,6 +895,7 @@ class SaleService:
             tx_id: str | None = None
             if payment.financial_transaction_id is not None:
                 SessionContext.require_permission(Permission.FINANCE_WRITE)
+                self.finance_repo.ensure_default_categories(session=s, user=operator_name, user_id=operator_id)
                 expense_cats = self.finance_repo.list_categories(category_type=TransactionType.SAIDA, session=s)
                 # Decidido em 20/12/2026 ("Manter Outras despesas"): sem categoria própria; usa
                 # "Outras despesas" (ou a primeira de saída), e a descrição diz "Estorno de recebimento".

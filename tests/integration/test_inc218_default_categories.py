@@ -67,7 +67,10 @@ def test_join_package_carries_default_categories_so_spoke_cash_reaches_the_hub(
 def test_join_does_not_duplicate_categories_the_hub_already_has(two_stations, tmp_path, monkeypatch):  # noqa: F811
     st = two_stations
     sv = build_application_services()
-    before = [c.name for c in sv.finance_service.list_categories()]
+    # R5-05: a consulta não cria mais as categorias; o primeiro lançamento (escrita explícita) cria.
+    with SessionContext.scope_user(_make_user(UserRole.FINANCEIRO, "caixa.sede")):
+        assert sv.finance_service.ensure_default_categories() == 12
+        before = [c.name for c in sv.finance_service.list_categories()]
     _activate_and_pair_via_services(st, tmp_path, monkeypatch)
     assert sorted(n for _, n in _categories(st["hub_session"])) == sorted(before)
     assert _categories(st["spoke_session"]) == _categories(st["hub_session"])

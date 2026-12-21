@@ -45,6 +45,7 @@ class _CaptureHtmlPdfRenderer:
 
 def test_update_transaction_member_requires_finance_write_permission(test_engine):
     svcs = build_application_services()
+    svcs.finance_service.ensure_default_categories()  # R5-05: a consulta não cria mais
     cats = svcs.finance_service.list_categories()
     out_cat = next(c for c in cats if c.category_type == TransactionType.SAIDA)
     tx = svcs.finance_service.record_transaction(
@@ -78,6 +79,7 @@ def test_update_transaction_member_validates_entities_and_links_with_audit(test_
     )
     svcs.member_service.deactivate_member(m_inactive.id)
 
+    svcs.finance_service.ensure_default_categories()  # R5-05: a consulta não cria mais
     cats = svcs.finance_service.list_categories()
     out_cat = next(c for c in cats if c.category_type == TransactionType.SAIDA)
     tx = svcs.finance_service.record_transaction(
@@ -128,6 +130,7 @@ def test_member_statement_notes_unlinked_transactions_without_leaking_details(te
     member = svcs.member_service.create_member(
         MemberCreateDTO(name="Beatriz Extrativista", community="Rio Verde")
     )
+    svcs.finance_service.ensure_default_categories()  # R5-05: a consulta não cria mais
     cats = svcs.finance_service.list_categories()
     out_cat = next(c for c in cats if c.category_type == TransactionType.SAIDA)
 
@@ -178,6 +181,7 @@ def test_finance_view_filters_unlinked_and_exposes_link_member_action(test_engin
     QApplication.instance() or QApplication([])
     svcs = build_application_services()
     member = svcs.member_service.create_member(MemberCreateDTO(name="Pedro Silva", community="Tapajós"))
+    svcs.finance_service.ensure_default_categories()  # R5-05: a consulta não cria mais
     cats = svcs.finance_service.list_categories()
     out_cat = next(c for c in cats if c.category_type == TransactionType.SAIDA)
     today = date.today()
