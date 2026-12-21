@@ -17,6 +17,7 @@ Este arquivo resume, para quem usa o Nexotiva, o que muda em cada versão e o qu
 - Correção: a data de recebimentos, estornos e lançamentos de caixa não pode ser futura nem anterior à venda ou à baixa estornada. A tela avisa quando a data cai num mês anterior. A trava de mês fechado continua como decisão pendente.
 - Segurança: a trava de escrita do banco passa a reconhecer PRAGMA de escrita, VACUUM e ATTACH, e um "--" dentro de nome entre aspas duplas não esconde mais o resto da instrução.
 - Segurança: a exceção do Gitleaks nos testes vale só para as senhas sintéticas conhecidas; qualquer outro segredo genérico colado num teste volta a ser acusado.
+- Diagnóstico: os avisos nativos do Qt (por exemplo, timer criado em outra thread) passam a ir para o log técnico, com o mesmo filtro de dados sensíveis.
 
 ## [0.9.4] — dezembro de 2026
 
