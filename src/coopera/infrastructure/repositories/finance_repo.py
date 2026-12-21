@@ -9,8 +9,15 @@ from sqlalchemy.orm import Session
 from coopera.domain.calculations import calculate_balance, sum_expenses, sum_income
 from coopera.domain.entities import FinancialCategory, FinancialTransaction, ensure_utc
 from coopera.domain.exceptions import SyncHeadMismatchError
-from coopera.domain.value_objects import PaymentMethod, SyncOperation, SyncStatus, TransactionType
+from coopera.domain.value_objects import (
+    AuditAction,
+    PaymentMethod,
+    SyncOperation,
+    SyncStatus,
+    TransactionType,
+)
 from coopera.infrastructure.database.models import FinancialCategoryModel, FinancialTransactionModel
+from coopera.infrastructure.repositories.audit_repo import AuditRepository
 from coopera.infrastructure.repositories.base_repo import BaseRepository
 
 
@@ -89,14 +96,25 @@ class FinanceRepository(BaseRepository):
 
     # --- Categorias ---
 
-    def ensure_default_categories(self, session: Session | None = None) -> None:
-        """Inicializa categorias padrão se ainda não existirem."""
+    def ensure_default_categories(
+        self,
+        session: Session | None = None,
+        *,
+        user: str = "sistema",
+        user_id: str | None = None,
+    ) -> int:
+        """Cria as categorias padrão se a base ainda não tiver nenhuma; devolve quantas criou.
+
+        R5-05 (21/12/2026): só é chamada por escritas explícitas (lançamento, baixa, estorno,
+        geração da adesão), nunca por uma consulta, e grava uma linha em ``audit_logs`` com
+        ``event = "default_categories"`` na mesma transação.
+        """
         sess = self._get_session(session)
         is_external = session is not None
         stmt = select(func.count(FinancialCategoryModel.id))
         count = sess.execute(stmt).scalar_one()
         if count > 0:
-            return
+            return 0
 
         defaults = [
             # Entradas
@@ -125,19 +143,32 @@ class FinanceRepository(BaseRepository):
             model = self._to_model_category(cat)
             sess.add(model)
             self.complete_sync_mutation(ctx, new_data=model, session=sess)
+        AuditRepository(session=sess).log(
+            action=AuditAction.CREATE,
+            entity_name="FinancialCategory",
+            entity_id=defaults[0].id,
+            user=user,
+            user_id=user_id,
+            details={
+                "event": "default_categories",
+                "count": len(defaults),
+                "categories": [{"id": cat.id, "name": cat.name} for cat in defaults],
+            },
+            session=sess,
+        )
         if not is_external:
             sess.commit()
         else:
             sess.flush()
+        return len(defaults)
 
     def list_categories(
         self,
         category_type: TransactionType | None = None,
         session: Session | None = None,
     ) -> list[FinancialCategory]:
-        """Lista categorias ativas."""
+        """Lista categorias ativas, sem criar nada (R5-05: a criação é uma escrita explícita)."""
         sess = self._get_session(session)
-        self.ensure_default_categories(session=session)
         stmt = select(FinancialCategoryModel).where(
             FinancialCategoryModel.deleted_at.is_(None),
             FinancialCategoryModel.is_active.is_(True),

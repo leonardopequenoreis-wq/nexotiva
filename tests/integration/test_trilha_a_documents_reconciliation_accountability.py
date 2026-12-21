@@ -202,6 +202,7 @@ def test_f02_bank_reconciliation_idempotent_ofx_csv_matching_and_guards(db_sessi
     assert debit_ofx.direction == "DEBIT"
 
     # 3. Cria lançamento de entrada compatível e baixa de título compatível
+    svcs.finance_service.ensure_default_categories()  # R5-05: a consulta não cria mais
     cats_in = svcs.finance_service.list_categories(TransactionType.ENTRADA)
     tx_in = svcs.finance_service.record_transaction(
         TransactionCreateDTO(
@@ -307,6 +308,7 @@ def test_cnd12_contribution_accountability_pdf_and_ui_980x620(db_session, tmp_pa
     )
     svcs.contribution_service.recognize_assessment(ass.id, create_receivable_title=False)
 
+    svcs.finance_service.ensure_default_categories()  # R5-05: a consulta não cria mais
     cats_out = svcs.finance_service.list_categories(TransactionType.SAIDA)
     svcs.finance_service.record_transaction(
         TransactionCreateDTO(

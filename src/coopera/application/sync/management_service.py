@@ -1980,7 +1980,11 @@ class SyncManagementService:
             # delas ficavam aguardando para sempre. A adesão exige base vazia, então a estação nova
             # recebe estas e não cria outras. Se a principal ainda não as tinha, viram lançamentos
             # dela (numerados como qualquer outro) e vão no retrato da adesão.
-            FinanceRepository(session=session).ensure_default_categories(session=session)
+            FinanceRepository(session=session).ensure_default_categories(
+                session=session,
+                user=SessionContext.get_current_username(),
+                user_id=SessionContext.get_current_user_id(),
+            )
             result = exporter.issue(
                 hub_device_id=config.sync.device_id, hub_device_name=hub_device_name,
                 spoke_device_id=spoke_device_id, spoke_device_name=spoke_device_name,

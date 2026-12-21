@@ -376,6 +376,7 @@ def test_j6_deviations_and_permissions(db_session, tmp_path: Path, monkeypatch, 
 
     # 1. Validações de TransactionDialog
     _login(UserRole.FINANCEIRO)
+    svcs.finance_service.ensure_default_categories()  # R5-05: a consulta não cria mais
     cats = svcs.finance_service.list_categories()
     members = svcs.member_service.list_members(include_inactive=False)
     tx_dlg = TransactionDialog(categories=cats, members=members)
@@ -517,6 +518,7 @@ def test_j6_01_domain_errors_use_warning_and_finance_footer_singular_plural(
     """
     svcs, _member, product, _buyer = _setup_world()
     _login(UserRole.FINANCEIRO)
+    svcs.finance_service.ensure_default_categories()  # R5-05: a consulta não cria mais
     cats = svcs.finance_service.list_categories()
     in_cat = next(c for c in cats if c.category_type == TransactionType.ENTRADA)
     svcs.finance_service.record_transaction(
@@ -592,6 +594,7 @@ def test_j6_02_member_search_ignores_accents_and_link_member_dialog_keeps_open_o
     """
     svcs, member, _product, _buyer = _setup_world()
     _login(UserRole.FINANCEIRO)
+    svcs.finance_service.ensure_default_categories()  # R5-05: a consulta não cria mais
     cats = svcs.finance_service.list_categories()
     members = svcs.member_service.list_members(include_inactive=False)
 
@@ -644,6 +647,7 @@ def test_j6_03_reconciliation_match_dialog_ptbr_buttons_wordwrap_and_accessibili
     svcs, _member, _product, _buyer = _setup_world()
     _login(UserRole.FINANCEIRO)
     today = date.today()
+    svcs.finance_service.ensure_default_categories()  # R5-05: a consulta não cria mais
     cats = svcs.finance_service.list_categories()
     in_cat = next(c for c in cats if c.category_type == TransactionType.ENTRADA)
     svcs.finance_service.record_transaction(
@@ -795,6 +799,7 @@ def test_j6_05_cost_and_transaction_dialogs_enter_guard_and_product_search(
     svcs, _member, product, _buyer = _setup_world()
     _login(UserRole.FINANCEIRO)
     products = svcs.product_service.list_products()
+    svcs.finance_service.ensure_default_categories()  # R5-05: a consulta não cria mais
     cats = svcs.finance_service.list_categories()
     members = svcs.member_service.list_members(include_inactive=False)
 

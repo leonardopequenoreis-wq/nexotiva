@@ -218,6 +218,13 @@ class TitleService:
         tx_type: TransactionType,
         origin_type: str | None = None,
     ) -> str | None:
+        # Só roda dentro de baixa ou estorno de título (escritas): pode criar as categorias padrão.
+        authenticated = SessionContext.is_authenticated()
+        self.finance_repo.ensure_default_categories(
+            session=session,
+            user=SessionContext.get_current_username() if authenticated else "sistema",
+            user_id=SessionContext.get_current_user_id() if authenticated else None,
+        )
         cats = [c for c in self.finance_repo.list_categories(session=session) if c.category_type == tx_type]
         if not cats:
             return None

@@ -317,6 +317,7 @@ def _seed_closing_world(svcs):
     svcs.product_service.deactivate_product(castanha.id)
 
     # Lançamentos financeiros (incluindo centavos, estorno e payloads de injeção de fórmula)
+    svcs.finance_service.ensure_default_categories()  # R5-05: a consulta não cria mais
     cats = svcs.finance_service.list_categories()
     in_cat = next(c for c in cats if c.category_type == TransactionType.ENTRADA)
     out_cat = next(c for c in cats if c.category_type == TransactionType.SAIDA)
@@ -750,6 +751,7 @@ def test_j7_fechamento_sem_movimento_negativo_cancelamento_e_sobrescrita(
             product_id=prod.id,
         )
     )
+    svcs.finance_service.ensure_default_categories()  # R5-05: a consulta não cria mais
     cats = svcs.finance_service.list_categories()
     in_cat = next(c for c in cats if c.category_type == TransactionType.ENTRADA)
     out_cat = next(c for c in cats if c.category_type == TransactionType.SAIDA)
@@ -1411,6 +1413,7 @@ def test_j7_melhorias_saldo_pdf_nomes_sugeridos_e_totais_xlsx(
         )
     )
 
+    svcs.finance_service.ensure_default_categories()  # R5-05: a consulta não cria mais
     cats = svcs.finance_service.list_categories()
     in_cat = next(c for c in cats if c.category_type == TransactionType.ENTRADA)
     out_cat = next(c for c in cats if c.category_type == TransactionType.SAIDA)
@@ -1663,6 +1666,7 @@ def test_j7_pdf_multipagina_nomes_extensos_acentos_e_renderizacao(db_session, tm
             community="Comunidade Ribeirinha São Cristóvão da Cachoeira Alta",
         )
     )
+    svcs.finance_service.ensure_default_categories()  # R5-05: a consulta não cria mais
     cats = svcs.finance_service.list_categories()
     in_cat = next(c for c in cats if c.category_type == TransactionType.ENTRADA)
     out_cat = next(c for c in cats if c.category_type == TransactionType.SAIDA)

@@ -549,6 +549,11 @@ class FinanceView(QWidget):
         """Abre modal para registrar receita ou despesa."""
         if not SessionContext.has_permission(Permission.FINANCE_WRITE):
             return
+        try:
+            self.finance_service.ensure_default_categories()
+        except CooperaDomainError as e:
+            QMessageBox.warning(self, domain_error_title(e, "Não foi possível preparar as categorias"), str(e))
+            return
         cats = self.finance_service.list_categories()
         members = self.member_service.list_members(include_inactive=False)
 

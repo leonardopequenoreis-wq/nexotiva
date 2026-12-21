@@ -259,6 +259,26 @@ class FinanceService:
         end_date = date(year, month, last_day)
         return self.get_period_summary(start_date, end_date)
 
+    def ensure_default_categories(self) -> int:
+        """Cria as categorias padrão antes de um lançamento, se a base não tiver nenhuma (R5-05).
+
+        Escrita explícita: exige ``FINANCE_WRITE`` e grava a trilha. A consulta
+        (``list_categories``) não cria nada, então o perfil Consulta não escreve ao abrir o caixa.
+        """
+        SessionContext.require_permission(Permission.FINANCE_WRITE)
+        session = self.finance_repo.session
+        try:
+            created = self.finance_repo.ensure_default_categories(
+                session=session,
+                user=SessionContext.get_current_username(),
+                user_id=SessionContext.get_current_user_id(),
+            )
+            session.commit()
+        except Exception:
+            session.rollback()
+            raise
+        return created
+
     def list_categories(
         self, category_type: TransactionType | None = None
     ) -> list[CategoryDTO]:
