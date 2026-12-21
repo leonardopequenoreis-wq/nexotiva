@@ -32,6 +32,7 @@ from coopera.domain.entities import (
     sale_calendar_date,
 )
 from coopera.domain.exceptions import EntityNotFoundError, ValidationError
+from coopera.domain.money_dates import check_money_date
 from coopera.domain.value_objects import (
     AuditAction,
     MovementType,
@@ -485,6 +486,11 @@ class SaleService:
             new_payment_status = (
                 PaymentStatus.PAID if paid == sale.total_amount else PaymentStatus.PARTIALLY_PAID
             )
+            # R5-06: nem no futuro nem antes da venda (um clique errado no calendário).
+            payment_date = check_money_date(
+                payment_date or date.today(), date.today(),
+                what="do recebimento", not_before=sale.sale_date, not_before_label="da venda",
+            )
             payment_id = str(uuid.uuid4())
             # Inc 208 (livro de baixas): a baixa é um registro próprio e a linha da venda não muda.
             # O lançamento de caixa, quando houver, usa o mesmo identificador da baixa.
@@ -492,7 +498,7 @@ class SaleService:
                 payment_id=payment_id,
                 sale_id=sale.id,
                 amount=amount,
-                payment_date=payment_date or date.today(),
+                payment_date=payment_date,
                 payment_method=resolved_method.value,
                 financial_transaction_id=payment_id if record_in_finance else None,
                 recorded_by=operator_name,
@@ -523,7 +529,7 @@ class SaleService:
                 )
                 tx = FinancialTransaction(
                     id=payment_id,
-                    transaction_date=payment_date or date.today(),
+                    transaction_date=payment_date,
                     description=f"Recebimento de venda — {buyer_name} ({kind_label})",
                     amount=amount,
                     transaction_type=TransactionType.ENTRADA,
@@ -890,7 +896,10 @@ class SaleService:
             buyer = self.buyer_repo.get_by_id(sale.buyer_id, session=s)
             buyer_name = buyer.name if buyer else "Comprador"
             reversal_id = str(uuid.uuid4())
-            when = reversal_date or date.today()
+            when = check_money_date(
+                reversal_date or date.today(), date.today(),
+                what="do estorno", not_before=payment.payment_date, not_before_label="da baixa estornada",
+            )
 
             tx_id: str | None = None
             if payment.financial_transaction_id is not None:

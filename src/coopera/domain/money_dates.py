@@ -1,0 +1,52 @@
+"""Limites de data para baixas, estornos e lançamentos de caixa (R5-06, 21/12/2026).
+
+Um clique errado no calendário (2025 em vez de 2026, ou 2030) mandava a baixa e a entrada de
+caixa para um mês já entregue ou para o futuro, e o relatório daquele mês mudava sem aviso.
+
+Regras:
+
+- a data não pode passar de hoje mais ``FUTURE_TOLERANCE_DAYS`` dia. É a mesma folga da data
+  da entrega (``receiving_service``), por causa do relógio e do fuso das estações;
+- quando há uma data de origem (a venda, a baixa estornada), a data não pode ser anterior a ela;
+- data num mês anterior ao corrente é aceita, mas a tela avisa (``is_previous_month``).
+
+DECISÃO PENDENTE: trava de mês fechado. Recusar baixas e lançamentos num mês já fechado exige
+definir quem fecha o mês, onde isso fica gravado (revisão do esquema) e como a trava chega às
+outras estações. Até lá vale o aviso na tela, que é a alternativa mais simples e reversível.
+"""
+
+from datetime import date, timedelta
+
+from coopera.domain.exceptions import ValidationError
+
+FUTURE_TOLERANCE_DAYS = 1
+
+
+def check_money_date(
+    when: object,
+    today: date,
+    *,
+    what: str,
+    not_before: date | None = None,
+    not_before_label: str = "",
+) -> date:
+    """Confere a data de uma operação de dinheiro e a devolve.
+
+    ``what`` completa as mensagens ("A data {what} ..."), por exemplo "do recebimento".
+    ``not_before_label`` diz de onde vem o limite inferior, por exemplo "da venda".
+    """
+    if type(when) is not date:
+        raise ValidationError(f"Informe uma data válida {what}.")
+    if when > today + timedelta(days=FUTURE_TOLERANCE_DAYS):
+        raise ValidationError(f"A data {what} não pode estar no futuro. Confira o ano.")
+    if not_before is not None and when < not_before:
+        raise ValidationError(
+            f"A data {what} ({when.strftime('%d/%m/%Y')}) não pode ser anterior à data "
+            f"{not_before_label} ({not_before.strftime('%d/%m/%Y')}). Confira o ano."
+        )
+    return when
+
+
+def is_previous_month(when: date, today: date) -> bool:
+    """Verdadeiro quando ``when`` cai num mês anterior ao de ``today`` (o relatório dele muda)."""
+    return (when.year, when.month) < (today.year, today.month)

@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 from coopera.application import code_labels
 from coopera.application.dtos import CategoryDTO, MemberDTO, TransactionCreateDTO
 from coopera.domain.value_objects import PaymentMethod, TransactionType
+from coopera.presentation.components.money_date import guard_money_date
 from coopera.presentation.components.responsive_layout import make_dialog_scrollable
 from coopera.presentation.components.searchable_combo import (
     configure_searchable_combo,
@@ -77,6 +78,9 @@ class TransactionDialog(QDialog):
         self.date_input.setDate(QDate.currentDate())
         self.date_input.setDisplayFormat("dd/MM/yyyy")
         form_layout.addRow("Data do Movimento *:", self.date_input)
+        # R5-06: sem data futura; aviso se cair num mês anterior.
+        self.lbl_date_warning = guard_money_date(self.date_input)
+        form_layout.addRow(self.lbl_date_warning)
 
         # Valor
         self.amount_input = QLineEdit()
