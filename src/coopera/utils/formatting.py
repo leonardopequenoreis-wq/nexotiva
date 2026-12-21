@@ -136,7 +136,7 @@ def format_cpf(cpf: str | None) -> str:
     """Formata uma string de 11 dígitos para o padrão 000.000.000-00."""
     if not cpf:
         return ""
-    clean = re.sub(r"\D", "", cpf)
+    clean = re.sub(r"[^0-9]", "", cpf)
     if len(clean) == 11:
         return f"{clean[:3]}.{clean[3:6]}.{clean[6:9]}-{clean[9:]}"
     return cpf
@@ -146,7 +146,7 @@ def format_cnpj(cnpj: str | None) -> str:
     """Formata uma string de 14 dígitos para o padrão 00.000.000/0000-00."""
     if not cnpj:
         return ""
-    clean = re.sub(r"\D", "", cnpj)
+    clean = re.sub(r"[^0-9]", "", cnpj)
     if len(clean) == 14:
         return f"{clean[:2]}.{clean[2:5]}.{clean[5:8]}/{clean[8:12]}-{clean[12:]}"
     return cnpj
@@ -156,7 +156,7 @@ def format_document(doc: str | None) -> str:
     """Formata automaticamente CPF ou CNPJ."""
     if not doc:
         return ""
-    clean = re.sub(r"\D", "", doc)
+    clean = re.sub(r"[^0-9]", "", doc)
     if len(clean) == 11:
         return format_cpf(clean)
     if len(clean) == 14:
@@ -168,14 +168,14 @@ def clean_document(doc: str | None) -> str:
     """Retorna apenas os dígitos de um CPF/CNPJ."""
     if not doc:
         return ""
-    return re.sub(r"\D", "", doc)
+    return re.sub(r"[^0-9]", "", doc)
 
 
 def format_phone(phone: str | None) -> str:
     """Formata um número de telefone com DDD."""
     if not phone:
         return ""
-    clean = re.sub(r"\D", "", phone)
+    clean = re.sub(r"[^0-9]", "", phone)
     if len(clean) == 11:
         return f"({clean[:2]}) {clean[2:7]}-{clean[7:]}"
     if len(clean) == 10:
@@ -214,7 +214,7 @@ def format_member_display(
     if code:
         return f"{clean_name} [{code}]"
     if is_homonym:
-        digits = re.sub(r"\D", "", cpf or "")
+        digits = re.sub(r"[^0-9]", "", cpf or "")
         if len(digits) >= 4:
             return f"{clean_name} [CPF •••{digits[-4:]}]"
         comm = (community or "").strip()

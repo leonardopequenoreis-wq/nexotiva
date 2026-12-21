@@ -2,7 +2,8 @@
 
 Propriedades conferidas para qualquer texto de entrada:
 - os validadores devolvem ``bool`` e nunca levantam exceção;
-- ``normalize_cpf_digits`` devolve ``None`` ou exatamente 11 dígitos;
+- ``normalize_cpf_digits`` devolve ``None`` ou exatamente 11 dígitos ASCII (0-9);
+- nenhum validador aceita texto com dígito fora de 0-9 (arábico, de largura total...);
 - um CPF aceito por ``validate_cpf`` normaliza para os mesmos dígitos que
   ``extract_cpf_query_digits`` usa na busca;
 - os formatadores devolvem texto e nunca levantam exceção.
@@ -27,13 +28,16 @@ with atheris.instrument_imports():
 
 def check_document_text(text: str) -> None:
     """Confere as propriedades acima para um texto qualquer."""
+    foreign_digit = any(ch.isdigit() and not ("0" <= ch <= "9") for ch in text)
     for validator in (validate_cpf, validate_cnpj, validate_document):
         result = validator(text)
         if not isinstance(result, bool):
             raise AssertionError(f"{validator.__name__} devolveu {type(result).__name__}")
+        if result and foreign_digit:
+            raise AssertionError(f"{validator.__name__} aceitou dígito fora de 0-9")
 
     digits = normalize_cpf_digits(text)
-    if digits is not None and (len(digits) != 11 or not digits.isdigit()):
+    if digits is not None and (len(digits) != 11 or not (digits.isascii() and digits.isdigit())):
         raise AssertionError(f"normalize_cpf_digits devolveu {digits!r}")
     if digits is not None and validate_cpf(text) and extract_cpf_query_digits(text) != digits:
         raise AssertionError("busca e cadastro leem dígitos diferentes do mesmo CPF")

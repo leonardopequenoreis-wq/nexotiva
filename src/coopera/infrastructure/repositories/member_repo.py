@@ -142,7 +142,7 @@ class MemberRepository(BaseRepository):
         """Recupera um cooperado pelo CPF normalizado (ignorando pontuação e prefixo 'CPF:')."""
         if not cpf:
             return None
-        digits = normalize_cpf_digits(cpf) or re.sub(r"\D", "", cpf)
+        digits = normalize_cpf_digits(cpf) or re.sub(r"[^0-9]", "", cpf)
         if not digits:
             return None
         normalized_cpf = func.replace(
@@ -194,7 +194,7 @@ class MemberRepository(BaseRepository):
                 or folded_q in _fold_search_text(member.cpf)
             )
             cpf_match = bool(cpf_q_digits and member.cpf) and (
-                cpf_q_digits in re.sub(r"\D", "", member.cpf or "")
+                cpf_q_digits in re.sub(r"[^0-9]", "", member.cpf or "")
             )
             if text_match or cpf_match:
                 matches.append(member)
