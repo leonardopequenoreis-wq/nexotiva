@@ -245,12 +245,13 @@ def test_failed_cash_outflow_undoes_the_reversal(db_session, monkeypatch):
 
 
 def test_same_payment_reversed_in_both_stations_counts_once_and_is_flagged(two_stations, tmp_path, monkeypatch):  # noqa: F811
+    """Com saída de caixa nas duas estações: alerta até compensar (decisão D3, 21/12/2026)."""
     st = two_stations
     _activate_and_pair_via_services(st, tmp_path, monkeypatch)
     sv = build_application_services()
     _, sale = _seed_pending_sale(sv)
     sv.sale_service.finance_repo.ensure_default_categories()
-    sv.sale_service.register_sale_payment(sale.id, received_amount="400,00", record_in_finance=False)
+    sv.sale_service.register_sale_payment(sale.id, received_amount="400,00", record_in_finance=True)
     (payment_id,) = _payment_ids(st["hub_session"], sale.id)
     _send(st, "hub", "spoke", tmp_path / "venda.coopera-data")
     with _as_device(monkeypatch, st["spoke_id"]):
@@ -267,6 +268,23 @@ def test_same_payment_reversed_in_both_stations_counts_once_and_is_flagged(two_s
     assert ledger.review_flags == ("DUPLICATE_REVERSAL",)
     assert "estornada mais de uma vez" in ledger.payment_alert
     assert len(st["hub_session"].scalars(select(SalePaymentReversalModel)).all()) == 2
+
+    # D3: a sede compensa a saída duplicada; a compensação viaja e o posto também fica sem alerta.
+    with _as(UserRole.GESTOR):
+        after = sv.sale_service.compensate_duplicate_reversal(payment_id, reason="Estornada nas duas estações")
+    assert after.review_flags == ()
+    _send(st, "hub", "spoke", tmp_path / "compensacao.coopera-data")
+    with _as_device(monkeypatch, st["spoke_id"]):
+        _receive(st, "hub", "spoke", tmp_path / "compensacao.coopera-data")
+        with _as(UserRole.GESTOR, "gestor.posto"):
+            assert _spoke(st).get_payment_ledger(sale.id).review_flags == ()
+    for session in (st["hub_session"], st["spoke_session"]):
+        session.expire_all()
+        signed = [
+            tx.amount if tx.transaction_type == TransactionType.ENTRADA.value else -tx.amount
+            for tx in session.scalars(select(FinancialTransactionModel))
+        ]
+        assert sum(signed, Decimal("0.00")) == Decimal("0.00")  # entrada, duas saídas e a compensação
 
 
 # --- tela ---------------------------------------------------------------------------------------------

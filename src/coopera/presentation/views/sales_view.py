@@ -63,15 +63,11 @@ from coopera.utils.validators import parse_decimal
 
 
 def cancel_confirmation_text(already_paid: Decimal | None) -> str:
-    """Texto da confirmação de cancelamento, com o valor já recebido quando houver (R5-03).
+    """Texto da confirmação de cancelamento (R5-03; decisão D1 de 21/12/2026).
 
-    Pela decisão A2 (Inc 219, "Alertar Conferir"), a venda com baixa ativa pode ser cancelada e fica
-    marcada "Conferir" até o estorno, que só Gestor ou Administrador fazem. Antes, a confirmação
-    falava só do estoque, e o operador cancelava sem saber que o valor recebido continuava no caixa.
-
-    DECISÃO PENDENTE: no cancelamento feito na própria estação, que já conhece a baixa, recusar o
-    cancelamento enquanto houver baixa ativa (pedindo o estorno antes) ou exigir a permissão do
-    estorno. Hoje vale a alternativa mais simples e reversível: cancelar e avisar o valor.
+    Pela decisão D1, o serviço recusa cancelar uma venda com baixa ativa e pede o estorno antes.
+    Quando a tela já sabe o valor recebido, ela nem abre a confirmação (ver
+    ``cancel_blocked_text``). Sem o valor, a confirmação avisa que o cancelamento pode ser recusado.
     """
     text = (
         "Deseja realmente cancelar esta venda?\n\n"
@@ -79,16 +75,19 @@ def cancel_confirmation_text(already_paid: Decimal | None) -> str:
     )
     if already_paid is None:
         return text + (
-            "\n\nSe esta venda já tiver recebimento registrado, o valor continua no caixa até um "
-            'Gestor ou Administrador estornar a baixa em "Baixas".'
-        )
-    if already_paid > Decimal("0.00"):
-        return text + (
-            f"\n\nAtenção: esta venda já tem {format_currency(already_paid)} recebidos. O valor "
-            'continua no caixa, e a venda fica marcada "Conferir" até um Gestor ou Administrador '
-            'estornar a baixa em "Baixas".'
+            "\n\nSe esta venda já tiver recebimento registrado, o cancelamento será recusado até um "
+            'Gestor ou Administrador estornar as baixas em "Baixas".'
         )
     return text
+
+
+def cancel_blocked_text(already_paid: Decimal) -> str:
+    """Aviso de que a venda com valor recebido só é cancelada depois do estorno (decisão D1)."""
+    return (
+        f"Esta venda já tem {format_currency(already_paid)} recebidos.\n\n"
+        'Para cancelar, peça a um Gestor ou Administrador para estornar as baixas em "Baixas". '
+        "Depois do estorno, o cancelamento fica liberado."
+    )
 
 
 class SalesView(QWidget):
@@ -806,6 +805,9 @@ class SalesView(QWidget):
             already_paid, _, _ = self.sale_service.get_sale_payment_progress(sale_id)
         except CooperaDomainError:
             already_paid = None  # sem o valor, a confirmação avisa de forma genérica
+        if already_paid is not None and already_paid > Decimal("0.00"):
+            QMessageBox.information(self, "Cancelamento bloqueado", cancel_blocked_text(already_paid))
+            return
         resp = QMessageBox.question(
             self,
             "Confirmar Cancelamento",

@@ -13,6 +13,7 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
+import pytest
 from sqlalchemy import select
 
 from coopera.application.bootstrap import build_application_services
@@ -22,7 +23,8 @@ from coopera.application.dtos import (
     SaleCreateDTO,
     SaleItemCreateDTO,
 )
-from coopera.domain.value_objects import BuyerType, PaymentStatus, UserRole
+from coopera.domain.exceptions import ValidationError
+from coopera.domain.value_objects import BuyerType, PaymentStatus, SaleStatus, UserRole
 from coopera.infrastructure.database.models import (
     AuditLogModel,
     FinancialTransactionModel,
@@ -76,22 +78,30 @@ def test_zero_value_paid_sale_stays_paid_without_ledger(db_session):
     assert db_session.get(SaleModel, sale.id).payment_status == PaymentStatus.PAID.value
 
 
-def test_cancelled_sale_with_active_payment_is_flagged_until_reversed(db_session):
+def test_local_cancellation_with_active_payment_is_refused_until_reversed(db_session):
+    """Decisão D1 (21/12/2026, rodada 5): nesta estação, cancelar pede o estorno antes."""
     sv = build_application_services()
     _, sale = _seed_pending_sale(sv)
-    assert sv.sale_service.get_sale(sale.id).review_flags == ()
     sv.sale_service.register_sale_payment(sale.id, received_amount="300,00", record_in_finance=False)
-    cancelled = sv.sale_service.cancel_sale(sale.id)
-    assert cancelled.payment_status == PaymentStatus.CANCELLED
-    assert cancelled.review_flags == ("CANCELLED_WITH_PAYMENT",)
-    assert cancelled.payment_alert == 'Venda cancelada com recebimento registrado — estorne a baixa em "Baixas"'
-    listed = next(s for s in sv.sale_service.list_sales(include_cancelled=True) if s.id == sale.id)
-    assert listed.review_flags == ("CANCELLED_WITH_PAYMENT",)
+    with pytest.raises(ValidationError, match=r"R\$ 300,00 recebidos em 1 baixa"):
+        sv.sale_service.cancel_sale(sale.id)
+    assert sv.sale_service.get_sale(sale.id).status != SaleStatus.CANCELLED
 
     (payment,) = _payments(db_session, sale.id)
     with _as(UserRole.GESTOR):
-        sv.sale_service.reverse_sale_payment(payment.id, reason="Venda cancelada, valor devolvido")
-    assert sv.sale_service.get_sale(sale.id).review_flags == ()
+        sv.sale_service.reverse_sale_payment(payment.id, reason="Venda desfeita, valor devolvido")
+    cancelled = sv.sale_service.cancel_sale(sale.id)
+    assert cancelled.payment_status == PaymentStatus.CANCELLED
+    assert cancelled.review_flags == ()
+
+
+def test_sale_paid_at_creation_needs_the_reversal_too(db_session):
+    """A1 grava a baixa do total na venda "Pago Integralmente"; D1 vale para ela também."""
+    sv = build_application_services()
+    _, sale = _seed_pending_sale(sv)
+    sv.sale_service.register_sale_payment(sale.id, mark_as_paid=True, record_in_finance=False)
+    with pytest.raises(ValidationError, match="estornar as baixas"):
+        sv.sale_service.cancel_sale(sale.id)
 
 
 def test_payment_arriving_after_cancellation_is_flagged_too(db_session):

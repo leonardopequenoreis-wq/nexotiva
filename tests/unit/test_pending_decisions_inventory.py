@@ -23,23 +23,18 @@ MARKER = "DECISÃO PENDENTE"
 OPEN: dict[tuple[str, int], str] = {
     # Inc 152 (S01) foi decidido em 12/12/2026 ("Uma linha com o total") e implementado no Inc 160.
     # A1-A4 decididos em 20/12/2026 e aplicados no Inc 219 (lista em test_decided_points_no_longer_say_pending).
+    # D1 e D2 (rodada 5) decididos em 21/12/2026; D5 e D6 adiados para antes da segunda estação.
     ("src/coopera/application/sale_service.py", 1): (
-        "Inc 216 (revisão do PR #17): atestado líquido pode chegar antes das baixas descontadas"
+        "Inc 216 (revisão do PR #17): atestado líquido pode chegar antes das baixas descontadas "
+        "(D5, 21/12/2026: manter até haver várias estações)"
     ),
     ("src/coopera/infrastructure/repositories/sale_repo.py", 1): (
-        "Inc 216 (revisão do PR #14): origem imutável das baixas para apontar duplicidade após adesão"
+        "Inc 216 (revisão do PR #14): origem imutável das baixas para apontar duplicidade após adesão "
+        "(D6, 21/12/2026: na próxima revisão do esquema, antes da segunda estação)"
     ),
     ("src/coopera/application/sync/reconciliation_service.py", 2): (
         "Inc 213 (revisão do PR #16): baixas antigas com responsável acima de 100 caracteres na adesão; "
         "Inc 215 (revisão do PR #18): pendências do Inc 211 sem a marca de espera por atualização"
-    ),
-    ("src/coopera/domain/money_dates.py", 1): (
-        "Rodada 5 de auditoria (R5-06): trava de mês fechado para baixas e lançamentos; "
-        "hoje a tela só avisa quando a data cai num mês anterior"
-    ),
-    ("src/coopera/presentation/views/sales_view.py", 1): (
-        "Rodada 5 de auditoria (R5-03): cancelamento local de venda com baixa ativa — recusar ou "
-        "exigir a permissão do estorno; hoje cancela e mostra o valor recebido"
     ),
     ("src/coopera/infrastructure/database/migrations/versions/024_sale_ledger_sync_metadata.py", 1): (
         "Inc 213 (revisão do PR #16): vazios do livro de baixas em base já ativada para sincronização"
@@ -70,7 +65,12 @@ def test_decided_points_no_longer_say_pending():
             "Criar a baixa junto",  # A1, inc. 219
             "Alertar Conferir",  # A2, inc. 219
         ),
-        "src/coopera/application/sale_service.py": "Manter Outras despesas",  # A3, inc. 219
+        "src/coopera/application/sale_service.py": (
+            "Manter Outras despesas",  # A3, inc. 219
+            "Decisão D1",  # rodada 5, R5-03: recusar cancelamento com baixa ativa
+        ),
+        "src/coopera/presentation/views/sales_view.py": "decisão D1",  # rodada 5, R5-03
+        "src/coopera/domain/money_dates.py": "Manter o aviso no piloto",  # D2, rodada 5, R5-06
         "src/coopera/presentation/components/sidebar.py": "Manter oculto",  # A4, inc. 219
         "tests/integration/test_sale_date_two_stations_multiprocess.py": "Descartar todas de uma vez",  # inc. 75
         "tests/integration/test_recovery_apply.py": "exclude_divergent",  # inc. 13

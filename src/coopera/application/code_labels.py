@@ -184,7 +184,7 @@ def sale_payment_alert(flags: tuple[str, ...], overpaid: Any = None) -> str | No
     if "POSSIBLE_DUPLICATE" in flags:
         texts.append("Possível duplicidade — conferir")
     if "DUPLICATE_REVERSAL" in flags:
-        texts.append("Baixa estornada mais de uma vez — conferir o caixa")
+        texts.append('Baixa estornada mais de uma vez — compense em "Baixas"')
     if "LEGACY_UNVERIFIED" in flags:
         texts.append("Parcelas antigas sem saldo confirmado — atestar o recebido")
     if "DUPLICATE_ATTESTATION" in flags:

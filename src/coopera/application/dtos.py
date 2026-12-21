@@ -543,6 +543,8 @@ class SalePaymentEntryDTO:
     recorded_in_finance: bool = False
     kind: str = "PAYMENT"
     notes: str | None = None
+    # Decisão D3 (21/12/2026): estornos duplicados com saída de caixa ainda sem compensação.
+    pending_duplicate_reversals: int = 0
 
     @property
     def formatted_amount(self) -> str:
