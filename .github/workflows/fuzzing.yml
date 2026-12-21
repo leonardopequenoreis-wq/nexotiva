@@ -1,0 +1,61 @@
+name: Fuzzing
+
+# Fuzzing guiado por cobertura com o Atheris (libFuzzer para Python), sobre o código que lê
+# texto digitado pelo usuário: CPF e CNPJ, valores em reais e quantidades, e a validação
+# lexical de caminhos. Os alvos e as propriedades conferidas estão em fuzz/.
+# Nos pull requests cada alvo roda 60 s; na execução semanal, 10 min.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "20 4 * * 2"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  atheris:
+    name: Atheris (${{ matrix.target }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [fuzz_documentos, fuzz_valores, fuzz_caminhos]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Install Atheris (versão e hash travados)
+        run: python -m pip install --require-hashes --no-deps -r fuzz/requirements.txt
+
+      - name: Run ${{ matrix.target }}
+        env:
+          PYTHONPATH: src
+          FUZZ_SECONDS: ${{ github.event_name == 'schedule' && '600' || '60' }}
+          FUZZ_TARGET: ${{ matrix.target }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/corpus" "$RUNNER_TEMP/crashes"
+          python "fuzz/${FUZZ_TARGET}.py" "$RUNNER_TEMP/corpus" \
+            -max_total_time="$FUZZ_SECONDS" -rss_limit_mb=2048 -timeout=10 \
+            -artifact_prefix="$RUNNER_TEMP/crashes/"
+
+      - name: Upload crash inputs
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: crashes-${{ matrix.target }}
+          path: ${{ runner.temp }}/crashes/
+          if-no-files-found: ignore
+          retention-days: 14

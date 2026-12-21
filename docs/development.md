@@ -82,6 +82,19 @@ No Windows, instale as dependências na .venv do repositório antes de executar 
   .\.venv\Scripts\python.exe -B scripts\run_synthetic_tests.py integration
   ```
 
+### Fuzzing (Atheris)
+
+O workflow `Fuzzing` roda, a cada pull request, alvos do [Atheris](https://github.com/google/atheris) sobre o código que lê texto digitado: CPF e CNPJ (`fuzz/fuzz_documentos.py`), valores em reais e quantidades (`fuzz/fuzz_valores.py`) e a validação lexical de caminhos (`fuzz/fuzz_caminhos.py`). Cada alvo diz no início quais propriedades confere. Nos pull requests cada um roda 60 segundos; na execução semanal, 10 minutos. Uma entrada que quebra uma propriedade fica anexada à execução como artefato `crashes-<alvo>`.
+
+O Atheris só tem pacote para Linux. Para rodar um alvo numa máquina Linux ou no WSL:
+
+```bash
+python -m pip install --require-hashes --no-deps -r fuzz/requirements.txt
+PYTHONPATH=src python fuzz/fuzz_valores.py -max_total_time=60
+```
+
+No Windows, `tests/unit/test_fuzz_harnesses.py` confere as mesmas propriedades com casos de borda, sem o Atheris.
+
 ---
 
 ## 5. Qualidade e Linting (Ruff)

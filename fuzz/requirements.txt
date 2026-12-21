@@ -1,0 +1,4 @@
+# Dependência do job de fuzzing (.github/workflows/fuzzing.yml), travada por versão e hash.
+# O Atheris não tem dependências próprias. Wheel oficial do PyPI para CPython 3.14 no Linux x86_64.
+atheris==3.1.0 \
+    --hash=sha256:315a0b5c819852b1ffe1ca72efc389c7724881f2c33e4aacb8c6bcec49bd5011
