@@ -104,7 +104,7 @@ def build():
 
     print("Iniciando build Nexotiva com PyInstaller...")
     print("Comando:", " ".join(cmd))
-    result = subprocess.run(cmd, cwd=root_dir)
+    result = subprocess.run(cmd, cwd=root_dir, check=False)  # noqa: S603 - comando montado no próprio script
     if result.returncode == 0:
         print("\nBuild concluído com sucesso!")
         print(f"Executável gerado em: {root_dir / 'dist' / 'Nexotiva' / 'Nexotiva.exe'}")

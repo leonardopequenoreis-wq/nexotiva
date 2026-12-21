@@ -33,12 +33,10 @@ from coopera.infrastructure.database.models import (
 
 class BootstrapValidationError(ValidationError):
     """Erro de validação de envelope ou integridade de bootstrap."""
-    pass
 
 
 class NonemptyDatabaseBootstrapError(ValidationError):
     """Erro levantado ao tentar juntar-se a um dataset com banco de dados não vazio."""
-    pass
 
 
 @dataclass(frozen=True)

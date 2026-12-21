@@ -54,10 +54,10 @@ BLOCKERS = {
                             "Sítio: 2 posições com lançamentos diferentes."),
     "DIVERGENCIAS_EM_EVENTOS_DE_OUTROS": ("1 lançamento de outros dispositivos devolvido com numeração",
                                           "2 lançamentos de outros dispositivos devolvidos com numeração"),
-    "PAR_TEM_EVENTOS_DE_OUTROS_QUE_FALTAM": ("tem 1 lançamento de outros dispositivos que falta aqui e não "
-                                             "está em quarentena",
-                                             "tem 2 lançamentos de outros dispositivos que faltam aqui e não "
-                                             "estão em quarentena"),
+    "PAR_TEM_EVENTOS_DE_OUTROS_QUE_FALTAM": (("tem 1 lançamento de outros dispositivos que falta aqui e não "
+                                             "está em quarentena"),
+                                             ("tem 2 lançamentos de outros dispositivos que faltam aqui e não "
+                                             "estão em quarentena")),
     "LACUNAS_SEM_COPIA": ("1 lançamento deste computador sem cópia", "2 lançamentos deste computador sem cópia"),
     "DIVERGENCIAS_NA_DEVOLUCAO": ("1 lançamento devolvido com numeração", "2 lançamentos devolvidos com numeração"),
     "QUARENTENA_DANIFICADA": ("1 cópia em quarentena ausente ou alterada.",

@@ -1160,7 +1160,7 @@ def test_j7_02_xlsx_padrao_br_datas_rotulos_e_inativo(db_session, tmp_path: Path
         "Ponto de Equilíbrio",
         "Situação",
     ]
-    assert any("Castanha Histórica (Inativo)" == n for n in econ_names)
+    assert any(n == "Castanha Histórica (Inativo)" for n in econ_names)
 
 
 def test_j7_03_reports_view_rbac_set_action_state_warning_e_busy_csv(

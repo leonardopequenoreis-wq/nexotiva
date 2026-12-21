@@ -57,7 +57,7 @@ def _crash(station: Station, point: str, **args) -> int:
     })
     process = subprocess.run(
         [sys.executable, "-B", str(_DRIVER), "join_export_crash", str(args_file)], cwd=station.home, env=env,
-        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180,
+        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180, check=False,
     )
     args_file.unlink(missing_ok=True)
     assert "RESULT " not in process.stdout, process.stdout[-2000:]

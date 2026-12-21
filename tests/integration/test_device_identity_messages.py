@@ -32,7 +32,7 @@ def _db_with_sync_state(tmp_path):
 
 
 def _assert_plain(message: str, problem_words: tuple[str, ...], code: str):
-    body, _, support = message.partition("\n\nCódigo para o suporte:")
+    body, _, _support = message.partition("\n\nCódigo para o suporte:")
     if "Identidade deste computador, para o suporte:" in body:
         body = body.split("\n\nIdentidade deste computador, para o suporte:")[0]
     for word in problem_words:

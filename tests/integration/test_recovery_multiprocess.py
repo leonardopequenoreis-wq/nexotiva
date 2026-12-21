@@ -389,7 +389,7 @@ def test_station_driver_refuses_non_disposable_environment(tmp_path, case):
         env.pop("COOPERA_DEVICE_ID")
     result = subprocess.run(
         [sys.executable, "-B", str(_DRIVER), "status", str(args)],
-        env=env, capture_output=True, text=True, timeout=60,
+        env=env, capture_output=True, text=True, timeout=60, check=False,
     )
     assert result.returncode != 0 and "DRIVER_REFUSED" in result.stderr
     assert not (tmp_path / "data" / "x.db").exists()

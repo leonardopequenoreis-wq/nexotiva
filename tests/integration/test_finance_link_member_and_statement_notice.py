@@ -64,9 +64,8 @@ def test_update_transaction_member_requires_finance_write_permission(test_engine
         role=UserRole.CONSULTA,
         is_active=True,
     )
-    with SessionContext.scope_user(readonly_user):
-        with pytest.raises(PermissionDeniedError):
-            svcs.finance_service.update_transaction_member(tx.id, None)
+    with SessionContext.scope_user(readonly_user), pytest.raises(PermissionDeniedError):
+        svcs.finance_service.update_transaction_member(tx.id, None)
 
 
 def test_update_transaction_member_validates_entities_and_links_with_audit(test_engine, tmp_path):

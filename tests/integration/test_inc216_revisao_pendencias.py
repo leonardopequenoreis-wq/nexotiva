@@ -94,7 +94,7 @@ def test_remote_reversal_or_review_must_match_the_cited_payments(db_session):
     db_session.rollback()
 
 
-@pytest.mark.parametrize("notes, ok", [
+@pytest.mark.parametrize(("notes", "ok"), [
     ("Origem: Comprovantes. Motivo: Dois recibos assinados", True),
     ("Origem: Comprovantes. Motivo:  ", False),
     ("Origem: Inventada. Motivo: Qualquer coisa", False),
@@ -145,7 +145,7 @@ def test_attestation_evidence_shows_local_time_and_no_suggested_amount(db_sessio
     QApplication.instance() or QApplication([])
     dlg = AttestLegacyBalanceDialog(LegacyAttestationEvidenceDTO(
         sale_id=sale.id, buyer_name="Comprador", total_amount=Decimal("1225.00"),
-        cash_entries=evidence.cash_entries or [Mock(formatted="01/12 Recebimento R$ 300,00", amount=Decimal("300"))],
+        cash_entries=evidence.cash_entries or [Mock(formatted="01/12 Recebimento R$ 300,00", amount=Decimal(300))],
         audit_lines=[], ledger_paid=Decimal("0.00"),
     ))
     assert dlg.amount_input.text() == ""

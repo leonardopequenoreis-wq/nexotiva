@@ -97,6 +97,8 @@ Utilizamos o **Ruff** para análise estática de código e conformidade de estil
   ruff check --fix .
   ```
 
+O conjunto de regras fica em `pyproject.toml`. Além do estilo, ele inclui regras que apontam defeitos e riscos de segurança (flake8-bandit, flake8-datetimez, tryceratops, pylint, entre outras). Cada exceção está anotada ali com o motivo, e cada `# noqa` no código diz por que aquela linha é intencional. A CI recusa o pull request com qualquer alerta.
+
 ---
 
 ## 6. Geração do Executável Windows (.exe) com PyInstaller

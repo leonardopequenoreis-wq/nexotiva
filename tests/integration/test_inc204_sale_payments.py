@@ -92,7 +92,7 @@ def test_mark_paid_cannot_erase_balance(test_engine):
     _, sale = _seed_pending_sale(sv)
     result = sv.sale_service.register_sale_payment(sale.id, received_amount="500", mark_as_paid=True)
     assert result.payment_status == PaymentStatus.PARTIALLY_PAID
-    assert sv.sale_service.get_sale_payment_progress(sale.id) == (Decimal("500"), Decimal("725"), 1)
+    assert sv.sale_service.get_sale_payment_progress(sale.id) == (Decimal(500), Decimal(725), 1)
     assert sv.sale_service.register_sale_payment(sale.id, mark_as_paid=False).payment_status == PaymentStatus.PAID
 
 
@@ -145,7 +145,7 @@ def test_rollback_after_cash_failure(test_engine, monkeypatch):
     monkeypatch.setattr(sv.sale_service.finance_repo, "add_transaction", fail)
     with pytest.raises(RuntimeError, match="simulada"):
         sv.sale_service.register_sale_payment(sale.id)
-    assert sv.sale_service.get_sale_payment_progress(sale.id) == (Decimal("500"), Decimal("725"), 1)
+    assert sv.sale_service.get_sale_payment_progress(sale.id) == (Decimal(500), Decimal(725), 1)
 
 
 def test_migration_preserves_old_projection(tmp_path):
@@ -196,7 +196,7 @@ def test_join_after_payment_and_exact_settlement(two_stations, tmp_path, monkeyp
     _activate_and_pair_via_services(st, tmp_path, monkeypatch)
     with _as_device(monkeypatch, st["spoke_id"]):
         post = _spoke(st)
-        assert post.get_sale_payment_progress(sale.id) == (Decimal("500"), Decimal("725"), 1)
+        assert post.get_sale_payment_progress(sale.id) == (Decimal(500), Decimal(725), 1)
         with pytest.raises(ValidationError, match="excede"):
             post.register_sale_payment(sale.id, received_amount="1.225,00")
         assert post.register_sale_payment(sale.id, received_amount="725,00").payment_status == PaymentStatus.PAID

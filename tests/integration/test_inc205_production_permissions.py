@@ -44,7 +44,7 @@ def test_list_and_summaries_follow_current_operator(harvest, role):
         rows = service.list_records(member_id=dto.member_id, product_id=dto.product_id)
         assert len(rows) == 1
         row = rows[0]
-        assert row.quantity == Decimal("100") and row.unit == "kg"
+        assert row.quantity == Decimal(100) and row.unit == "kg"
         if role == UserRole.TECNICO:
             assert row.unit_price is None and row.total_value is None
             assert row.formatted_unit_price == row.formatted_total_value == "-"
@@ -52,7 +52,7 @@ def test_list_and_summaries_follow_current_operator(harvest, role):
             assert (row.unit_price, row.total_value) == (Decimal("12.00"), Decimal("1200.00"))
         for summary in (service.get_period_summary(DAY, DAY), service.get_monthly_summary(2026, 11)):
             assert summary.total_records == 1
-            assert summary.volume_by_unit == {"kg": Decimal("100")}
+            assert summary.volume_by_unit == {"kg": Decimal(100)}
             if role == UserRole.TECNICO:
                 assert summary.total_economic_value is None
                 assert summary.formatted_total_value == "-"
@@ -66,7 +66,7 @@ def test_technician_can_record_but_response_hides_estimates(harvest):
     service = services.production_service
     with SessionContext.scope_user(_operator(UserRole.TECNICO)):
         saved = service.record_production(dto)
-        assert saved.quantity == Decimal("100")
+        assert saved.quantity == Decimal(100)
         assert saved.unit_price is None and saved.total_value is None
     with SessionContext.scope_user(_operator(UserRole.GESTOR)):
         (row,) = service.list_records()

@@ -285,7 +285,7 @@ def _pure_event(sequence: int, label: str = "x") -> SyncEventV1:
         new_state_hash=hashlib.sha256(jcs_canonical_bytes(payload)).hexdigest(), payload=payload,
         event_fingerprint="0" * 64, created_at_utc=datetime(2026, 12, 3, 12, 0, tzinfo=UTC),
     )
-    fields = {k: v for k, v in base.to_dict().items() if k not in {"event_fingerprint"}}
+    fields = {k: v for k, v in base.to_dict().items() if k != "event_fingerprint"}
     fields["created_at_utc"] = base.created_at_utc
     return replace(base, event_fingerprint=compute_event_fingerprint_v1(**fields))
 

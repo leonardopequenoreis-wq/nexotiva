@@ -57,8 +57,8 @@ class AboutDialog(QDialog):
             f"<b>Continuidade histórica:</b> Anteriormente denominado {config.historical_name} (v0.1–v0.9.1).",
             f"<b>Autoria:</b> {config.author}",
             "<b>Licença do software:</b> Apache License 2.0",
-            "<b>Componentes e fontes:</b> PySide6 (LGPL-3.0-only), SQLAlchemy/Alembic/openpyxl (MIT), "
-            "rfc8785 (Apache-2.0) e Montserrat (SIL Open Font License 1.1).",
+            ("<b>Componentes e fontes:</b> PySide6 (LGPL-3.0-only), SQLAlchemy/Alembic/openpyxl (MIT), "
+            "rfc8785 (Apache-2.0) e Montserrat (SIL Open Font License 1.1)."),
         ]
         for html in info_lines:
             lbl = QLabel(html)

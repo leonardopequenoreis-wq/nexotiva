@@ -79,7 +79,7 @@ def _database_has_existing_sync_state(db_path: Path) -> bool:
         placeholders = ", ".join("?" for _ in sorted_tables)
         cur.execute(
             # A expansão contém somente marcadores ? e os valores são vinculados abaixo.
-            f"SELECT name FROM sqlite_master WHERE type='table' AND name IN ({placeholders});",  # nosec B608
+            f"SELECT name FROM sqlite_master WHERE type='table' AND name IN ({placeholders});",  # nosec B608  # noqa: S608
             sorted_tables,
         )
         found_v09_tables = {str(row[0]) for row in cur.fetchall()}
@@ -167,7 +167,7 @@ def get_or_create_device_id(
             try:
                 device_file.rename(backup_file)
             except Exception as rename_exc:
-                logger.error("Falha ao renomear arquivo corrompido: %s", rename_exc)
+                logger.error("Falha ao renomear arquivo corrompido: %s", rename_exc)  # noqa: TRY400 - a causa vai na mensagem
     elif _database_has_existing_sync_state(effective_db):
         raise SyncDeviceIdentityError(identity_file_problem_message(MISSING))
 

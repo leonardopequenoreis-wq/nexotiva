@@ -241,7 +241,7 @@ class AuditAction(str, Enum):
     LOGIN = "LOGIN"
     LOGOUT = "LOGOUT"
     LOGIN_FAILED = "LOGIN_FAILED"
-    PASSWORD_CHANGE = "PASSWORD_CHANGE"
+    PASSWORD_CHANGE = "PASSWORD_CHANGE"  # noqa: S105 - nome de ação de auditoria
 
 
 class PaymentMethod(str, Enum):

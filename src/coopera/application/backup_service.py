@@ -276,7 +276,7 @@ class BackupService:
         self._check_destination_writable_and_space(dest_dir)
 
         now_utc = datetime.now(UTC)
-        now_local = datetime.now()
+        now_local = datetime.now()  # noqa: DTZ005 - nome do arquivo na hora local do usuário
         timestamp_str = now_local.strftime("%Y%m%d_%H%M%S")
         filename = self._validate_safe_filename(
             custom_filename or f"coopera_backup_{timestamp_str}.coopera-backup"
@@ -454,7 +454,7 @@ class BackupService:
                     costs_count=counts.get("production_costs", 0),
                 )
                 ranked_backups.append((created_ts, stat_info.st_mtime_ns, file.name, dto))
-            except Exception:
+            except Exception:  # noqa: S112 - arquivo ilegível fica fora da listagem
                 # Arquivos corrompidos ou não conformes são ignorados na listagem
                 continue
 
@@ -498,7 +498,7 @@ class BackupService:
         for key, table in tables:
             try:
                 # O identificador vem da lista constante de tabelas acima.
-                cursor.execute(f"SELECT count(*) FROM {table} WHERE deleted_at IS NULL;")  # nosec B608
+                cursor.execute(f"SELECT count(*) FROM {table} WHERE deleted_at IS NULL;")  # nosec B608  # noqa: S608
                 counts[key] = cursor.fetchone()[0]
             except sqlite3.OperationalError:
                 counts[key] = 0

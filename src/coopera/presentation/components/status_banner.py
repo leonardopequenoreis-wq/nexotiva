@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import ClassVar, Literal
 
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QWidget
 
@@ -15,7 +15,7 @@ BannerLevel = Literal["success", "error", "warning", "info"]
 class StatusBanner(QFrame):
     """Exibe mensagens de feedback semântico com ícone SVG linear + texto e alto contraste."""
 
-    _LEVEL_META: dict[BannerLevel, tuple[str, str]] = {
+    _LEVEL_META: ClassVar[dict[BannerLevel, tuple[str, str]]] = {
         "success": ("check", "Sucesso"),
         "error": ("close", "Erro"),
         "warning": ("alert", "Atenção"),

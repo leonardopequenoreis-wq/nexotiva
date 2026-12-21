@@ -62,7 +62,7 @@ def _crash(station: Station, point: str, report: Path) -> int:
     })
     process = subprocess.run(
         [sys.executable, "-B", str(_DRIVER), "rotate_crash", str(args_file)], cwd=station.home, env=env,
-        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180,
+        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180, check=False,
     )
     station.pids.append(-1)  # processo próprio, já encerrado
     args_file.unlink(missing_ok=True)

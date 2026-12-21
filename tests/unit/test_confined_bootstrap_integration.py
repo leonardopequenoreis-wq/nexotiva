@@ -671,7 +671,7 @@ def test_inspector_without_kind_is_rejected_fail_closed():
         def inspect_process_snapshot(self) -> ProcessInspectionSnapshot:
             return SyntheticOSProcessDouble().inspect_process_snapshot()
 
-    with pytest.raises(BootstrapValidationError, match="BOOTSTRAP_NAO_APROVADO|INVALID_OS_INSPECTOR"):
+    with pytest.raises(BootstrapValidationError, match=r"BOOTSTRAP_NAO_APROVADO|INVALID_OS_INSPECTOR"):
         validate_controller_context_and_policy(
             context_path_raw="C:\\temp\\ctx.json",
             runtime_repo_root=REPO_ROOT,

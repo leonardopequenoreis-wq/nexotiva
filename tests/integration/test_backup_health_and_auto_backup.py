@@ -37,9 +37,8 @@ def test_backup_health_requires_permission_and_detects_missing_fresh_and_stale(t
         role=UserRole.CONSULTA,
         is_active=True,
     )
-    with SessionContext.scope_user(consulta):
-        with pytest.raises(PermissionDeniedError):
-            svcs.backup_service.get_backup_health(backup_dir=bdir)
+    with SessionContext.scope_user(consulta), pytest.raises(PermissionDeniedError):
+        svcs.backup_service.get_backup_health(backup_dir=bdir)
 
     # Sem backups -> is_stale=True
     h0 = svcs.backup_service.get_backup_health(backup_dir=bdir, reference_date=date(2026, 12, 8))

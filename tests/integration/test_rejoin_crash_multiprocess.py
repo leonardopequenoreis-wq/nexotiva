@@ -59,7 +59,7 @@ def _crash(station: Station, point: str, **args) -> int:
     })
     process = subprocess.run(
         [sys.executable, "-B", str(_DRIVER), "join_crash", str(args_file)], cwd=station.home, env=env,
-        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180,
+        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180, check=False,
     )
     args_file.unlink(missing_ok=True)
     assert "RESULT " not in process.stdout, process.stdout[-2000:]
@@ -133,7 +133,7 @@ def test_crash_before_commit_keeps_old_data_and_allows_a_retry(ready_to_rejoin, 
     print(f"[{point}] nova tentativa: {json.dumps(retry, ensure_ascii=False)[:400]}")
     assert retry.get("sync_generation_id") == env["new_generation"], retry
     rows = _rows(Path(retry["report_path"]))
-    assert any(ONLY_IN_P == row["Resumo"] for row in rows)
+    assert any(row["Resumo"] == ONLY_IN_P for row in rows)
     assert ONLY_IN_P not in p.run("status")["members"]
     keys = p.run("keys")
     assert _unreferenced_keys(keys) == [], keys  # nenhuma chave sobrando depois da nova tentativa
@@ -164,7 +164,7 @@ def test_crash_after_commit_leaves_a_complete_rejoin(ready_to_rejoin):
     assert after["generation_id"] == env["new_generation"]
     assert ONLY_IN_P not in after["members"]
     rows = _rows(Path(args["report_path"]))
-    assert any(ONLY_IN_P == row["Resumo"] for row in rows)
+    assert any(row["Resumo"] == ONLY_IN_P for row in rows)
     assert _unreferenced_keys(p.run("keys")) == []
 
     # Sem ver o resultado, o operador tenta de novo: recusado, nada muda.

@@ -194,7 +194,7 @@ class StatCard(QFrame):
                 break
 
         self._apply_value_style(chosen_px)
-        assert chosen_fm is not None
+        assert chosen_fm is not None  # noqa: S101 - estreitamento de tipo; o laço acima sempre define
         if chosen_fm.horizontalAdvance(text) <= avail:
             self.value_label.setText(text)
         else:

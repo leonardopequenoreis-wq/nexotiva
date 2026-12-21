@@ -67,7 +67,7 @@ def test_rotation_csv_does_not_prefix_twice():
 
 def _pins() -> dict[str, str]:
     lock = (ROOT / "requirements.lock").read_text(encoding="utf-8")
-    return {name.lower(): version for name, version in re.findall(r"^([A-Za-z0-9_.\-]+)==([^\s\\;]+)", lock, re.M)}
+    return {name.lower(): version for name, version in re.findall(r"^([A-Za-z0-9_.\-]+)==([^\s\\;]+)", lock, re.MULTILINE)}
 
 
 def _run_spec(monkeypatch, version):
@@ -90,7 +90,7 @@ def _run_spec(monkeypatch, version):
 
 
 def test_spec_refuses_an_environment_outside_the_lock(monkeypatch):
-    with pytest.raises(SystemExit, match="requirements.lock"):
+    with pytest.raises(SystemExit, match=r"requirements.lock"):
         _run_spec(monkeypatch, lambda name: "0.0.0")
 
 

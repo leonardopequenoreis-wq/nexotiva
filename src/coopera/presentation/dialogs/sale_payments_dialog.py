@@ -7,6 +7,7 @@ duplicidade e recebido a mais ficam marcados para conferência e nunca são desc
 from __future__ import annotations
 
 from decimal import Decimal
+from typing import ClassVar
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
@@ -210,7 +211,7 @@ class AttestLegacyBalanceDialog(QDialog):
 class SalePaymentsDialog(QDialog):
     """Mostra as baixas da venda e permite estornar ou conferir uma possível duplicidade."""
 
-    COLUMNS = ["Data", "Valor", "Forma", "Registrada por", "Estação", "Situação", "Motivo do estorno"]
+    COLUMNS: ClassVar[list[str]] = ["Data", "Valor", "Forma", "Registrada por", "Estação", "Situação", "Motivo do estorno"]
 
     def __init__(self, sale_service: SaleService, sale: SaleDTO, parent=None):
         super().__init__(parent)

@@ -6,7 +6,7 @@ import sys
 import threading
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 from coopera.config import AppSettings, config
 from coopera.utils.private_storage import ensure_private_dir
@@ -16,7 +16,7 @@ class SensitiveDataFilter(logging.Filter):
     """Filtro de higienização de logs para evitar vazamento de credenciais e segredos."""
 
     # Padrões de campos sensíveis para ofuscação
-    SENSITIVE_PATTERNS = [
+    SENSITIVE_PATTERNS: ClassVar[list[re.Pattern[str]]] = [
         re.compile(r"([a-zA-Z0-9_]*(?:password|token|secret)['\"]?\s*[:=]\s*['\"])([^'\"]+)(['\"])", re.IGNORECASE),
         re.compile(r"(scrypt\$v=1\$[^\s'\"]+)", re.IGNORECASE),
         # S04 (Inc 154): também chave=valor sem aspas, inclusive em português e códigos de adesão.

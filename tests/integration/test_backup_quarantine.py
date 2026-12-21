@@ -214,7 +214,7 @@ def test_zip_entry_limits_stay_strict_by_default_and_cap_backup_copies(tmp_path)
         zf.write(db, arcname="database.sqlite")
         for index in range(MAX_QUARANTINE_MEMBERS + 1):
             zf.writestr(f"quarantine-{index:064x}.coopera-data", b"")
-    with pytest.raises(Exception, match="excede|demais"):
+    with pytest.raises(Exception, match=r"excede|demais"):
         BackupArchive.validate_structure(many)
 
 

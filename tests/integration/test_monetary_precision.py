@@ -117,7 +117,7 @@ def test_sync_input_accepts_money_within_column_limits(column):
 @pytest.mark.parametrize("column", MONEY_COLUMNS, ids=lambda c: f"{c.table.name}.{c.name}")
 @pytest.mark.parametrize("value", ["0.105", "2.675", "9999999999.999", "10000000000.00", "1E+11"])
 def test_sync_input_refuses_money_beyond_column_scale_or_precision(column, value):
-    with pytest.raises(ValidationError, match="casas decimais|dígitos|fora da faixa"):
+    with pytest.raises(ValidationError, match=r"casas decimais|dígitos|fora da faixa"):
         _coerce_column_value(column, value)
 
 
@@ -126,7 +126,7 @@ def test_sync_input_quantity_limits(column):
     assert _coerce_column_value(column, str(QUANTITY_MAX)) == QUANTITY_MAX
     assert _coerce_column_value(column, "0.125") == Decimal("0.125")
     for value in ("0.0005", "1000000000.000", "9999999999.999"):
-        with pytest.raises(ValidationError, match="casas decimais|dígitos|fora da faixa"):
+        with pytest.raises(ValidationError, match=r"casas decimais|dígitos|fora da faixa"):
             _coerce_column_value(column, value)
 
 
@@ -147,7 +147,7 @@ def test_exact_rule_accepts_only_exact_decimals_that_fit():
     assert exact_decimal_for_column(MONEY_MAX, 12, 2, "x") == MONEY_MAX
     for bad, message in ((7.5, "decimal exato"), ("7.50", "decimal exato"), (True, "decimal exato"),
                          (Decimal("NaN"), "finito"), (Decimal("0.105"), "casas decimais"),
-                         (Decimal("10000000000"), "dígitos")):
+                         (Decimal(10000000000), "dígitos")):
         with pytest.raises(ValueError, match=message):
             exact_decimal_for_column(bad, 12, 2, "x")
 

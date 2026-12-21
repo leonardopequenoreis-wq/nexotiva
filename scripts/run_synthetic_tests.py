@@ -16,8 +16,8 @@ _TARGETS = {"all": "tests", "unit": "tests/unit", "integration": "tests/integrat
 
 def _git(repo: Path, *args: str) -> str | None:
     try:
-        result = subprocess.run(
-            ["git", *args], cwd=repo, capture_output=True, check=False, timeout=60
+        result = subprocess.run(  # noqa: S603 - argumentos fixos, sem shell
+            ["git", *args], cwd=repo, capture_output=True, check=False, timeout=60  # noqa: S607 - git do PATH do desenvolvedor
         )
     except (OSError, subprocess.SubprocessError):
         return None
@@ -92,7 +92,7 @@ def main() -> int:
             approved_targets=[target],
             os_double=inspector,
         )
-        result = subprocess.run(
+        result = subprocess.run(  # noqa: S603 - argumentos fixos, sem shell
             # Semgrep: lista de argumentos sem shell; o alvo vem das opções fixas do argparse.
             # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args
             [

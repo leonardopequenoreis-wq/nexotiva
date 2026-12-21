@@ -10,7 +10,7 @@ def get_resource_path(relative_path: str) -> Path:
     Quando empacotado com PyInstaller (_MEIPASS), aponta para a pasta temporária extraída.
     """
     if hasattr(sys, "_MEIPASS"):
-        base_path = Path(sys._MEIPASS)  # type: ignore
+        base_path = Path(sys._MEIPASS)  # type: ignore[attr-defined]
     else:
         # Raiz do projeto (dois níveis acima de src/coopera/utils)
         base_path = Path(__file__).resolve().parent.parent.parent.parent

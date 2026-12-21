@@ -244,7 +244,7 @@ def parse_recovery_evidence(
         raise _invalid("estado de geração")
     captured = raw["captured_at_utc"]
     try:
-        if not isinstance(captured, str) or datetime.strptime(captured, CAPTURED_AT_FORMAT).strftime(
+        if not isinstance(captured, str) or datetime.strptime(captured, CAPTURED_AT_FORMAT).strftime(  # noqa: DTZ007 - só confere o formato
             CAPTURED_AT_FORMAT
         ) != captured:
             raise ValueError
@@ -301,7 +301,7 @@ def parse_recovery_evidence(
 
 def _valid_timestamp(value: Any) -> bool:
     try:
-        return isinstance(value, str) and datetime.strptime(value, CAPTURED_AT_FORMAT).strftime(
+        return isinstance(value, str) and datetime.strptime(value, CAPTURED_AT_FORMAT).strftime(  # noqa: DTZ007 - só confere o formato
             CAPTURED_AT_FORMAT
         ) == value
     except ValueError:

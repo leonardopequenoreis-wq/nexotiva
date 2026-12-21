@@ -24,7 +24,7 @@ EXPECTED = (
 
 
 def test_only_indirect_is_fixed():
-    assert FIXED_COST_CATEGORIES == frozenset({CostCategory.INDIRECT})
+    assert frozenset({CostCategory.INDIRECT}) == FIXED_COST_CATEGORIES
     assert is_fixed_cost(CostCategory.INDIRECT) and is_fixed_cost("INDIRECT")
     for category in CostCategory:
         if category is not CostCategory.INDIRECT:

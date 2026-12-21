@@ -371,7 +371,7 @@ def test_j6_deviations_and_permissions(db_session, tmp_path: Path, monkeypatch, 
     - CONSULTA vê telas em modo leitura e tem escrita recusada com PermissionDeniedError;
     - TECNICO não pode criar lançamento financeiro nem custo.
     """
-    svcs, member, product, _buyer = _setup_world()
+    svcs, _member, _product, _buyer = _setup_world()
     today = date.today()
 
     # 1. Validações de TransactionDialog

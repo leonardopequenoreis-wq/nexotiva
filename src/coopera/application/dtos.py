@@ -708,7 +708,7 @@ class StockBalanceDTO:
     @property
     def available_balance(self) -> Decimal:
         avail = (self.own_balance - self.reserved_balance).quantize(Decimal("0.001"))
-        return avail if avail > Decimal("0.000") else Decimal("0.000")
+        return max(Decimal("0.000"), avail)
 
     @property
     def formatted_reserved_balance(self) -> str:
@@ -999,7 +999,7 @@ def format_backup_datetime(raw: str | None) -> str:
     text = raw.strip()
     for fmt in ("%d/%m/%Y %H:%M:%S", "%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S"):
         try:
-            return datetime.strptime(text, fmt).strftime("%d/%m/%Y %H:%M:%S")
+            return datetime.strptime(text, fmt).strftime("%d/%m/%Y %H:%M:%S")  # noqa: DTZ007 - só reformata o texto
         except ValueError:
             continue
     try:
@@ -1332,7 +1332,7 @@ class FinancialTitleDTO:
     @property
     def remaining_amount(self) -> Decimal:
         rem = self.original_amount - self.settled_amount
-        return rem if rem > Decimal("0.00") else Decimal("0.00")
+        return max(Decimal("0.00"), rem)
 
 
 @dataclass

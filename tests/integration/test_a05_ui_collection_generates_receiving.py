@@ -124,7 +124,7 @@ def test_button_disabled_when_collection_cannot_generate(db_session, warnings, k
 
 
 def test_point_without_member_responsible_has_no_default(db_session, warnings):
-    svcs, bento, _c, sched = _world(responsible=False)
+    svcs, _bento, _c, sched = _world(responsible=False)
     svcs.logistics_service.complete_schedule(sched.id, Q("150.000"))
     panel = _panel(svcs)
     assert panel.default_member_for(panel.selected_schedule()) is None

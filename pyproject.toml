@@ -62,6 +62,36 @@ select = [
     "C4",  # flake8-comprehensions
     "UP",  # pyupgrade
     "B",   # flake8-bugbear
+    # Conjunto ampliado (critério warnings_strict do OpenSSF Best Practices): regras que
+    # apontam defeitos, riscos de segurança ou código morto, não apenas estilo.
+    "A",     # flake8-builtins: nomes que escondem funções nativas
+    "ASYNC", # flake8-async
+    "DTZ",   # flake8-datetimez: datas e horas sem fuso
+    "EXE",   # flake8-executable
+    "FLY",   # flynt
+    "FURB",  # refurb
+    "G",     # flake8-logging-format
+    "ICN",   # flake8-import-conventions
+    "INT",   # flake8-gettext
+    "ISC",   # flake8-implicit-str-concat
+    "LOG",   # flake8-logging
+    "PERF",  # perflint
+    "PGH",   # pygrep-hooks
+    "PIE",   # flake8-pie
+    "PLE",   # pylint: erros
+    "PLW",   # pylint: avisos
+    "PT",    # flake8-pytest-style
+    "PYI",   # flake8-pyi
+    "RET",   # flake8-return
+    "RSE",   # flake8-raise
+    "RUF",   # regras próprias do Ruff
+    "S",     # flake8-bandit (segurança)
+    "SIM",   # flake8-simplify
+    "SLOT",  # flake8-slots
+    "T10",   # flake8-debugger
+    "TID",   # flake8-tidy-imports
+    "TRY",   # tryceratops
+    "YTT",   # flake8-2020
 ]
 ignore = [
     "E501", # line length handled by formatter
@@ -69,4 +99,47 @@ ignore = [
     "UP042", # str, Enum inheritance
     "W293", # whitespace in blank line
     "W291", # trailing whitespace
+    # Exceções do conjunto ampliado, todas de estilo, sem efeito em defeitos:
+    "DTZ011", # date.today(): a data do calendário local é a data de trabalho da cooperativa
+    "PT009",  # self.assertEqual em testes unittest.TestCase
+    "PT018",  # asserts compostos
+    "PT027",  # self.assertRaises em testes unittest.TestCase
+    "RUF001", # travessão e aspas tipográficas em textos pt-BR
+    "RUF002", # idem, em docstrings
+    "RUF003", # idem, em comentários
+    "RUF100", # noqa: E402 históricos (E402 já está ignorado acima)
+    "TRY003", # mensagem longa na exceção: as mensagens são em pt-BR para o usuário
+    "TRY300", # return dentro do try
+    "TRY301", # raise dentro do try
+    "TRY004", # validadores levantam ValueError de propósito; trocar por TypeError muda quem trata
+    "PLW0108", # lambda em sinais do Qt: passar a função direto mudaria os argumentos recebidos
+    "PERF401", # laços curtos de montagem de listas, mais legíveis que compreensões
+    "RET504",  # variável nomeada antes do return, para leitura
+    "RUF005",  # concatenação de listas literais
+    "SIM102",  # ifs aninhados que separam regras de negócio diferentes
+    "SIM105",  # try/except/pass explícito em limpezas de melhor esforço
+    "SIM108",  # if/else em vez de expressão condicional
+    "SIM117",  # with aninhados nos testes
+    "SIM118",  # QStyleFactory.keys() é método estático do Qt, não um dicionário
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Testes e o sandbox de testes usam assert, senhas sintéticas e subprocessos controlados.
+"tests/**" = [
+    "S101", "S102", "S105", "S106", "S107", "S108", "S110", "S314", "S603", "S607", "S608",
+    "PT011", "PLW0603",
+    # Datas sem fuso de propósito: os testes conferem a conversão de horários locais e ingênuos.
+    "DTZ",
+]
+"scripts/b01r_sandbox/**" = ["S101", "S603", "S607"]
+# Migrações já publicadas não são editadas; o SQL delas usa só constantes do próprio arquivo e
+# cada ocorrência já traz a justificativa para o Bandit (nosec B608) e o Semgrep (nosemgrep).
+"src/coopera/infrastructure/database/migrations/versions/**" = ["S608"]
+# Infraestrutura do bootstrap confinado dos testes (arquivos na raiz de tests/): é inventariada e
+# carregada por caminho, e mudanças nela passam por revisão própria. Segue só o conjunto original.
+"tests/{bootstrap_,controller_,experimental_,installed_,launch_,provisioning_,synthetic_,test_}*.py" = [
+    "A", "DTZ", "FURB", "ISC", "PERF", "PIE", "PLW", "PT", "RET", "RUF", "S", "SIM", "TRY",
+]
+"tests/{conftest,path_validation,security_guard}.py" = [
+    "A", "DTZ", "FURB", "ISC", "PERF", "PIE", "PLW", "PT", "RET", "RUF", "S", "SIM", "TRY",
 ]

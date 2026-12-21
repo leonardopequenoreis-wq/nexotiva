@@ -1250,12 +1250,12 @@ class SyncView(QWidget):
         origin = names.get(pend.origin_device_id, pend.origin_device_id)
         if pend.needs_update:
             lines = [
-                f"«{origin}» enviou um tipo de registro que esta estação ainda não conhece: ela está numa "
-                "versão mais antiga do Nexotiva. Nada foi perdido: o registro fica guardado aqui.",
+                (f"«{origin}» enviou um tipo de registro que esta estação ainda não conhece: ela está numa "
+                "versão mais antiga do Nexotiva. Nada foi perdido: o registro fica guardado aqui."),
                 "Como resolver:",
                 "1. Atualize esta estação para a mesma versão das outras.",
-                "2. Volte a esta tela e use “Tentar aplicar de novo”. Não dá para descartar: o registro "
-                "se perderia e o que veio depois entraria sem ele.",
+                ("2. Volte a esta tela e use “Tentar aplicar de novo”. Não dá para descartar: o registro "
+                "se perderia e o que veio depois entraria sem ele."),
             ]
         elif pend.waiting_on_entity_type:
             label = ENTITY_LABELS.get(pend.waiting_on_entity_type, pend.waiting_on_entity_type)
@@ -1267,28 +1267,28 @@ class SyncView(QWidget):
             )
             if pend.waiting_on_entity_id == pend.entity_id and pend.operation != "CREATE":
                 lines = [
-                    f"É uma alteração (por exemplo, o cancelamento) de um registro de {label} ({short_id}) que "
+                    (f"É uma alteração (por exemplo, o cancelamento) de um registro de {label} ({short_id}) que "
                     f"«{origin}» enviou e que foi recusado: {why}. Como ele nunca foi gravado nesta estação, "
-                    "a alteração também não pode ser aplicada.",
+                    "a alteração também não pode ser aplicada."),
                 ]
             else:
                 lines = [
-                    f"Espera um registro de {label} ({short_id}) que «{origin}» enviou e que foi recusado: "
-                    f"{why}, e nada dele foi gravado nesta estação.",
+                    (f"Espera um registro de {label} ({short_id}) que «{origin}» enviou e que foi recusado: "
+                    f"{why}, e nada dele foi gravado nesta estação."),
                 ]
             lines += [
                 "Como resolver:",
-                f"1. Em «{origin}»: cancele esse registro e relance-o inteiro, de novo. Não relance sem "
-                "cancelar o antigo: lá ele ficaria contado duas vezes.",
+                (f"1. Em «{origin}»: cancele esse registro e relance-o inteiro, de novo. Não relance sem "
+                "cancelar o antigo: lá ele ficaria contado duas vezes."),
                 "2. Troque os pacotes entre as estações.",
-                "3. Aqui: selecione esta pendência e use “Descartar Pendência Irrecuperável…”. Com um só motivo, "
+                ("3. Aqui: selecione esta pendência e use “Descartar Pendência Irrecuperável…”. Com um só motivo, "
                 "o sistema descarta juntas todas as pendências que esperam esse registro (o item e o "
-                "cancelamento), e cada uma fica registrada na auditoria.",
+                "cancelamento), e cada uma fica registrada na auditoria."),
             ]
         else:
             lines = [
-                "Espera um registro que ainda não chegou a esta estação. Costuma se resolver sozinho quando o "
-                "pacote com ele for importado; descarte só se tiver certeza de que ele nunca virá.",
+                ("Espera um registro que ainda não chegou a esta estação. Costuma se resolver sozinho quando o "
+                "pacote com ele for importado; descarte só se tiver certeza de que ele nunca virá."),
             ]
         count = pend.blocked_after_count
         if count:
@@ -2523,14 +2523,14 @@ class SyncView(QWidget):
             "",
             f"Recuperados e guardados: {SyncView._sequences_text(classification.recovered_sequences)}",
             f"Já existentes aqui: {SyncView._sequences_text(classification.already_present_sequences)}",
-            "Mesma numeração com lançamento diferente (exige decisão da equipe): "
-            f"{SyncView._sequences_text(classification.divergent_sequences)}",
+            ("Mesma numeração com lançamento diferente (exige decisão da equipe): "
+            f"{SyncView._sequences_text(classification.divergent_sequences)}"),
             "",
             "Lançamentos de outros dispositivos:",
             f"• Recuperados e guardados: {SyncView._slots_text(classification.other_recovered, names)}",
             f"• Já existentes aqui: {classification.other_already_present_count}",
-            "• Mesma numeração com lançamento diferente: "
-            f"{SyncView._slots_text(classification.other_divergent, names)}",
+            ("• Mesma numeração com lançamento diferente: "
+            f"{SyncView._slots_text(classification.other_divergent, names)}"),
             "",
         ]
         if result.already_quarantined:
@@ -2554,8 +2554,8 @@ class SyncView(QWidget):
             f"• Mesma numeração com lançamento diferente: {SyncView._sequences_text(coverage.divergent_sequences)}",
         ]
         lines += [
-            "Lançamentos de outros dispositivos guardados em quarentena, ainda não aplicados: "
-            f"{SyncView._slots_text(coverage.other_quarantined)}",
+            ("Lançamentos de outros dispositivos guardados em quarentena, ainda não aplicados: "
+            f"{SyncView._slots_text(coverage.other_quarantined)}"),
             f"Lançamentos de outros dispositivos com numeração em conflito: {SyncView._slots_text(coverage.other_divergent)}",
         ]
         if coverage.damaged_quarantine_packages:
@@ -2618,8 +2618,8 @@ class SyncView(QWidget):
         gen_status = GENERATION_STATUS_LABELS.get(result.remote_generation_status, result.remote_generation_status)
         lines = [
             f"Arquivo do dispositivo: {producer_label}",
-            f"Capturado em: {captured_local} (referência UTC: {result.remote_captured_at_utc}); "
-            f"situação lá: {gen_status}",
+            (f"Capturado em: {captured_local} (referência UTC: {result.remote_captured_at_utc}); "
+            f"situação lá: {gen_status}"),
             f"Atualidade: {freshness}",
             "",
             f"Mesmos eventos nos dois lados: {result.matching_count}",
@@ -2643,9 +2643,9 @@ class SyncView(QWidget):
             )
         lines += [
             "",
-            "Uma referência não é o evento em si; “recebido” não significa “aplicado”. Um arquivo autêntico "
+            ("Uma referência não é o evento em si; “recebido” não significa “aplicado”. Um arquivo autêntico "
             "não comprova que nenhuma outra estação tem dados mais novos. Esta comparação não libera a "
-            "sincronização, que continua bloqueada.",
+            "sincronização, que continua bloqueada."),
         ]
         return "\n".join(lines)
 

@@ -217,10 +217,10 @@ def test_key_07_keystore_cleanup_on_transaction_failure(db_session, fake_keystor
 def test_key_08_unavailable_keystore_fails_closed():
     """KEY-08: UnavailableSecureChannelKeyStore falha fechado exigindo autorização humana de dependência."""
     unavail = UnavailableSecureChannelKeyStore()
-    with pytest.raises(RuntimeError, match="(?i)dependency authorization required"):
+    with pytest.raises(RuntimeError, match=r"(?i)dependency authorization required"):
         unavail.store_channel_keys("ref", b"1", b"2")
 
-    with pytest.raises(RuntimeError, match="(?i)dependency authorization required"):
+    with pytest.raises(RuntimeError, match=r"(?i)dependency authorization required"):
         unavail.load_channel_keys("ref")
 
 

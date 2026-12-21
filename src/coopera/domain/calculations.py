@@ -197,7 +197,7 @@ def calculate_stock_summary_by_product(
         elif val in EXIT_TYPES:
             summary[pid]["exits"] += m.quantity
 
-    for _pid, data in summary.items():
+    for data in summary.values():
         data["balance"] = (data["entries"] - data["exits"]).quantize(
             Decimal("0.001"), rounding=ROUND_HALF_UP
         )
@@ -455,7 +455,7 @@ def calculate_gross_margin(
     margin = (revenue - total_cost).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     if revenue <= Decimal("0.00"):
         return margin, Decimal("0.00")
-    margin_pct = (margin / revenue * Decimal("100")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    margin_pct = (margin / revenue * Decimal(100)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     return margin, margin_pct
 
 

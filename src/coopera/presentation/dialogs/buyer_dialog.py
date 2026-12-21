@@ -167,7 +167,7 @@ class BuyerDialog(QDialog):
         )
 
     def get_update_dto(self) -> BuyerUpdateDTO:
-        assert self.buyer is not None
+        assert self.buyer is not None  # noqa: S101 - estreitamento de tipo; só chamado no modo edição
         return BuyerUpdateDTO(
             id=self.buyer.id,
             name=self.name_input.text().strip(),

@@ -39,7 +39,7 @@ def load_nexotiva_fonts() -> list[str]:
     Seguro para ambientes headless/offscreen: nunca lança exceção se o QGuiApplication
     não estiver inicializado ou se algum arquivo estiver ausente.
     """
-    global _LOADED_FAMILIES
+    global _LOADED_FAMILIES  # noqa: PLW0603 - cache do carregamento das fontes
     if _LOADED_FAMILIES:
         return list(_LOADED_FAMILIES)
 

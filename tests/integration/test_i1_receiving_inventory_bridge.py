@@ -321,7 +321,7 @@ def test_custody_stock_is_separated_from_own_stock_and_blocked_from_sale(db_sess
     assert pos.balance == Decimal("40.000")
 
     # Venda rejeitada: saldo é apenas em custódia (bloqueado para venda)
-    with pytest.raises(ValidationError, match="custódia|Estoque insuficiente"):
+    with pytest.raises(ValidationError, match=r"custódia|Estoque insuficiente"):
         sale_svc.create_sale(
             SaleCreateDTO(
                 buyer_id=buyer.id,

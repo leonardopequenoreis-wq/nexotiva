@@ -311,7 +311,7 @@ def test_screen_asks_with_a_warning_and_retries_only_after_yes(monkeypatch):
     view._on_prepare_join()
 
     assert warnings == [] and len(questions) == 1
-    title, text, default = questions[0]
+    _title, text, default = questions[0]
     assert default == QMessageBox.StandardButton.No
     assert "«Barracão»" in text and NEW not in text
     assert "código" in text and "deixa de valer" in text and "reinstal" in text
