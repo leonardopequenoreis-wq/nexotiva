@@ -8,6 +8,7 @@ Este arquivo resume, para quem usa o Nexotiva, o que muda em cada versão e o qu
 - O projeto recebeu o selo **passing** do [OpenSSF Best Practices](https://www.bestpractices.dev/projects/18466), mostrado no README.
 - O Ruff passa a verificar também regras de segurança, datas sem fuso, tratamento de exceções e código morto, além do estilo.
 - Fuzzing com o Atheris a cada pull request, sobre a leitura de CPF e CNPJ, de valores em reais e quantidades, e a validação de caminhos.
+- Correção: a verificação que identifica instruções SQL de escrita deixa de levar tempo exponencial diante de comentários malformados (ReDoS apontado pelo CodeQL).
 
 ## [0.9.4] — dezembro de 2026
 

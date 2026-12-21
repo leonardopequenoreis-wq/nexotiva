@@ -46,18 +46,19 @@ def _adapt_sqlite_date(value: date) -> str:
 sqlite3.register_adapter(datetime, _adapt_sqlite_datetime)
 sqlite3.register_adapter(date, _adapt_sqlite_date)
 
+# Comentário de bloco /* ... */ que termina no primeiro "*/". Cada texto tem uma única leitura:
+# com "/\*.*?\*/" dentro de um grupo repetido, uma sequência como "/**//**//*..." podia ser
+# dividida em comentários de muitas formas, e a recusa levava tempo exponencial (ReDoS,
+# CodeQL py/redos).
+_SQL_BLOCK_COMMENT = r"/\*[^*]*\*+(?:[^/*][^*]*\*+)*/"
+_SQL_LEADING_COMMENTS = rf"^\s*(?:--[^\n]*\n\s*|{_SQL_BLOCK_COMMENT}\s*)*"
 _DML_LEADING_PATTERN = re.compile(
-    r"^\s*(?:--[^\n]*\n\s*|/\*.*?\*/\s*)*(INSERT|UPDATE|DELETE|REPLACE|CREATE|ALTER|DROP|BEGIN\s+(?:IMMEDIATE|EXCLUSIVE))\b",
-    re.IGNORECASE | re.DOTALL,
+    _SQL_LEADING_COMMENTS
+    + r"(INSERT|UPDATE|DELETE|REPLACE|CREATE|ALTER|DROP|BEGIN\s+(?:IMMEDIATE|EXCLUSIVE))\b",
+    re.IGNORECASE,
 )
-_CTE_LEADING_PATTERN = re.compile(
-    r"^\s*(?:--[^\n]*\n\s*|/\*.*?\*/\s*)*WITH\b",
-    re.IGNORECASE | re.DOTALL,
-)
-_SQL_COMMENT_OR_STRING_PATTERN = re.compile(
-    r"--[^\n]*|/\*.*?\*/|'(?:''|[^'])*'",
-    re.DOTALL,
-)
+_CTE_LEADING_PATTERN = re.compile(_SQL_LEADING_COMMENTS + r"WITH\b", re.IGNORECASE)
+_SQL_COMMENT_OR_STRING_PATTERN = re.compile(rf"--[^\n]*|{_SQL_BLOCK_COMMENT}|'(?:''|[^'])*'")
 _CTE_WRITE_KEYWORD_PATTERN = re.compile(r"\b(INSERT|UPDATE|DELETE|REPLACE)\b", re.IGNORECASE)
 
 
