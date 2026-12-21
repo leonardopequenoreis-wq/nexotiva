@@ -2,6 +2,10 @@
 
 O Nexotiva é um aplicativo desktop para gestão de cooperativas rurais. Antes de propor uma mudança, consulte o [guia de desenvolvimento](docs/development.md), a [arquitetura](docs/architecture.md) e a [política de segurança](SECURITY.md).
 
+## Primeiras contribuições
+
+Tarefas pequenas, boas para começar, ficam marcadas com a label [`good first issue`](https://github.com/leonardopequenoreis-wq/nexotiva/labels/good%20first%20issue). Cada uma diz o que fazer e como saber que terminou. Comente na issue antes de começar, para ninguém fazer a mesma tarefa em paralelo. Issues e pull requests em inglês também são bem-vindos.
+
 ## Relatos de defeitos
 
 Informe a versão do Nexotiva, a versão do Windows, o fluxo afetado e o comportamento esperado. Use uma base de demonstração com dados sintéticos. Para problemas visuais, informe resolução, escala do Windows e o perfil do operador.
