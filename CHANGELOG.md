@@ -7,6 +7,7 @@ Este arquivo resume, para quem usa o Nexotiva, o que muda em cada versão e o qu
 - O código passa a ser publicado no repositório público `nexotiva`, com análise estática pelo CodeQL e avaliação contínua pelo OpenSSF Scorecard.
 - O projeto recebeu o selo **passing** do [OpenSSF Best Practices](https://www.bestpractices.dev/projects/18466), mostrado no README.
 - O Ruff passa a verificar também regras de segurança, datas sem fuso, tratamento de exceções e código morto, além do estilo.
+- Fuzzing com o Atheris a cada pull request, sobre a leitura de CPF e CNPJ, de valores em reais e quantidades, e a validação de caminhos.
 
 ## [0.9.4] — dezembro de 2026
 
