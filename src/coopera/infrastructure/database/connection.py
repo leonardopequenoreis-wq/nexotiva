@@ -5,7 +5,6 @@ Implementa a abstração DatabaseManager com controle de estado de manutenção
 """
 
 import ctypes
-import gc
 import logging
 import os
 import re
@@ -27,6 +26,7 @@ from sqlalchemy.orm import DeclarativeBase, Session, close_all_sessions, session
 
 from coopera.config import config
 from coopera.domain.backup_exceptions import DatabaseUnderMaintenanceError
+from coopera.utils.gc_policy import collect_garbage
 
 _logger = logging.getLogger(__name__)
 
@@ -496,7 +496,9 @@ class DatabaseManager:
             cls._known_engines.clear()
             cls._engine = None
             cls._session_factory = None
-            gc.collect()
+        # Fora do lock: a coleta pode ser feita pela thread principal (R5-01), e um finalizador
+        # que precisasse de ``_state_lock`` esperaria pela thread que pediu a coleta.
+        collect_garbage()
 
     @classmethod
     def close_for_shutdown(cls, drain_timeout: float = 5.0) -> bool:

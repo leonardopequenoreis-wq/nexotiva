@@ -10,6 +10,7 @@ Este arquivo resume, para quem usa o Nexotiva, o que muda em cada versão e o qu
 - Fuzzing com o Atheris a cada pull request, sobre a leitura de CPF e CNPJ, de valores em reais e quantidades, e a validação de caminhos.
 - Correção: a verificação que identifica instruções SQL de escrita deixa de levar tempo exponencial diante de comentários malformados (ReDoS apontado pelo CodeQL).
 - Correção: CPF, CNPJ e documento do comprador aceitam só os dígitos 0 a 9. Antes, um CPF digitado com dígitos de outros sistemas de escrita (arábicos, de largura total) passava na validação e escapava da checagem de duplicidade e da busca.
+- Correção: a coleta de lixo do Python passa a rodar só na thread da interface. Antes ela podia rodar durante a cópia de segurança e a restauração, em segundo plano, e destruir telas fechadas fora da thread do Qt, com risco de o programa fechar sozinho no meio da restauração.
 
 ## [0.9.4] — dezembro de 2026
 

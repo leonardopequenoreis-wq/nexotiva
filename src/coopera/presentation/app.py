@@ -16,6 +16,7 @@ from coopera.config import config
 from coopera.domain.exceptions import DatabaseSchemaCompatibilityError
 from coopera.presentation.components.brand_logo import load_brand_icon
 from coopera.presentation.components.readable_tooltip import install_readable_tooltips
+from coopera.presentation.gc_bridge import MainThreadGarbageCollector
 from coopera.presentation.i18n import install_portuguese_translations
 from coopera.presentation.main_window import MainWindow
 from coopera.presentation.styles.fonts import load_nexotiva_fonts
@@ -49,7 +50,17 @@ def create_app() -> QApplication:
 def run_desktop_app() -> int:
     """Ponto de entrada para execução da aplicação desktop."""
     app = create_app()
+    # R5-01: a coleta de lixo do Python passa a rodar só na thread principal, nunca nas QThread
+    # de cópia de segurança e de restauração.
+    garbage_collector = MainThreadGarbageCollector()
+    garbage_collector.install()
+    try:
+        return _run_desktop_app(app)
+    finally:
+        garbage_collector.uninstall()
 
+
+def _run_desktop_app(app: QApplication) -> int:
     # Primeira instalação: somente quando o arquivo físico SQLite ainda não existir
     if is_first_installation():
         reply = QMessageBox.question(
