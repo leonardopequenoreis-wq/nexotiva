@@ -538,12 +538,12 @@ class ReportsView(QWidget):
                 self.individual_member_combo.addItem(label, m.id)
             if selected_id is not None:
                 idx = self.member_combo.findData(selected_id)
-                self.member_combo.setCurrentIndex(idx if idx >= 0 else 0)
+                self.member_combo.setCurrentIndex(max(idx, 0))
             else:
                 self.member_combo.setCurrentIndex(0)
             if selected_individual_id is not None:
                 idx_ind = self.individual_member_combo.findData(selected_individual_id)
-                self.individual_member_combo.setCurrentIndex(idx_ind if idx_ind >= 0 else 0)
+                self.individual_member_combo.setCurrentIndex(max(idx_ind, 0))
             else:
                 self.individual_member_combo.setCurrentIndex(0)
         finally:
@@ -574,7 +574,7 @@ class ReportsView(QWidget):
     def _get_selected_dates(self) -> tuple[date | None, date | None]:
         if self.radio_all.isChecked():
             return None, None
-        elif self.radio_current_month.isChecked():
+        if self.radio_current_month.isChecked():
             today = date.today()
             m_start = date(today.year, today.month, 1)
             # Fim do mês corrente
@@ -582,13 +582,12 @@ class ReportsView(QWidget):
             _, last_day = calendar.monthrange(today.year, today.month)
             m_end = date(today.year, today.month, last_day)
             return m_start, m_end
-        else:
-            q_s = self.date_start.date()
-            q_e = self.date_end.date()
-            return (
-                date(q_s.year(), q_s.month(), q_s.day()),
-                date(q_e.year(), q_e.month(), q_e.day()),
-            )
+        q_s = self.date_start.date()
+        q_e = self.date_end.date()
+        return (
+            date(q_s.year(), q_s.month(), q_s.day()),
+            date(q_e.year(), q_e.month(), q_e.day()),
+        )
 
     def _get_validated_dates(self) -> tuple[date | None, date | None] | None:
         """Retorna o período selecionado ou None quando a data inicial for posterior à final."""

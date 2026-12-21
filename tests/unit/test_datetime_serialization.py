@@ -72,6 +72,6 @@ def test_roundtrip_textual_datetime_deserialization():
 
     assert loaded["created_at"] == "2026-10-07T12:30:15.999999Z"
     # Faz parsing da string ISO de volta para datetime
-    parsed_dt = datetime.fromisoformat(loaded["created_at"].replace("Z", "+00:00"))
+    parsed_dt = datetime.fromisoformat(loaded["created_at"])
     assert parsed_dt == dt
     assert parsed_dt.microsecond == 999999

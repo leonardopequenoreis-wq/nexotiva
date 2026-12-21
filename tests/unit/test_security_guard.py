@@ -157,7 +157,7 @@ def test_guard_detects_symlink(tmp_path: Path):
                 )
             raise
 
-        with pytest.raises(SecurityIsolationError, match="[Ll]ink simbólico ou junção"):
+        with pytest.raises(SecurityIsolationError, match=r"[Ll]ink simbólico ou junção"):
             assert_disposable_test_environment(
                 data_dir_override=symlink_dir,
                 db_path_override=symlink_dir / "test.db",
@@ -184,7 +184,7 @@ def test_guard_detects_symlink_mocked(monkeypatch: pytest.MonkeyPatch):
 
     monkeypatch.setattr(Path, "is_symlink", _patched_is_symlink)
     try:
-        with pytest.raises(SecurityIsolationError, match="[Ll]ink simbólico ou junção"):
+        with pytest.raises(SecurityIsolationError, match=r"[Ll]ink simbólico ou junção"):
             assert_disposable_test_environment(
                 data_dir_override=fake_link_dir,
                 db_path_override=fake_link_dir / "test.db",

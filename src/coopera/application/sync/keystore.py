@@ -15,7 +15,7 @@ from coopera.utils.private_storage import ensure_private_dir
 
 _KEY_REF_PATTERN = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 _WINDOWS_RESERVED_DEVICE_NAMES: frozenset[str] = frozenset(
-    {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(0, 10)), *(f"LPT{i}" for i in range(0, 10))}
+    {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(10)), *(f"LPT{i}" for i in range(10))}
 )
 _DPAPI_ENTROPY = b"COOPERA-DPAPI-SYNC-KEYSTORE-V1\x00"
 _CRYPTPROTECT_UI_FORBIDDEN = 0x01
@@ -23,7 +23,6 @@ _CRYPTPROTECT_UI_FORBIDDEN = 0x01
 
 class KeyStoreUnavailableError(RuntimeError):
     """Erro levantado quando o backend nativo de keystore do SO não está configurado ou falha."""
-    pass
 
 
 class SecureChannelKeyStoreProtocol(Protocol):

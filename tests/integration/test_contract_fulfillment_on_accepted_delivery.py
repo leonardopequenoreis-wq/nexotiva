@@ -196,7 +196,7 @@ def test_rejected_quantity_destination_is_recorded_once(db_session):
     b = svcs.contract_fulfillment_service.get_item_balances(item.id)
     assert b.rejected_awaiting_destination_quantity == Q("0.000")
     assert b.fulfilled_quantity == Q("180.000")
-    row = [x for x in svcs.sale_delivery_service.list_deliveries(sale.id) if x.id == d.id][0]
+    row = next(x for x in svcs.sale_delivery_service.list_deliveries(sale.id) if x.id == d.id)
     assert row.rejection_destination == RejectionDestination.DESTINED
 
 

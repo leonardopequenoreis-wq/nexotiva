@@ -237,7 +237,7 @@ def test_backup_archive_blocks_streaming_zip_bomb_and_oversized_metadata(tmp_pat
 
     # Força limite baixo apenas na extração para simular cabeçalho forjado que passa em validate_structure
     monkeypatch.setattr(archive_mod, "MAX_METADATA_BYTES", 8)
-    with pytest.raises(ZipSecurityError, match="metadata.json"):
+    with pytest.raises(ZipSecurityError, match=r"metadata.json"):
         BackupArchive.extract_package(pkg, tmp_path / "out_meta")
 
     monkeypatch.setattr(archive_mod, "MAX_METADATA_BYTES", 1024 * 1024)
@@ -247,7 +247,7 @@ def test_backup_archive_blocks_streaming_zip_bomb_and_oversized_metadata(tmp_pat
     monkeypatch.setattr(BackupArchive, "validate_structure", staticmethod(lambda _p: None))
     monkeypatch.setattr(archive_mod, "MAX_UNCOMPRESSED_BYTES", 1024)
     dest_dir = tmp_path / "out_db"
-    with pytest.raises(ZipSecurityError, match="Zip Bomb|tamanho total descompactado.*excede o limite seguro"):
+    with pytest.raises(ZipSecurityError, match=r"Zip Bomb|tamanho total descompactado.*excede o limite seguro"):
         BackupArchive.extract_package(pkg, dest_dir)
     assert not (dest_dir / "database.sqlite").exists()
     monkeypatch.setattr(BackupArchive, "validate_structure", original_validate)
@@ -732,7 +732,7 @@ def test_final_fsr_audit_export_blocks_internal_data_dir_and_active_db(db_sessio
     svc = AuditService(audit_repo=AuditRepository(session=db_session))
     with pytest.raises(ValueError, match="diretório interno"):
         svc.export_audit_csv(file_path=config.data_dir / "coopera.db")
-    with pytest.raises(ValueError, match="diretório interno|banco de dados ativo"):
+    with pytest.raises(ValueError, match=r"diretório interno|banco de dados ativo"):
         svc.export_audit_xlsx(file_path=config.database_path)
 
 
@@ -755,7 +755,7 @@ def test_final_fsr_reconciliation_blocks_pk_override_and_invalid_inventory_or_sa
         )
 
     # FSR-03: InventoryMovement com quantidade negativa
-    with pytest.raises(ValidationError, match="InventoryMovement.quantity"):
+    with pytest.raises(ValidationError, match=r"InventoryMovement.quantity"):
         recon._apply_payload_to_orm(
             entity_type="InventoryMovement",
             entity_id="inv-1",
@@ -765,7 +765,7 @@ def test_final_fsr_reconciliation_blocks_pk_override_and_invalid_inventory_or_sa
         )
 
     # FSR-03: SaleItem com subtotal incompatível com quantity * unit_price
-    with pytest.raises(ValidationError, match="SaleItem.subtotal"):
+    with pytest.raises(ValidationError, match=r"SaleItem.subtotal"):
         recon._apply_payload_to_orm(
             entity_type="SaleItem",
             entity_id="si-1",
@@ -1330,7 +1330,7 @@ def test_r4_04_r4_07_and_claude_r4_03_identity_fail_closed_cpython_license_and_m
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     monkeypatch.setattr(mod.sys, "base_prefix", str(tmp_path / "no_license_prefix"))
-    with pytest.raises(RuntimeError, match="PSF-2.0"):
+    with pytest.raises(RuntimeError, match=r"PSF-2.0"):
         mod.generate_third_party_licenses(tmp_path / "OUT_THIRD_PARTY.txt")
 
     # Claude R4-03: modal de progresso ignora reject() até allow_close=True

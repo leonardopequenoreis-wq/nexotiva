@@ -74,7 +74,7 @@ def test_statement_lists_period_fixations_and_sums_only_confirmed(db_session):
 
 
 def test_pdf_statement_has_price_fixation_section(db_session, tmp_path):
-    svcs, member, _in, _cancelled = _setup()
+    _svcs, member, _in, _cancelled = _setup()
     renderer = _CaptureHtml()
     ReportService(pdf_renderer=renderer).generate_member_statement_pdf(
         member.id, date(2026, 11, 1), date(2026, 11, 30), tmp_path / "extrato.pdf",

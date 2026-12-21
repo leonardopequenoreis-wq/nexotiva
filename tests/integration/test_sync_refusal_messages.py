@@ -159,7 +159,7 @@ def test_import_screen_shows_the_plain_explanation(monkeypatch, make):
     app.processEvents()
 
     assert len(shown) == 1
-    title, message = shown[0]
+    _title, message = shown[0]
     assert message == describe_sync_refusal(error, NAMES)
     assert str(error) not in message and "solicite outra cópia" not in message
     view.close()

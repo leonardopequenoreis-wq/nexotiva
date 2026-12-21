@@ -880,7 +880,7 @@ class TestEconomicIndicatorsServiceFIN04:
                 sale_repo=SaleRepository(session=session),
                 member_repo=MemberRepository(session=session),
             )
-            with pytest.raises(ValueError, match="Violação de P03-A.*frações de centavo"):
+            with pytest.raises(ValueError, match=r"Violação de P03-A.*frações de centavo"):
                 service.get_economic_report_summary()
 
         # 2. Bateria adversarial abrangente exigida pela auditoria:
@@ -931,7 +931,7 @@ class TestEconomicIndicatorsServiceFIN04:
                     summary = service.get_economic_report_summary()
                     assert summary is not None
                 else:
-                    with pytest.raises(ValueError, match="Violação de P03-A.*frações de centavo"):
+                    with pytest.raises(ValueError, match=r"Violação de P03-A.*frações de centavo"):
                         service.get_economic_report_summary()
 
     def test_fin04_03_reconciliation_notes_na_interface_economic_view(self, db_session: Session):
@@ -1217,7 +1217,7 @@ class TestEconomicIndicatorsServiceFIN04:
             database=r"C:\Users\PerfilSintetico\OneDrive\Documentos\WorkspaceSintetico\test.db",
             __str__=lambda self: r"sqlite:///C:\Users\PerfilSintetico\OneDrive\Documentos\WorkspaceSintetico\test.db",
         )
-        with pytest.raises(RuntimeError, match="FAIL-CLOSED.*OneDrive"):
+        with pytest.raises(RuntimeError, match=r"FAIL-CLOSED.*OneDrive"):
             _assert_disposable_test_database(mock_sess_onedrive)
 
         # 2. Simula URL em %LOCALAPPDATA% / AppData -> deve explodir RuntimeError
@@ -1227,7 +1227,7 @@ class TestEconomicIndicatorsServiceFIN04:
             database=r"C:\Users\PerfilSintetico\AppData\Local\Coopera\test.db",
             __str__=lambda self: r"sqlite:///C:\Users\PerfilSintetico\AppData\Local\Coopera\test.db",
         )
-        with pytest.raises(RuntimeError, match="FAIL-CLOSED.*banco local"):
+        with pytest.raises(RuntimeError, match=r"FAIL-CLOSED.*banco local"):
             _assert_disposable_test_database(mock_sess_appdata)
 
         # 3. Simula banco nomeado coopera.db -> deve explodir RuntimeError
@@ -1237,7 +1237,7 @@ class TestEconomicIndicatorsServiceFIN04:
             database=r"D:\SafeDir\coopera.db",
             __str__=lambda self: r"sqlite:///D:\SafeDir\coopera.db",
         )
-        with pytest.raises(RuntimeError, match="FAIL-CLOSED.*coopera.db"):
+        with pytest.raises(RuntimeError, match=r"FAIL-CLOSED.*coopera.db"):
             _assert_disposable_test_database(mock_sess_prod)
 
         # 4. Exigência da auditoria: Caminho arbitrário com substring 'temp' no nome
@@ -1266,7 +1266,7 @@ class TestEconomicIndicatorsServiceFIN04:
             database=str(arbitrary_temp_db),
             __str__=lambda self: f"sqlite:///{arbitrary_temp_db}",
         )
-        with pytest.raises(RuntimeError, match="FAIL-CLOSED.*diverge do banco exclusivo"):
+        with pytest.raises(RuntimeError, match=r"FAIL-CLOSED.*diverge do banco exclusivo"):
             _assert_disposable_test_database(mock_sess_arbitrary)
 
         # 6. Dialeto não-SQLite (ex: PostgreSQL) -> deve explodir RuntimeError
@@ -1276,7 +1276,7 @@ class TestEconomicIndicatorsServiceFIN04:
             database="testdb",
             __str__=lambda self: "postgresql://user:pass@localhost/testdb",
         )
-        with pytest.raises(RuntimeError, match="FAIL-CLOSED.*Dialeto não permitido"):
+        with pytest.raises(RuntimeError, match=r"FAIL-CLOSED.*Dialeto não permitido"):
             _assert_disposable_test_database(mock_sess_pg)
 
         # 6b. Exigência R70-02: Rejeição de dialeto divergente inclusive com URL aparentemente SQLite
@@ -1286,7 +1286,7 @@ class TestEconomicIndicatorsServiceFIN04:
             database="fake.db",
             __str__=lambda self: "sqlite:///fake.db",
         )
-        with pytest.raises(RuntimeError, match="FAIL-CLOSED.*Dialeto não permitido"):
+        with pytest.raises(RuntimeError, match=r"FAIL-CLOSED.*Dialeto não permitido"):
             _assert_disposable_test_database(mock_sess_fake_sqlite)
 
         # 7. Banco seguro em :memory: -> não deve lançar exceção

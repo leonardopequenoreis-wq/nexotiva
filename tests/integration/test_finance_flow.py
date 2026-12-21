@@ -18,8 +18,8 @@ def test_record_income_and_expense(
     """Testa o registro de uma receita e uma despesa com cálculos corretos."""
     member = member_service.create_member(MemberCreateDTO(name="Produtor Teste"))
     categories = finance_service.list_categories()
-    cat_entrada = [c for c in categories if c.category_type == TransactionType.ENTRADA][0]
-    cat_saida = [c for c in categories if c.category_type == TransactionType.SAIDA][0]
+    cat_entrada = next(c for c in categories if c.category_type == TransactionType.ENTRADA)
+    cat_saida = next(c for c in categories if c.category_type == TransactionType.SAIDA)
 
     # 1. Entrada de R$ 5.000,00
     tx1 = finance_service.record_transaction(

@@ -198,7 +198,7 @@ class CooperativeSettingsDialog(QDialog):
         self.input_cnpj.setText(coop.cnpj or "")
         self.input_city.setText(coop.city or "")
         idx = self.combo_state.findData((coop.state or "").upper())
-        self.combo_state.setCurrentIndex(idx if idx >= 0 else 0)
+        self.combo_state.setCurrentIndex(max(idx, 0))
         self.input_address.setText(coop.address or "")
         self.input_phone.setText(coop.phone or "")
         self.input_email.setText(coop.email or "")

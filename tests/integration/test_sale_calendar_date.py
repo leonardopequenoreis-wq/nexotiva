@@ -44,7 +44,7 @@ def test_calendar_date_is_the_one_written(value):
 
 @pytest.mark.parametrize("value", [None, "", "05/12/2026", "2026-13-05", 20261205])
 def test_unreadable_sale_date_is_refused(value):
-    with pytest.raises(ValidationError, match="[Dd]ata da venda"):
+    with pytest.raises(ValidationError, match=r"[Dd]ata da venda"):
         sale_calendar_date(value)
 
 

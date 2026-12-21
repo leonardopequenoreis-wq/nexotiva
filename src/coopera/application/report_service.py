@@ -57,7 +57,7 @@ def _format_ptbr_decimal(value: Decimal, decimals: int) -> str:
 
 
 def _add_scaled_quantity(
-    acc: tuple[int, int], val: Decimal | str | float | int
+    acc: tuple[int, int], val: Decimal | str | float
 ) -> tuple[int, int]:
     """Soma duas grandezas decimais em aritmética inteira exata sem depender do contexto decimal."""
     if not isinstance(val, Decimal):
@@ -86,7 +86,7 @@ def _add_scaled_quantity(
     return (scaled_m_acc + scaled_v_m, common_scale)
 
 
-def _format_quantity(val: Decimal | tuple[int, int] | float | int | str | None) -> str:
+def _format_quantity(val: Decimal | tuple[int, int] | float | str | None) -> str:
     """Formata quantidade física no padrão pt-BR sem arredondamentos ou dependência de contexto Decimal."""
     if val is None:
         return "0,00"
@@ -392,7 +392,7 @@ class ReportService:
                 </tr>
             </thead>
             <tbody>
-                {rows_html if rows_html else '<tr><td colspan="6" align="center" style="padding: 12px; font-size: 9pt; color: #64748B;">Nenhum lançamento no período selecionado.</td></tr>'}
+                {rows_html or '<tr><td colspan="6" align="center" style="padding: 12px; font-size: 9pt; color: #64748B;">Nenhum lançamento no período selecionado.</td></tr>'}
             </tbody>
         </table>
         """
@@ -565,7 +565,7 @@ class ReportService:
                 </tr>
             </thead>
             <tbody>
-                {rows_html if rows_html else '<tr><td colspan="6" align="center" style="padding: 12px; font-size: 9pt; color: #64748B;">Nenhum registro de produção encontrado.</td></tr>'}
+                {rows_html or '<tr><td colspan="6" align="center" style="padding: 12px; font-size: 9pt; color: #64748B;">Nenhum registro de produção encontrado.</td></tr>'}
             </tbody>
         </table>
         """
@@ -677,7 +677,7 @@ class ReportService:
                 </tr>
             </thead>
             <tbody>
-                {rows_html if rows_html else '<tr><td colspan="8" align="center" style="padding: 12px; font-size: 8.5pt; color: #64748B;">Nenhum produto com movimentação registrada.</td></tr>'}
+                {rows_html or '<tr><td colspan="8" align="center" style="padding: 12px; font-size: 8.5pt; color: #64748B;">Nenhum produto com movimentação registrada.</td></tr>'}
             </tbody>
         </table>
         """
@@ -1272,9 +1272,8 @@ class ReportService:
                     f"Base Analítica Pseudonimizada (LGPD) · v{config.version}"
                 ),
             )
-        else:
-            # Fallback CSV: exporta a visão integrada de produção
-            return ExportService.export_to_csv(p_headers, p_rows, path)
+        # Fallback CSV: exporta a visão integrada de produção
+        return ExportService.export_to_csv(p_headers, p_rows, path)
 
     # ------------------------------------------------------------------
     # 5. Exportações Tabulares XLSX Protegidas por RBAC (RBAC-01)

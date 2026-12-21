@@ -122,7 +122,7 @@ class _FakeWindow:
         self.shown = True
 
 
-@pytest.mark.parametrize("authenticated, expected_code", [(True, 7), (False, 0)])
+@pytest.mark.parametrize(("authenticated", "expected_code"), [(True, 7), (False, 0)])
 def test_run_desktop_app_always_closes_database(monkeypatch, authenticated: bool, expected_code: int):
     import coopera.presentation.app as app_module
 

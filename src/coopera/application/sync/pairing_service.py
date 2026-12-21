@@ -23,7 +23,6 @@ from coopera.infrastructure.repositories.audit_repo import AuditRepository
 
 class PairingError(ValidationError):
     """Erro em operações do ciclo de vida de emparelhamento."""
-    pass
 
 
 class SyncPairingService:

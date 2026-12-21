@@ -47,7 +47,6 @@ from coopera.infrastructure.database.models import (
 
 class ActivationStateError(ValidationError):
     """Erro de violação de invariante de ativação de sincronização."""
-    pass
 
 
 # Mapeamento oficial de tipos de entidade sincronizáveis para seus modelos ORM
@@ -78,7 +77,7 @@ def extract_entity_dict(instance: Any) -> dict[str, Any]:
     for col in table.columns:
         val = getattr(instance, col.name)
         if isinstance(val, Decimal) and hasattr(col.type, "scale") and col.type.scale is not None:
-            val = val.quantize(Decimal("10") ** -col.type.scale)
+            val = val.quantize(Decimal(10) ** -col.type.scale)
         elif isinstance(val, datetime) and (val.tzinfo is None or val.utcoffset() is None):
             val = val.replace(tzinfo=UTC)
         result[col.name] = val

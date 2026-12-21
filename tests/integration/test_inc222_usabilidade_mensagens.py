@@ -214,7 +214,7 @@ def _production_view(svcs):
     return view
 
 
-@pytest.mark.parametrize("answer, opened", [(QMessageBox.StandardButton.Yes, 1), (QMessageBox.StandardButton.No, 0)])
+@pytest.mark.parametrize(("answer", "opened"), [(QMessageBox.StandardButton.Yes, 1), (QMessageBox.StandardButton.No, 0)])
 def test_production_without_products_offers_to_open_the_catalog(db_session, monkeypatch, answer, opened):
     from coopera.presentation.views import production_view as module
 

@@ -388,9 +388,8 @@ def test_sale_rollback_on_persistence_failure(clean_environment):
         inventory_service.inventory_repo,
         "add_movement",
         side_effect=RuntimeError("Falha simulada de I/O na movimentação de estoque"),
-    ):
-        with pytest.raises(RuntimeError, match="Falha simulada"):
-            sale_service.create_sale(sale_dto)
+    ), pytest.raises(RuntimeError, match="Falha simulada"):
+        sale_service.create_sale(sale_dto)
 
     # Verificar que o rollback foi completo através de nova sessão
     factory = get_session_factory()

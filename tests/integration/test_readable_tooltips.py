@@ -122,7 +122,7 @@ def test_generation_help_wraps_inside_the_window(window):
     window.stack.setCurrentWidget(view)
     QApplication.processEvents()
     assert view.lbl_generation.toolTip() == as_wrapped_tooltip(GENERATION_HELP)
-    background, contrast, width = _show_tip(view.lbl_generation, view.lbl_generation.toolTip())
+    _background, contrast, width = _show_tip(view.lbl_generation, view.lbl_generation.toolTip())
     assert width <= MAX_TIP_WIDTH, width
     assert contrast >= 4.5
 

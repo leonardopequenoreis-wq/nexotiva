@@ -65,7 +65,7 @@ def test_saleitem_01_sale_with_three_items_creates_rows_events_heads(clean_engin
     """SALEITEM-01: Venda com 3 itens cria 1 Sale + 3 SaleItems: 4 linhas de negócio, 4 eventos, 4 cabeçotes."""
     session_factory = sessionmaker(bind=clean_engine)
     dev_id = "dev-sale-01"
-    gen_id, buyer_id, p1_id, p2_id, p3_id = _setup_activated_hub_with_products(session_factory, dev_id)
+    _gen_id, buyer_id, p1_id, p2_id, p3_id = _setup_activated_hub_with_products(session_factory, dev_id)
 
     with session_factory() as s:
         events_before_ids = set(s.execute(select(SyncEventModel.event_id)).scalars().all())
@@ -116,7 +116,7 @@ def test_saleitem_02_each_sale_item_has_unique_causal_identity(clean_engine):
     """SALEITEM-02: Cada SaleItem possui identidade causal única (entity_id, event_id, state_hash, sequence)."""
     session_factory = sessionmaker(bind=clean_engine)
     dev_id = "dev-sale-02"
-    gen_id, buyer_id, p1_id, p2_id, p3_id = _setup_activated_hub_with_products(session_factory, dev_id)
+    _gen_id, buyer_id, p1_id, p2_id, p3_id = _setup_activated_hub_with_products(session_factory, dev_id)
 
     with session_factory() as s:
         sale_repo = SaleRepository(session=s, device_id=dev_id)
@@ -148,7 +148,7 @@ def test_saleitem_03_failure_midway_rolls_back_entire_sale(clean_engine):
     """SALEITEM-03: Falha no meio da criação dos itens reverte toda a transação da venda atomicamente."""
     session_factory = sessionmaker(bind=clean_engine)
     dev_id = "dev-sale-03"
-    gen_id, buyer_id, p1_id, p2_id, p3_id = _setup_activated_hub_with_products(session_factory, dev_id)
+    _gen_id, buyer_id, p1_id, p2_id, p3_id = _setup_activated_hub_with_products(session_factory, dev_id)
 
     with session_factory() as s:
         events_count_before = s.execute(select(SyncEventModel)).scalars().all()
@@ -191,7 +191,7 @@ def test_saleitem_04_event_sequence_is_contiguous(clean_engine):
     """SALEITEM-04: As sequências dos eventos de venda e itens são estritamente contíguas."""
     session_factory = sessionmaker(bind=clean_engine)
     dev_id = "dev-sale-04"
-    gen_id, buyer_id, p1_id, p2_id, p3_id = _setup_activated_hub_with_products(session_factory, dev_id)
+    _gen_id, buyer_id, p1_id, p2_id, p3_id = _setup_activated_hub_with_products(session_factory, dev_id)
 
     with session_factory() as s:
         sale_repo = SaleRepository(session=s, device_id=dev_id)
@@ -260,7 +260,7 @@ def test_saleitem_06_sale_status_update_does_not_emit_item_events(clean_engine):
     """SALEITEM-06: Atualizações de status da venda não emitem eventos duplicados desnecessários para itens inalterados."""
     session_factory = sessionmaker(bind=clean_engine)
     dev_id = "dev-sale-06"
-    gen_id, buyer_id, p1_id, p2_id, _ = _setup_activated_hub_with_products(session_factory, dev_id)
+    _gen_id, buyer_id, p1_id, p2_id, _ = _setup_activated_hub_with_products(session_factory, dev_id)
 
     with session_factory() as s:
         sale_repo = SaleRepository(session=s, device_id=dev_id)

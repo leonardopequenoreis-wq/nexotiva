@@ -112,7 +112,7 @@ def _refuse_copy_without_active_admin(db_path: Path) -> None:
 
 
 UNVERIFIED_PASSWORD_MESSAGE = (
-    "Para restaurar uma cópia de outra instalação, confirme a sua senha de acesso. "
+    "Para restaurar uma cópia de outra instalação, confirme a sua senha de acesso. "  # noqa: S105 - mensagem ao usuário, não é senha
     "A senha informada não confere ou não foi informada."
 )
 
@@ -391,7 +391,7 @@ class RestoreCoordinator:
                         )
 
                     # Gera Safety Snapshot consistente a partir do estado definitivo
-                    timestamp_str = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+                    timestamp_str = datetime.now().strftime("%Y%m%d_%H%M%S_%f")  # noqa: DTZ005 - nome do arquivo na hora local
                     safety_snapshot_file = recovery_dir / f"coopera_pre_restore_{timestamp_str}.db"
                     self._create_safety_snapshot(safety_snapshot_file)
                     BackupValidator.validate_sqlite_database(safety_snapshot_file)
@@ -425,7 +425,7 @@ class RestoreCoordinator:
                     self._validate_active_database()
 
                     # Registra evento na auditoria do banco restaurado usando sessão fresca pós-reconexão
-                    now_local_str = datetime.now().strftime("%d/%m/%Y %H:%M:%S")
+                    now_local_str = datetime.now().strftime("%d/%m/%Y %H:%M:%S")  # noqa: DTZ005 - texto da auditoria na hora local
                     with DatabaseManager.maintenance_internal_scope():
                         audit_session = DatabaseManager.get_session_factory()()
                         audit_session.info["coopera_maintenance_internal"] = True

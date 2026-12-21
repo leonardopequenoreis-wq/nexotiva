@@ -30,7 +30,7 @@ def _menu_permissions() -> dict[str, set[Permission]]:
     """Chave -> permissões que mostram o menu (qualquer uma basta), lidas do ``perms_map``."""
     block = SIDEBAR.split("perms_map = {", 1)[1].split("\n        }\n", 1)[0]
     result: dict[str, set[Permission]] = {}
-    for key, body in re.findall(r'"([a-z_]+)":(.*?)(?=\n            "[a-z_]+":|\Z)', block, re.S):
+    for key, body in re.findall(r'"([a-z_]+)":(.*?)(?=\n            "[a-z_]+":|\Z)', block, re.DOTALL):
         result[key] = {Permission[name] for name in re.findall(r"Permission\.([A-Z_]+)", body)}
     return result
 
@@ -50,7 +50,7 @@ def test_profile_table_matches_the_permissions_of_each_role():
     menus = _menus()
     permissions = _menu_permissions()
     assert set(permissions) == set(menus)
-    rows = dict(re.findall(r"^\| ([^|]+?) \| ([^|]+?) \|$", MANUAL, re.M))
+    rows = dict(re.findall(r"^\| ([^|]+?) \| ([^|]+?) \|$", MANUAL, re.MULTILINE))
     for role in UserRole:
         expected = [label for key, label in menus.items() if permissions[key] & ROLE_PERMISSIONS[role]]
         assert rows[_role_label(role)].split(", ") == expected, role

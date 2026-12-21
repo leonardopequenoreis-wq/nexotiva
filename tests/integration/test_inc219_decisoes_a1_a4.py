@@ -67,7 +67,7 @@ def test_zero_value_paid_sale_stays_paid_without_ledger(db_session):
     sale = sv.sale_service.create_sale(
         SaleCreateDTO(
             buyer_id=buyer.id, sale_date=date(2026, 12, 1), payment_status=PaymentStatus.PAID,
-            items=[SaleItemCreateDTO(product_id=prod.id, quantity=Decimal("1.000"), unit="kg", unit_price=Decimal("0"))],
+            items=[SaleItemCreateDTO(product_id=prod.id, quantity=Decimal("1.000"), unit="kg", unit_price=Decimal(0))],
         ),
         allow_negative_stock=True,
     )

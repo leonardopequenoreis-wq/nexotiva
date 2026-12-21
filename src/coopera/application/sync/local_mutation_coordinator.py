@@ -65,9 +65,7 @@ class ImmediateLockOwnership:
             return False
         if current_raw is not self.dbapi_connection:
             return False
-        if not getattr(current_raw, "in_transaction", False):
-            return False
-        return True
+        return bool(getattr(current_raw, "in_transaction", False))
 
 
 @event.listens_for(Session, "after_commit")
@@ -94,7 +92,7 @@ def extract_entity_dict(instance: Any) -> dict[str, Any]:
     for col in table.columns:
         val = getattr(instance, col.name)
         if isinstance(val, Decimal) and hasattr(col.type, "scale") and col.type.scale is not None:
-            val = val.quantize(Decimal("10") ** -col.type.scale)
+            val = val.quantize(Decimal(10) ** -col.type.scale)
         elif isinstance(val, datetime) and (val.tzinfo is None or val.utcoffset() is None):
             val = val.replace(tzinfo=UTC)
         result[col.name] = val

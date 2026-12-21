@@ -196,7 +196,7 @@ def test_all_main_views_render_cleanly_at_target_resolutions(window, size):
     window.resize(*size)
     QApplication.processEvents()
     visited = 0
-    for _key, nav_btn in window.sidebar.buttons.items():
+    for nav_btn in window.sidebar.buttons.values():
         if nav_btn.isHidden():
             continue
         nav_btn.click()

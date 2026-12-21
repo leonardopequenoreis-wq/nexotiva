@@ -32,7 +32,7 @@ from tests.synthetic_products import seed_synthetic_products
         (Decimal("0.005"), "kg", "0,005 kg"),
         (Decimal("-5.000"), "kg", "-5,0 kg"),
         (Decimal("-1250.250"), "kg", "-1.250,25 kg"),
-        (Decimal("10"), None, "10,0"),
+        (Decimal(10), None, "10,0"),
         (7, "muda", "7,0 muda"),
     ],
 )

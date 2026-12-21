@@ -46,7 +46,7 @@ def test_down_to_012_and_up_again_restores_structure_but_drops_data(tmp_path: Pa
     run_database_migrations(db_url=db_url)
     assert get_current_schema_revision(db_url=db_url) == config.schema_version
     before = _schema(db_url)
-    assert NEW_TABLES <= set(before)
+    assert set(before) >= NEW_TABLES
 
     engine = create_engine(db_url)
     with engine.begin() as conn:

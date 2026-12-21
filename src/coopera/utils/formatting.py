@@ -34,7 +34,7 @@ def distinct_labels(records: Iterable[tuple[str, str]]) -> dict[str, str]:
     }
 
 
-def format_currency(value: Decimal | float | int | None) -> str:
+def format_currency(value: Decimal | float | None) -> str:
     """Formata um valor numérico para a moeda brasileira (ex: R$ 1.250,50)."""
     if value is None:
         return "R$ 0,00"

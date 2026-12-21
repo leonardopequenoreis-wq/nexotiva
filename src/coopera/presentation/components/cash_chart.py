@@ -82,7 +82,7 @@ class CashChart(QWidget):
             Qt.AlignmentFlag.AlignLeft,
             "Entradas (verde) e saídas (azul) — valores em R$",
         )
-        peak = max((max(p.income, p.expenses) for p in self.points), default=Decimal("0"))
+        peak = max((max(p.income, p.expenses) for p in self.points), default=Decimal(0))
         if not peak:
             painter.drawText(
                 self.rect(), Qt.AlignmentFlag.AlignCenter, "Sem movimentação no período"

@@ -447,10 +447,10 @@ def test_j5_happy_path_contrato_coleta_recebimento_vinculo_e_saldos(
     monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: ("Chuva forte bloqueou o ramal", True))
     logistics_panel._on_cancel()
 
-    cancelled = [
+    cancelled = next(
         sc for sc in svcs.logistics_service.list_schedules()
         if sc.id == disp.id
-    ][0]
+    )
     assert cancelled.status == LogisticsScheduleStatus.CANCELLED.value
     assert captured_dialogs["criticals"] == []
 

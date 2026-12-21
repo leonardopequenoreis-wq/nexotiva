@@ -77,12 +77,12 @@ def test_canon_07_uuid_lowercase():
     """CANON-07: UUID é serializado na forma canônica minúscula."""
     u = uuid.UUID("A1B2C3D4-E5F6-7890-ABCD-EF1234567890")
     b = jcs_canonical_bytes({"id": u})
-    assert b'{"id":"a1b2c3d4-e5f6-7890-abcd-ef1234567890"}' == b
+    assert b == b'{"id":"a1b2c3d4-e5f6-7890-abcd-ef1234567890"}'
 
 
 def test_canon_08_float_rejected_fail_closed():
     """CANON-08: Tipo float ou desconhecido falha com erro controlado fail-closed."""
-    with pytest.raises(ValidationError, match="Tipo float .* proibido"):
+    with pytest.raises(ValidationError, match=r"Tipo float .* proibido"):
         jcs_canonical_bytes({"val": 12.34})
 
     class ObjetoDesconhecido:

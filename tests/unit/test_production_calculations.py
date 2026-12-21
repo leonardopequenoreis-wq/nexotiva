@@ -50,9 +50,9 @@ def test_sum_production_by_unit():
 def test_sum_production_total_value():
     """Valida soma de valor financeiro total de lotes entregues."""
     items = [
-        DummyProduction(quantity=Decimal("10"), unit="lata", total_value=Decimal("450.00")),
-        DummyProduction(quantity=Decimal("5"), unit="lata", total_value=Decimal("225.50")),
-        DummyProduction(quantity=Decimal("20"), unit="kg", total_value=None),  # Ignora None
+        DummyProduction(quantity=Decimal(10), unit="lata", total_value=Decimal("450.00")),
+        DummyProduction(quantity=Decimal(5), unit="lata", total_value=Decimal("225.50")),
+        DummyProduction(quantity=Decimal(20), unit="kg", total_value=None),  # Ignora None
     ]
     total = sum_production_total_value(items)
     assert total == Decimal("675.50")

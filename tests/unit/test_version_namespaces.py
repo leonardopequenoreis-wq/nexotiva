@@ -52,7 +52,7 @@ def test_ver_03_genuine_v09_causal_package_classification():
 
 def test_ver_04_invalid_and_corrupt_artifacts_rejected():
     """VER-04: Envelopes malformados, tipos inválidos ou sem campos essenciais são classificados como INVALID_ARTIFACT."""
-    assert classify_sync_artifact("string_invalida") == ArtifactClassification.INVALID_ARTIFACT  # type: ignore
+    assert classify_sync_artifact("string_invalida") == ArtifactClassification.INVALID_ARTIFACT  # type: ignore[arg-type]
     assert classify_sync_artifact({}) == ArtifactClassification.INVALID_ARTIFACT
     assert classify_sync_artifact({"unknown": 123}) == ArtifactClassification.INVALID_ARTIFACT
 

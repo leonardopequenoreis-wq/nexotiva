@@ -151,11 +151,10 @@ def test_member_statement_pdf_requires_report_view_permission(test_engine, tmp_p
         role=UserRole.TECNICO,
         is_active=True,
     )
-    with SessionContext.scope_user(no_perm_user):
-        with pytest.raises(PermissionDeniedError):
-            report_svc.generate_member_statement_pdf(
-                "qualquer-id", date(2026, 11, 1), date(2026, 11, 30), tmp_path / "out.pdf"
-            )
+    with SessionContext.scope_user(no_perm_user), pytest.raises(PermissionDeniedError):
+        report_svc.generate_member_statement_pdf(
+            "qualquer-id", date(2026, 11, 1), date(2026, 11, 30), tmp_path / "out.pdf"
+        )
 
 
 def test_member_statement_pdf_rejects_missing_member(test_engine, tmp_path):

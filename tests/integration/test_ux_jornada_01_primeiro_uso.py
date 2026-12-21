@@ -198,7 +198,7 @@ def test_jornada_01_caminho_feliz_primeiro_uso_e_cinco_perfis(
     app = _qapp()
     svcs = build_application_services()
     admin_pwd = _bootstrap_admin_via_dialog(svcs)
-    monkeypatch.setattr(svcs.storage_security_service, "check_data_locations", lambda: [])
+    monkeypatch.setattr(svcs.storage_security_service, "check_data_locations", list)
 
     SessionContext.clear()
     login_admin = LoginDialog(auth_service=svcs.auth_service)
@@ -462,7 +462,7 @@ def test_inc188_j1_01_perfil_modulos_persiste_em_dois_logins_seguidos(
     app = _qapp()
     svcs = build_application_services()
     _bootstrap_admin_via_dialog(svcs)
-    monkeypatch.setattr(svcs.storage_security_service, "check_data_locations", lambda: [])
+    monkeypatch.setattr(svcs.storage_security_service, "check_data_locations", list)
 
     svcs.user_service.create_user(
         UserCreateDTO(
@@ -546,7 +546,7 @@ def test_inc188_j1_03_barra_lateral_historico_estoque_e_alerta_backup(
 
     svcs = build_application_services()
     _bootstrap_admin_via_dialog(svcs)
-    monkeypatch.setattr(svcs.storage_security_service, "check_data_locations", lambda: [])
+    monkeypatch.setattr(svcs.storage_security_service, "check_data_locations", list)
 
     svcs.member_service.create_member(MemberCreateDTO(name="Produtora Rosa", community="Ramal 1"))
 
@@ -916,7 +916,7 @@ def test_inc189_j1_08_tecnico_sem_painel_inicial_e_decisao_pendente(db_session, 
     admin = svcs.auth_service.bootstrap_first_admin(
         full_name="Admin Campo", username="admin.campo", password=_pwd("admin-c")
     )
-    monkeypatch.setattr(svcs.storage_security_service, "check_data_locations", lambda: [])
+    monkeypatch.setattr(svcs.storage_security_service, "check_data_locations", list)
 
     svcs.user_service.create_user(
         UserCreateDTO(

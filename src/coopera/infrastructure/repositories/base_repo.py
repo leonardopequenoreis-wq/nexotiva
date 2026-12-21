@@ -33,7 +33,7 @@ class BaseRepository:
             if self._session is not None:
                 try:
                     self._session.close()
-                except Exception:
+                except Exception:  # noqa: S110 - sessão antiga já invalidada; abre-se uma nova
                     pass
             self._session = get_session_factory()()
             self._session_generation = current_gen

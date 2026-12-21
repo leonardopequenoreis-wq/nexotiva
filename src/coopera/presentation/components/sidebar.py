@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import itertools
+
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtWidgets import (
     QFrame,
@@ -250,7 +252,7 @@ class Sidebar(QFrame):
         # V-06: mantém o botão Sair ao final da ordem de Tab da barra lateral,
         # evitando que o foco inicial caia sobre encerramento de sessão após o login.
         nav_btns = list(self.buttons.values())
-        for prev_btn, next_btn in zip(nav_btns, nav_btns[1:], strict=False):
+        for prev_btn, next_btn in itertools.pairwise(nav_btns):
             QWidget.setTabOrder(prev_btn, next_btn)
         if nav_btns:
             QWidget.setTabOrder(nav_btns[-1], self.btn_about)

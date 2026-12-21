@@ -85,7 +85,7 @@ def env_admin(db_session):
             password="SenhaForte#Inc200!",
         )
         SessionContext.set_current_user(admin)
-    yield services, admin
+    return services, admin
 
 
 def _assert_dialog_fits_compact_area(

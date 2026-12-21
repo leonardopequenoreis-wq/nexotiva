@@ -30,29 +30,29 @@ def test_planning_rejects_impossible_target_and_nonfinite_values():
     from coopera.domain.planning import PlanningInput, simulate
 
     with pytest.raises(ValidationError):
-        simulate(PlanningInput(quantity=Decimal("0")))
+        simulate(PlanningInput(quantity=Decimal(0)))
     with pytest.raises(ValidationError):
         simulate(PlanningInput(quantity=Decimal("NaN")))
     with pytest.raises(ValidationError):
         simulate(
             PlanningInput(
-                quantity=Decimal("1"),
-                selling_percent=Decimal("60"),
-                target_margin_percent=Decimal("40"),
+                quantity=Decimal(1),
+                selling_percent=Decimal(60),
+                target_margin_percent=Decimal(40),
             )
         )
 
 
-@pytest.mark.parametrize("receipt,payment", [(0, 0), (0, 60), (60, 0), (60, 60)])
+@pytest.mark.parametrize(("receipt", "payment"), [(0, 0), (0, 60), (60, 0), (60, 60)])
 def test_cash_agenda_conserves_result(receipt, payment):
     from coopera.domain.planning import PlanningInput, simulate
 
     values = PlanningInput(
-        quantity=Decimal("100"),
-        unit_price=Decimal("10"),
-        variable_unit_cost=Decimal("4"),
-        fixed_cost=Decimal("200"),
-        initial_cash=Decimal("50"),
+        quantity=Decimal(100),
+        unit_price=Decimal(10),
+        variable_unit_cost=Decimal(4),
+        fixed_cost=Decimal(200),
+        initial_cash=Decimal(50),
         receipt_delay_days=receipt,
         payment_delay_days=payment,
     )
@@ -61,7 +61,7 @@ def test_cash_agenda_conserves_result(receipt, payment):
     assert result.required_working_capital == (Decimal("550.00") if receipt > payment else 0)
 
 
-@pytest.mark.parametrize("selling,target", [("0", "0"), ("10", "20"), ("25", "35")])
+@pytest.mark.parametrize(("selling", "target"), [("0", "0"), ("10", "20"), ("25", "35")])
 def test_target_price_attains_requested_margin(selling, target):
     from dataclasses import replace
 

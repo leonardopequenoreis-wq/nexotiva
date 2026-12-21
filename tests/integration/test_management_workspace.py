@@ -78,7 +78,7 @@ def test_management_navigation_and_chart_empty_state(test_engine):
         window.close()
 
 
-@pytest.mark.parametrize("width,height", [(980, 620), (1280, 720), (1440, 900)])
+@pytest.mark.parametrize(("width", "height"), [(980, 620), (1280, 720), (1440, 900)])
 def test_professional_views_render_and_have_named_inputs(test_engine, width, height):
     from PySide6.QtWidgets import QApplication, QComboBox, QDateEdit, QLineEdit, QSpinBox
 
@@ -144,12 +144,12 @@ def test_chart_drilldown_keyboard_and_search_use_same_records(finance_service, t
         assert view.details.rowCount() == 2
         QTest.keyClick(view.chart, Qt.Key.Key_End)
         assert view.details.rowCount() == 1
-        assert "Serviço 2" == view.details.item(0, 1).text()
+        assert view.details.item(0, 1).text() == "Serviço 2"
         view.clear_month.click()
         view.search.setText("Serviço 1")
         app.processEvents()
         assert view.details.rowCount() == 1
-        assert "Serviço 1" == view.details.item(0, 1).text()
+        assert view.details.item(0, 1).text() == "Serviço 1"
         view.start.setDate(date(2027, 1, 1))
         view.refresh()
         assert view.report is None

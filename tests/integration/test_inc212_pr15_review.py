@@ -87,7 +87,7 @@ def test_attestation_is_blocked_while_the_sale_has_an_open_conflict(db_session, 
     sv, sale = _legacy_sale(db_session)
     repo = sv.sale_service.sale_repo
     monkeypatch.setattr(repo, "conflicting_sale_ids", lambda session=None: {sale.id})
-    with pytest.raises(ValidationError, match="conflito nesta venda.*antes de atestar"):
+    with pytest.raises(ValidationError, match=r"conflito nesta venda.*antes de atestar"):
         _attest(sv, sale.id, "500")
     assert db_session.scalar(select(func.count()).select_from(SalePaymentModel)) == 0
     monkeypatch.setattr(repo, "conflicting_sale_ids", lambda session=None: {"outra-venda"})

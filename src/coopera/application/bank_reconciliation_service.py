@@ -122,7 +122,7 @@ def _parse_flexible_date(raw: str) -> date:
         return date(int(m_ofx.group(1)), int(m_ofx.group(2)), int(m_ofx.group(3)))
     for fmt in ("%d/%m/%Y", "%Y-%m-%d", "%d-%m-%Y", "%Y/%m/%d"):
         try:
-            return datetime.strptime(txt[:10], fmt).date()
+            return datetime.strptime(txt[:10], fmt).date()  # noqa: DTZ007 - só a data do extrato
         except ValueError:
             continue
     raise ValidationError(f"Formato de data não reconhecido no extrato: '{raw}'.")

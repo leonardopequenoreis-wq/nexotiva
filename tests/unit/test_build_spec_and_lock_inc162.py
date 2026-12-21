@@ -32,8 +32,8 @@ def _entries() -> dict[str, tuple[str, list[str]]]:
     """``nome -> (versão, hashes)``; junta as linhas continuadas com barra invertida."""
     logical = re.sub(r"\\[ \t]*\r?\n[ \t]*", " ", LOCK.read_text(encoding="utf-8"))
     entries: dict[str, tuple[str, list[str]]] = {}
-    for line in logical.splitlines():
-        line = line.strip()
+    for raw_line in logical.splitlines():
+        line = raw_line.strip()
         if not line or line.startswith("#"):
             continue
         first, *options = line.split()
@@ -122,7 +122,7 @@ def _run_spec(monkeypatch) -> dict[str, dict]:
     import shutil
 
     lock = (ROOT / "requirements.lock").read_text(encoding="utf-8")
-    pins = {n.lower(): v for n, v in re.findall(r"^([A-Za-z0-9_.\-]+)==([^\s\\;]+)", lock, re.M)}
+    pins = {n.lower(): v for n, v in re.findall(r"^([A-Za-z0-9_.\-]+)==([^\s\\;]+)", lock, re.MULTILINE)}
     monkeypatch.setattr(importlib.metadata, "version", lambda name: pins[name.lower()])
     monkeypatch.setattr(shutil, "rmtree", lambda *a, **k: None)
     captured = _Captured()

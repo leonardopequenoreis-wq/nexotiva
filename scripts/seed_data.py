@@ -68,7 +68,7 @@ def seed_database() -> None:
             comunidade = DEMO_COMMUNITIES[i % len(DEMO_COMMUNITIES)]
             adm_date = base_date + timedelta(days=(i * 15))
             is_active = i <= (DEMO_MEMBER_COUNT - 2)
-            cpf = f"{i:03d}.{random.randint(100, 999):03d}.{random.randint(100, 999):03d}-00"
+            cpf = f"{i:03d}.{random.randint(100, 999):03d}.{random.randint(100, 999):03d}-00"  # noqa: S311 - dados fictícios de demonstração
 
             member = Member(
                 internal_code=codigo,

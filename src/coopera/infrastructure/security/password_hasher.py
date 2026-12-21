@@ -114,9 +114,7 @@ class PasswordHasher:
         if not (cls.MIN_SALT_BYTES <= salt_len <= cls.MAX_SALT_BYTES):
             return False
         # Custo de memória estimado pelo scrypt: 128 * r * n bytes
-        if 128 * r * n > cls.MAX_SCRYPT_MEM:
-            return False
-        return True
+        return 128 * r * n <= cls.MAX_SCRYPT_MEM
 
     @classmethod
     def verify_password(cls, raw_password: str, stored_hash: str | None) -> bool:
@@ -186,7 +184,7 @@ class PasswordHasher:
         Útil para comprovar a calibração do algoritmo na máquina de destino.
         Faixa recomendada para máquinas modestas: 30ms a 150ms.
         """
-        test_pass = "senha_de_teste_calibracao_123"
+        test_pass = "senha_de_teste_calibracao_123"  # noqa: S105 - senha fixa só para medir o tempo do scrypt
         times: list[float] = []
 
         for _ in range(iterations):

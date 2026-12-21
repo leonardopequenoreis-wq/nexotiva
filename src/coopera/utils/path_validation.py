@@ -31,7 +31,6 @@ class ConfigurationError(ValueError):
     do caminho candidato avaliado.
     """
 
-    pass
 
 
 @dataclass(frozen=True)
@@ -342,7 +341,7 @@ def validate_path_lexical(
 
     # Passo 11: LEX_TERMINACAO (terminação em espaço ou ponto)
     for comp in raw_components:
-        if comp.endswith(" ") or comp.endswith("."):
+        if comp.endswith((" ", ".")):
             raise LexicalValidationError(
                 code="LEX_TERMINACAO",
                 message="Entrada inválida: componente terminado em espaço ou ponto é proibido.",
@@ -470,9 +469,9 @@ def validate_path_lexical(
                 raw_input=raw_path,
             )
     elif purpose in SESSION_PURPOSES:
-        assert anchor_drive is not None
-        assert anchor_components is not None
-        assert expected_uuid is not None
+        assert anchor_drive is not None  # noqa: S101 - estreitamento de tipo; garantido pelo propósito de sessão
+        assert anchor_components is not None  # noqa: S101 - idem
+        assert expected_uuid is not None  # noqa: S101 - idem
 
         # Unidade deve coincidir com a da âncora
         if drive.upper() != anchor_drive.upper():

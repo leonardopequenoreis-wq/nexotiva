@@ -95,7 +95,7 @@ class BackupArchive:
                     filename = info.filename
 
                     # 2. Proteção contra Path Traversal e Zip Slip
-                    if ".." in filename or filename.startswith("/") or filename.startswith("\\"):
+                    if ".." in filename or filename.startswith(("/", "\\")):
                         raise ZipSecurityError(f"Caminho malicioso detectado no pacote: {filename}")
                     if ":" in filename:  # Drive letters (Windows)
                         raise ZipSecurityError(f"Prefixo de unidade não permitido: {filename}")
@@ -109,7 +109,7 @@ class BackupArchive:
 
                 # 4. Checagem de nomes esperados; extras só cópias de quarentena nomeadas pelo SHA-256
                 extras = set(names) - EXPECTED_ENTRIES
-                if not EXPECTED_ENTRIES <= set(names) or any(
+                if not set(names) >= EXPECTED_ENTRIES or any(
                         not QUARANTINE_MEMBER_RE.fullmatch(name) for name in extras):
                     logger.warning(
                         "Estrutura inválida no pacote de backup '%s': entradas=%s",

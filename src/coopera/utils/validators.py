@@ -64,10 +64,7 @@ def validate_cpf(cpf: str | None) -> bool:
     soma_2 = sum(int(clean[i]) * (11 - i) for i in range(10))
     resto_2 = soma_2 % 11
     digito_2 = 0 if resto_2 < 2 else 11 - resto_2
-    if digito_2 != int(clean[10]):
-        return False
-
-    return True
+    return digito_2 == int(clean[10])
 
 
 def validate_cnpj(cnpj: str | None) -> bool:
@@ -99,10 +96,7 @@ def validate_cnpj(cnpj: str | None) -> bool:
     soma_2 = sum(int(clean[i]) * weights_2[i] for i in range(13))
     resto_2 = soma_2 % 11
     digito_2 = 0 if resto_2 < 2 else 11 - resto_2
-    if digito_2 != int(clean[13]):
-        return False
-
-    return True
+    return digito_2 == int(clean[13])
 
 
 def validate_document(doc: str | None) -> bool:
@@ -121,7 +115,7 @@ _PTBR_THOUSANDS_RE = re.compile(r"^[+-]?[1-9]\d{0,2}(\.\d{3})+$")
 
 
 def _parse_numeric_decimal(
-    value: str | int | float | Decimal,
+    value: str | float | Decimal,
     *,
     quant: Decimal,
     label: str,
@@ -157,7 +151,7 @@ _MAX_MONETARY_AMOUNT = Decimal("9999999999.99")
 _MAX_QUANTITY_AMOUNT = Decimal("999999999.999")
 
 
-def parse_decimal(value: str | int | float | Decimal) -> Decimal:
+def parse_decimal(value: str | float | Decimal) -> Decimal:
     """Converte com segurança valores para Decimal monetário com 2 casas decimais.
 
     Suporta notação pt-BR com separador de milhar (ex.: 'R$ 2.000', '1.250,50')
@@ -177,7 +171,7 @@ def parse_decimal(value: str | int | float | Decimal) -> Decimal:
     return dec
 
 
-def parse_quantity(value: str | int | float | Decimal) -> Decimal:
+def parse_quantity(value: str | float | Decimal) -> Decimal:
     """Converte com segurança quantidades físicas para Decimal com 3 casas decimais.
 
     Segue a mesma convenção pt-BR de ``parse_decimal`` para separadores de milhar

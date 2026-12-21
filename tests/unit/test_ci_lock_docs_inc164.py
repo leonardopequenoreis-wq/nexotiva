@@ -35,7 +35,7 @@ def _norm(name: str) -> str:
 
 def _locked_versions() -> dict[str, str]:
     text = LOCK.read_text(encoding="utf-8")
-    return {_norm(n): v for n, v in re.findall(r"^([A-Za-z0-9_.\-]+)==([^\s\\]+)", text, re.M)}
+    return {_norm(n): v for n, v in re.findall(r"^([A-Za-z0-9_.\-]+)==([^\s\\]+)", text, re.MULTILINE)}
 
 
 # --- CI ------------------------------------------------------------------------------------
@@ -56,7 +56,7 @@ def test_both_ci_jobs_install_exactly_the_hashed_lock():
 def test_the_project_itself_is_installed_without_resolving_dependencies():
     commands = _run_lines(_job("synthetic-tests"))
     # Sem isolamento de build: o setuptools usado também vem do lock, nada é baixado sem trava.
-    assert re.search(r"pip install --no-deps --no-build-isolation \.\s*$", commands, re.M)
+    assert re.search(r"pip install --no-deps --no-build-isolation \.\s*$", commands, re.MULTILINE)
     lock_at = commands.index("--require-hashes -r requirements.lock")
     assert lock_at < commands.index("--no-deps --no-build-isolation ."), "o lock precisa vir antes"
 
@@ -115,7 +115,7 @@ def test_third_party_notice_lists_every_runtime_package_at_the_locked_version():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     notice = (ROOT / "LICENSES" / "THIRD_PARTY.txt").read_text(encoding="utf-8")
-    listed = {_norm(n): v for n, v in re.findall(r"^  - (\S+) (\S+) \|", notice, re.M)}
+    listed = {_norm(n): v for n, v in re.findall(r"^  - (\S+) (\S+) \|", notice, re.MULTILINE)}
     locked = _locked_versions()
     for package in module.RUNTIME_PACKAGES:
         key = _norm(package)
@@ -148,4 +148,4 @@ def test_readme_build_and_upgrade_instructions_match_the_product():
 def test_roadmap_marks_the_current_version():
     roadmap = (ROOT / "docs" / "roadmap.md").read_text(encoding="utf-8")
     assert "VERSÃO 0.1 — Fundação e Fluxos Centrais (Atual)" not in roadmap
-    assert re.search(r"^### \[x\] VERSÃO 0\.9\.1.*0\.9\.4.*\(Atual\)", roadmap, re.M)
+    assert re.search(r"^### \[x\] VERSÃO 0\.9\.1.*0\.9\.4.*\(Atual\)", roadmap, re.MULTILINE)

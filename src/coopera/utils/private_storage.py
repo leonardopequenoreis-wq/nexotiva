@@ -369,7 +369,7 @@ def describe_exposure(path: Path) -> list[str]:
         kind = _drive_type(path)
     except OSError:
         kind = 0
-    if kind == _DRIVE_REMOVABLE or kind == _DRIVE_CDROM:
+    if kind in (_DRIVE_REMOVABLE, _DRIVE_CDROM):
         problems.append(
             "A pasta de dados está num dispositivo removível (pen drive ou cartão). "
             "Se ele for perdido, qualquer pessoa pode ler os dados."

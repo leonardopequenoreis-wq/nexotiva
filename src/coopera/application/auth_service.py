@@ -250,7 +250,7 @@ class AuthService:
                     user_id=current.id,
                     details={"username": current.username},
                 )
-            except Exception:
+            except Exception:  # noqa: S110 - falha ao auditar o logout não impede sair
                 pass
         SessionContext.clear()
 

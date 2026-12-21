@@ -160,8 +160,8 @@ class ConfirmRestoreDialog(QDialog):
             ("Cooperados", f"{members_count} {plural(members_count, 'cadastro', 'cadastros')}"),
             (
                 "Produção e Vendas",
-                f"{prod_count} {plural(prod_count, 'entrega', 'entregas')} | "
-                f"{sales_count} {plural(sales_count, 'venda', 'vendas')}",
+                (f"{prod_count} {plural(prod_count, 'entrega', 'entregas')} | "
+                f"{sales_count} {plural(sales_count, 'venda', 'vendas')}"),
             ),
             ("Origem da Cópia", origin_label),
         ]

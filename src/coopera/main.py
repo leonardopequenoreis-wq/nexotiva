@@ -26,17 +26,17 @@ def _prepare_cli_streams() -> None:
             kernel32 = getattr(ctypes, "windll", None)
             if kernel32 is not None and kernel32.kernel32.AttachConsole(-1):
                 if sys.stdout is None:
-                    sys.stdout = open("CONOUT$", "w", encoding="utf-8", errors="replace")
+                    sys.stdout = open("CONOUT$", "w", encoding="utf-8", errors="replace")  # noqa: SIM115 - fica aberto como stdout do processo
                 if sys.stderr is None:
-                    sys.stderr = open("CONOUT$", "w", encoding="utf-8", errors="replace")
-        except Exception:
+                    sys.stderr = open("CONOUT$", "w", encoding="utf-8", errors="replace")  # noqa: SIM115 - fica aberto como stderr do processo
+        except Exception:  # noqa: S110 - sem console anexado, segue sem saída de texto
             pass
 
     for stream in (sys.stdout, sys.stderr):
         if stream is not None and hasattr(stream, "reconfigure"):
             try:
                 stream.reconfigure(encoding="utf-8", errors="replace")
-            except Exception:
+            except Exception:  # noqa: S110 - fluxo sem reconfigure mantém a codificação atual
                 pass
 
 
@@ -97,7 +97,7 @@ def main() -> None:
             sys.exit(0)
         except Exception as exc:
             msg = f"Erro ao provisionar/migrar banco de dados {config.app_name}: {exc}"
-            logger.error(msg)
+            logger.error(msg)  # noqa: TRY400 - a mensagem já traz a causa; sem rastreamento no log
             _write_stream(sys.stderr, msg + "\n")
             sys.exit(1)
 

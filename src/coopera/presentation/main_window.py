@@ -323,7 +323,7 @@ class MainWindow(QMainWindow):
             self.set_authenticated_operator(admin_dto)
             return True
 
-        elif status == "INCONSISTENT":
+        if status == "INCONSISTENT":
             # Banco com usuários mas sem nenhum Administrador ativo
             QMessageBox.critical(
                 self,

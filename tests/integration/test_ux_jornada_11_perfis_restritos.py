@@ -224,7 +224,7 @@ def _switch_operator_via_real_logout_and_login(
 def _seed_cooperative_scenario(monkeypatch, tmp_path: Path) -> dict:
     """Cria cooperativa sintética completa com os 5 perfis e todos os módulos populados."""
     svcs: AppServices = build_application_services()
-    monkeypatch.setattr(svcs.storage_security_service, "check_data_locations", lambda: [])
+    monkeypatch.setattr(svcs.storage_security_service, "check_data_locations", list)
 
     # 1. Cinco operadores reais no banco, sem troca pendente de senha
     SessionContext.clear()
@@ -1442,7 +1442,7 @@ def test_j11_desvios_rbac_servicos_atalhos_teclado_e_duplo_clique(db_session, tm
         with pytest.raises(PermissionDeniedError):
             svcs.user_service.list_users()
         with pytest.raises(PermissionDeniedError):
-            StorageSecurityService(locations=lambda: []).check_data_locations()
+            StorageSecurityService(locations=list).check_data_locations()
     finally:
         _cleanup_widget(window)
 

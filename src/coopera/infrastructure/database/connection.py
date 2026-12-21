@@ -123,7 +123,7 @@ class CrossProcessDatabaseLock:
     def try_acquire(self) -> bool:
         """Tenta adquirir o lock sem bloquear; retorna False se outro processo detiver lock incompatível."""
         self.lock_path.parent.mkdir(parents=True, exist_ok=True)
-        fh = open(self.lock_path, "a+b")
+        fh = open(self.lock_path, "a+b")  # noqa: SIM115 - o arquivo de trava fica aberto enquanto durar o lock
         try:
             fh.seek(0, os.SEEK_END)
             if fh.tell() == 0:
@@ -203,7 +203,6 @@ def _resolve_sqlite_file_from_url(url: str) -> Path | None:
 
 class Base(DeclarativeBase):
     """Classe base declarativa do SQLAlchemy."""
-    pass
 
 
 class MaintenanceState(str, Enum):
@@ -233,7 +232,7 @@ def create_db_engine(db_url: str | None = None) -> Engine:
     def _set_sqlite_pragma(dbapi_connection: Any, connection_record: Any) -> None:
         try:
             dbapi_connection.create_function("lower", 1, lambda s: s.lower() if s is not None else None)
-        except Exception:
+        except Exception:  # noqa: S110 - sem a função lower própria, o SQLite usa a nativa
             pass
         cursor = dbapi_connection.cursor()
         cursor.execute("PRAGMA foreign_keys=ON")
@@ -441,7 +440,7 @@ class DatabaseManager:
             bind = session.get_bind()
             if bind is not None and hasattr(bind, "url"):
                 return _resolve_sqlite_file_from_url(str(bind.url))
-        except Exception:
+        except Exception:  # noqa: S110 - sem bind resolvido, usa a URL ativa abaixo
             pass
         return _resolve_sqlite_file_from_url(cls._active_db_url or config.database_url)
 
@@ -491,7 +490,7 @@ class DatabaseManager:
             for eng in engines_to_dispose:
                 try:
                     eng.dispose(close=True)
-                except Exception:
+                except Exception:  # noqa: S110 - descarte de engine de melhor esforço no encerramento
                     pass
             cls._known_engines.clear()
             cls._engine = None

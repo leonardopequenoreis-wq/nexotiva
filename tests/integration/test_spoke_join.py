@@ -148,7 +148,8 @@ def test_join_adopts_snapshot_pairs_both_sides_and_sync_resumes(db_session, join
     issued_audit = _audits(db_session, "JOIN_PACKAGE_ISSUED")[-1]
     assert issued_audit["spoke_device_id"] == NEW and issued_audit["entities_count"] == SNAPSHOT
     assert code_raw not in json.dumps(issued_audit) and issued.join_code not in json.dumps(issued_audit)
-    package_bytes = open(issued.package_path, "rb").read()
+    with open(issued.package_path, "rb") as package_file:
+        package_bytes = package_file.read()
     assert code_raw.encode() not in package_bytes and issued.join_code.encode() not in package_bytes
     with zipfile.ZipFile(issued.package_path) as zf:
         assert code_raw.encode() not in zf.read("join.json") + zf.read("manifest.json")
