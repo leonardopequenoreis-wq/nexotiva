@@ -12,6 +12,7 @@ Este arquivo resume, para quem usa o Nexotiva, o que muda em cada versão e o qu
 - Correção: CPF, CNPJ e documento do comprador aceitam só os dígitos 0 a 9. Antes, um CPF digitado com dígitos de outros sistemas de escrita (arábicos, de largura total) passava na validação e escapava da checagem de duplicidade e da busca.
 - Correção: a coleta de lixo do Python passa a rodar só na thread da interface. Antes ela podia rodar durante a cópia de segurança e a restauração, em segundo plano, e destruir telas fechadas fora da thread do Qt, com risco de o programa fechar sozinho no meio da restauração.
 - Ao cancelar uma venda que já tem recebimento registrado, a confirmação mostra o valor recebido e avisa que ele continua no caixa até um Gestor ou Administrador estornar a baixa.
+- Correção: nas telas de baixas e nas dicas das tabelas, observações, motivos, comprovantes, nomes e descrições aparecem como texto simples. Um texto com marcação (por exemplo <b>) não muda mais de cor nem de estilo.
 
 ## [0.9.4] — dezembro de 2026
 

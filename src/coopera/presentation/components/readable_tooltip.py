@@ -15,6 +15,7 @@ from __future__ import annotations
 import html
 
 from PySide6.QtCore import QEvent, QObject
+from PySide6.QtGui import Qt as QtGuiNamespace
 from PySide6.QtWidgets import QApplication, QWidget
 
 from coopera.presentation.styles.tokens import ACTIVE_THEME, ThemeSpec
@@ -41,6 +42,21 @@ def tooltip_stylesheet(theme: ThemeSpec = ACTIVE_THEME) -> str:
 def as_wrapped_tooltip(text: str) -> str:
     """Devolve o texto como balão formatado, para o Qt quebrar a linha na largura da janela."""
     return f"<qt>{html.escape(text, quote=False)}</qt>"
+
+
+def plain_tooltip(text: str) -> str:
+    """Garante que o balão mostre ``text`` como texto simples (R5-04, 21/12/2026).
+
+    O balão do Qt decide sozinho se o texto é formatado (``Qt.mightBeRichText``): um nome, uma
+    observação ou um motivo com ``<b>`` ou ``<span style=...>``, digitado aqui ou vindo de outra
+    estação, aparecia com cores e negrito numa tela de conferência. Quando o Qt trataria o texto
+    como formatado, ele é escapado (as quebras de linha viram ``<br>``); senão, volta igual, e o Qt
+    já o mostra como texto simples.
+    """
+    if not QtGuiNamespace.mightBeRichText(text):
+        return text
+    escaped = html.escape(text, quote=False).replace("\n", "<br>")
+    return f"<qt>{escaped}</qt>"
 
 
 class _ReadableToolTipFilter(QObject):

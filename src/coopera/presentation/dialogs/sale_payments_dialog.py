@@ -39,6 +39,7 @@ from coopera.domain.device_identity import domain_error_title
 from coopera.domain.exceptions import CooperaDomainError
 from coopera.domain.value_objects import Permission
 from coopera.presentation.components.action_state import set_action_state
+from coopera.presentation.components.readable_tooltip import plain_tooltip
 from coopera.presentation.components.table_utils import (
     configure_responsive_table,
     finalize_table_display,
@@ -65,6 +66,7 @@ class ReasonDialog(QDialog):
         self.setWindowTitle(title)
         layout = QVBoxLayout(self)
         text = QLabel(explanation)
+        text.setTextFormat(Qt.TextFormat.PlainText)
         text.setWordWrap(True)
         layout.addWidget(text)
         form = QFormLayout()
@@ -129,6 +131,7 @@ class AttestLegacyBalanceDialog(QDialog):
             "foram registradas antes do livro de baixas e o sistema não sabe quanto já foi recebido. "
             "Confira as evidências e informe o total recebido até hoje."
         )
+        intro.setTextFormat(Qt.TextFormat.PlainText)  # R5-04: nome do comprador
         intro.setWordWrap(True)
         layout.addWidget(intro)
         cash = "\n".join(e.formatted for e in evidence.cash_entries) or "Nenhuma entrada de caixa cita esta venda."
@@ -136,16 +139,19 @@ class AttestLegacyBalanceDialog(QDialog):
             f"Entradas de caixa que citam a venda (soma {format_currency(evidence.cash_total)}; a soma pode "
             f"incluir baixas já estornadas, confira antes de informar):\n{cash}"
         )
+        self.lbl_cash.setTextFormat(Qt.TextFormat.PlainText)  # R5-04: descrições do caixa
         self.lbl_cash.setWordWrap(True)
         layout.addWidget(self.lbl_cash)
         audit = "\n".join(evidence.audit_lines) or "Nenhum registro de baixa antiga na auditoria."
         self.lbl_audit = QLabel(f"Auditoria das baixas antigas:\n{audit}")
+        self.lbl_audit.setTextFormat(Qt.TextFormat.PlainText)
         self.lbl_audit.setWordWrap(True)
         layout.addWidget(self.lbl_audit)
         self.lbl_ledger = QLabel(
             f"Baixas do livro ainda válidas: {format_currency(evidence.ledger_paid)}. Elas já fazem parte "
             "do total recebido até hoje e não serão somadas de novo."
         )
+        self.lbl_ledger.setTextFormat(Qt.TextFormat.PlainText)
         self.lbl_ledger.setWordWrap(True)
         self.lbl_ledger.setVisible(evidence.ledger_paid > 0)
         layout.addWidget(self.lbl_ledger)
@@ -227,9 +233,11 @@ class SalePaymentsDialog(QDialog):
     def _init_ui(self) -> None:
         layout = QVBoxLayout(self)
         self.lbl_summary = QLabel()
+        self.lbl_summary.setTextFormat(Qt.TextFormat.PlainText)
         self.lbl_summary.setWordWrap(True)
         layout.addWidget(self.lbl_summary)
         self.lbl_alert = QLabel()
+        self.lbl_alert.setTextFormat(Qt.TextFormat.PlainText)
         self.lbl_alert.setWordWrap(True)
         self.lbl_alert.setStyleSheet(f"color: {palette.expense_red}; font-weight: 600;")
         layout.addWidget(self.lbl_alert)
@@ -334,7 +342,7 @@ class SalePaymentsDialog(QDialog):
                         item.setForeground(QColor(palette.expense_red))
                     # Inc 216: origem e motivo do atestado, que a outra estação não vê na auditoria.
                     if tips:
-                        item.setToolTip("\n".join(tips))
+                        item.setToolTip(plain_tooltip("\n".join(tips)))
                 self.table.setItem(row, col, item)
         self.lbl_empty.setVisible(not entries)
         finalize_table_display(self.table)
