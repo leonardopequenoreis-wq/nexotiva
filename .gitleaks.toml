@@ -1,10 +1,11 @@
-# Gitleaks — configuração do Nexotiva (Inc 174).
+# Gitleaks — configuração do Nexotiva (Inc 174; estreitada em 21/12/2026, R5-10).
 # Usa todas as regras padrão do Gitleaks e abre uma única exceção, estreita:
-# a regra genérica "generic-api-key" não vale dentro de tests/, onde as senhas são
-# sintéticas (usuários de teste) e "key = RFC7515_ES256_TEST_VECTOR" é o vetor público
-# da RFC 7515. Triagem de 13/12/2026: as 59 ocorrências do histórico eram desses dois tipos.
-# As regras específicas (chaves AWS, GitHub, chaves privadas PEM etc.) continuam valendo
-# também nos testes, e a regra genérica continua valendo em todo o resto do repositório.
+# a regra genérica "generic-api-key" deixa passar, só dentro de tests/ e só com estes
+# valores, as senhas sintéticas dos usuários de teste (sempre com "senha" ou "errada",
+# em minúsculas e hífens) e o vetor público "RFC7515_ES256_TEST_VECTOR" da RFC 7515.
+# Antes a exceção valia para qualquer valor em tests/: um segredo genérico real colado num
+# teste passaria. As regras específicas (chaves AWS, GitHub, chaves privadas PEM etc.) e a
+# regra genérica para qualquer outro valor continuam valendo em todo o repositório.
 
 [extend]
 useDefault = true
@@ -12,4 +13,11 @@ useDefault = true
 [[allowlists]]
 description = "Senhas sintéticas e vetor público da RFC 7515 nos testes"
 targetRules = ["generic-api-key"]
+condition = "AND"
 paths = ["^tests/"]
+regexTarget = "secret"
+regexes = [
+  '''^[a-z0-9-]*(?:senha|errada)[a-z0-9-]*$''',
+  '''^MinhaSenhaSecreta123$''',
+  '''^RFC7515_ES256_TEST_VECTOR$''',
+]

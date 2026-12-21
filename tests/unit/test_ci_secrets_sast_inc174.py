@@ -67,7 +67,14 @@ def test_gitleaks_exception_is_narrow():
     only = allowlists[0]
     assert only["targetRules"] == ["generic-api-key"]
     assert only["paths"] == ["^tests/"]
-    assert set(only) <= {"description", "targetRules", "paths"}
+    # R5-10 (21/12/2026): caminho E valor; um segredo genérico qualquer em tests/ é acusado.
+    assert only["condition"] == "AND"
+    assert only["regexTarget"] == "secret"
+    regexes = [re.compile(r) for r in only["regexes"]]
+    assert all(r.pattern.startswith("^") and r.pattern.endswith("$") for r in regexes)
+    assert any(r.search("senha-temp-12345") for r in regexes)
+    assert not any(r.search("Zx9Qw7Rt5Yu3Io1Pa8Sd6Fg4Hj2Kl0Mn") for r in regexes)
+    assert set(only) <= {"description", "targetRules", "paths", "condition", "regexTarget", "regexes"}
 
 
 def test_every_action_in_the_new_job_is_pinned_by_commit_sha():
