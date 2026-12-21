@@ -70,6 +70,9 @@ def test_fuzz_dependency_is_pinned_by_hash_and_installed_without_resolving():
         "00000000000000",
         "١٢٣",
         "５２９９８２２４７２５",
+        "٥٢٩.٩٨٢.٢٤٧-٢٥",
+        "529.98２.247-25",
+        "११.२२२.३३३/०००१-८१",
         "cpf:",
         "\x00\x7f\u202e",
         "9" * 64,
@@ -77,6 +80,14 @@ def test_fuzz_dependency_is_pinned_by_hash_and_installed_without_resolving():
 )
 def test_document_properties_hold_on_edge_cases(text, monkeypatch):
     _load("fuzz_documentos", monkeypatch).check_document_text(text)
+
+
+def test_document_property_catches_validator_accepting_foreign_digits(monkeypatch):
+    """A propriedade detecta o defeito antigo: validador que aceita dígito fora de 0-9."""
+    module = _load("fuzz_documentos", monkeypatch)
+    monkeypatch.setattr(module, "validate_cpf", lambda _text: True)
+    with pytest.raises(AssertionError, match="fora de 0-9"):
+        module.check_document_text("٥٢٩.٩٨٢.٢٤٧-٢٥")
 
 
 @pytest.mark.parametrize(

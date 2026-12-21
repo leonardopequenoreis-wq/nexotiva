@@ -5,7 +5,21 @@ import unicodedata
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 _CPF_PREFIX_RE = re.compile(r"^\s*cpf\s*:?\s*", re.IGNORECASE)
-_CPF_ALLOWED_CHARS_RE = re.compile(r"^[\d.\-/\s]+$")
+# Só dígitos ASCII (0-9). ``\d`` aceitaria também dígitos de outros sistemas de escrita
+# (arábicos, de largura total, devanágari...), que ``int()`` converte sem erro: um CPF
+# digitado assim passaria na validação e escaparia da checagem de duplicidade e da busca.
+_CPF_ALLOWED_CHARS_RE = re.compile(r"^[0-9.\-/\s]+$")
+_NON_ASCII_DIGIT_RE = re.compile(r"[^0-9]")
+
+
+def _ascii_digits(text: str) -> str:
+    """Mantém só os dígitos ASCII 0-9 do texto."""
+    return _NON_ASCII_DIGIT_RE.sub("", text)
+
+
+def has_non_ascii_digit(text: str | None) -> bool:
+    """Indica se o texto tem algum dígito fora de 0-9 (ex.: ``٥``, ``５``, ``५``)."""
+    return any(ch.isdigit() and not ("0" <= ch <= "9") for ch in text or "")
 
 
 def normalize_cpf_digits(cpf: str | None) -> str | None:
@@ -19,7 +33,7 @@ def normalize_cpf_digits(cpf: str | None) -> str | None:
     cleaned = _CPF_PREFIX_RE.sub("", cpf.strip())
     if not cleaned or not _CPF_ALLOWED_CHARS_RE.fullmatch(cleaned):
         return None
-    digits = re.sub(r"\D", "", cleaned)
+    digits = _ascii_digits(cleaned)
     return digits if len(digits) == 11 else None
 
 
@@ -33,7 +47,7 @@ def extract_cpf_query_digits(query: str | None) -> str:
     cleaned = _CPF_PREFIX_RE.sub("", query.strip())
     if not cleaned or not _CPF_ALLOWED_CHARS_RE.fullmatch(cleaned):
         return ""
-    return re.sub(r"\D", "", cleaned)
+    return _ascii_digits(cleaned)
 
 
 def validate_cpf(cpf: str | None) -> bool:
@@ -74,8 +88,10 @@ def validate_cnpj(cnpj: str | None) -> bool:
     """
     if not cnpj:
         return True
+    if has_non_ascii_digit(cnpj):
+        return False
 
-    clean = re.sub(r"\D", "", cnpj)
+    clean = _ascii_digits(cnpj)
     if len(clean) != 14:
         return False
 
@@ -103,7 +119,9 @@ def validate_document(doc: str | None) -> bool:
     """Valida CPF (11 dígitos) ou CNPJ (14 dígitos)."""
     if not doc:
         return True
-    clean = re.sub(r"\D", "", doc)
+    if has_non_ascii_digit(doc):
+        return False
+    clean = _ascii_digits(doc)
     if len(clean) == 11:
         return validate_cpf(clean)
     if len(clean) == 14:
