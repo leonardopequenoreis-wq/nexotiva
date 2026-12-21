@@ -54,16 +54,29 @@ _SQL_BLOCK_COMMENT = r"/\*[^*]*\*+(?:[^/*][^*]*\*+)*/"
 _SQL_LEADING_COMMENTS = rf"^\s*(?:--[^\n]*\n\s*|{_SQL_BLOCK_COMMENT}\s*)*"
 _DML_LEADING_PATTERN = re.compile(
     _SQL_LEADING_COMMENTS
-    + r"(INSERT|UPDATE|DELETE|REPLACE|CREATE|ALTER|DROP|BEGIN\s+(?:IMMEDIATE|EXCLUSIVE))\b",
+    + r"(?:(?:INSERT|UPDATE|DELETE|REPLACE|CREATE|ALTER|DROP|BEGIN\s+(?:IMMEDIATE|EXCLUSIVE)"
+    # R5-08 (21/12/2026): VACUUM, ATTACH e PRAGMA de escrita na forma "nome = valor".
+    + r"|VACUUM|ATTACH)\b|PRAGMA\s+(?:\w+\s*\.\s*)?\w+\s*=)",
     re.IGNORECASE,
 )
 _CTE_LEADING_PATTERN = re.compile(_SQL_LEADING_COMMENTS + r"WITH\b", re.IGNORECASE)
-_SQL_COMMENT_OR_STRING_PATTERN = re.compile(rf"--[^\n]*|{_SQL_BLOCK_COMMENT}|'(?:''|[^'])*'")
+# Texto entre aspas simples e identificador entre aspas duplas são consumidos antes dos comentários
+# que comecem depois deles: '--' dentro de "x" não esconde o resto da instrução (R5-08).
+_SQL_COMMENT_OR_STRING_PATTERN = re.compile(
+    rf"'(?:''|[^'])*'|\"(?:\"\"|[^\"])*\"|--[^\n]*|{_SQL_BLOCK_COMMENT}"
+)
 _CTE_WRITE_KEYWORD_PATTERN = re.compile(r"\b(INSERT|UPDATE|DELETE|REPLACE)\b", re.IGNORECASE)
 
 
 def _is_write_sql_statement(statement: str) -> bool:
-    """Classifica se uma instrução SQL textual (incluindo CTEs com WITH) realiza escrita."""
+    """Classifica se uma instrução SQL textual (incluindo CTEs com WITH) realiza escrita.
+
+    Cobre o DML e o DDL gerados pelo ORM, ``BEGIN IMMEDIATE/EXCLUSIVE``, ``PRAGMA nome = valor``,
+    ``VACUUM`` e ``ATTACH`` (R5-08). Não cobre ``PRAGMA nome(valor)``, que o SQLite também aceita
+    para alguns ajustes: o aplicativo não usa essa forma fora da conexão e da manutenção, que não
+    passam por esta trava. ``BEGIN`` simples e ``SAVEPOINT`` não escrevem; a escrita que vier
+    depois deles é que é classificada.
+    """
     if not statement:
         return False
     if _DML_LEADING_PATTERN.match(statement):
