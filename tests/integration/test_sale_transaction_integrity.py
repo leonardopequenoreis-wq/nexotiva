@@ -118,11 +118,11 @@ def _sale_setup_with_product():
     return sale_service, inventory_service, buyer, product
 
 
-def _sale_request(buyer, product, qty="3.000"):
+def _sale_request(buyer, product, qty="3.000", payment_status=PaymentStatus.PAID):
     return SaleCreateDTO(
         buyer_id=buyer.id,
         sale_date=date.today(),
-        payment_status=PaymentStatus.PAID,
+        payment_status=payment_status,
         items=[
             SaleItemCreateDTO(
                 product_id=product.id,
@@ -435,11 +435,12 @@ def test_atomic_cancellation_and_duplicate_reversal_prevention(clean_environment
         )
     )
 
-    # Venda de 4 unidades -> saldo 6
+    # Venda de 4 unidades -> saldo 6. A prazo: pela decisão D1 (21/12/2026), a venda paga só é
+    # cancelada depois do estorno da baixa (coberto em test_inc219_decisoes_a1_a4).
     sale_dto = SaleCreateDTO(
         buyer_id=buyer.id,
         sale_date=date.today(),
-        payment_status=PaymentStatus.PAID,
+        payment_status=PaymentStatus.PENDING,
         items=[
             SaleItemCreateDTO(
                 product_id=prod.id,
@@ -935,7 +936,7 @@ def test_ven04_create_sale_projection_failure_rolls_back(clean_environment):
 def test_ven04_cancel_projection_failure_rolls_back(clean_environment):
     """Se o DTO do cancelamento falhar, status e estorno devem ser revertidos."""
     sale_service, inventory_service, buyer, product = _sale_setup_with_product()
-    sale = sale_service.create_sale(_sale_request(buyer, product))
+    sale = sale_service.create_sale(_sale_request(buyer, product, payment_status=PaymentStatus.PENDING))
     before = _committed_snapshot(clean_environment)
 
     with patch.object(sale_service, "_to_dto", side_effect=RuntimeError("Falha simulada na projecao do cancelamento")):
@@ -1030,7 +1031,7 @@ def test_rollback_on_outbox_event_failure(clean_environment):
 def test_concurrent_cancellations_single_reversal(clean_environment):
     """Cancelamentos concorrentes disputam um unico writer lock e estornam uma vez."""
     sale_service, inventory_service, buyer, product = _sale_setup_with_product()
-    sale = sale_service.create_sale(_sale_request(buyer, product))
+    sale = sale_service.create_sale(_sale_request(buyer, product, payment_status=PaymentStatus.PENDING))
     assert inventory_service.get_product_balance(product.id).balance == Decimal("17.000")
     before = _committed_snapshot(clean_environment)
     current_user = SessionContext.get_current_user()

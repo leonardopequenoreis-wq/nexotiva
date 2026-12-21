@@ -1,5 +1,7 @@
 """Repositório de persistência para vendas e itens de venda da cooperativa."""
 
+import hashlib
+import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
@@ -36,6 +38,18 @@ from coopera.infrastructure.database.models import (
 from coopera.infrastructure.repositories.base_repo import BaseRepository
 
 SALE_PAYMENT_ATTESTED = "ATTESTED"
+
+
+def duplicate_reversal_compensation_id(reversal_id: str) -> str:
+    """Identificador da entrada que compensa um estorno duplicado (decisão D3, 21/12/2026).
+
+    Derivado do estorno, no formato UUID v4 canônico que a sincronização exige: duas estações que
+    compensem o mesmo estorno geram o mesmo lançamento, e a troca de pacotes acusa o encontro em vez
+    de somar duas compensações. Também é por ele que se sabe se um estorno já foi compensado, sem
+    coluna nova.
+    """
+    digest = hashlib.sha256(f"nexotiva:compensacao-estorno-duplicado:{reversal_id}".encode()).digest()
+    return str(uuid.UUID(bytes=digest[:16], version=4))
 
 
 @dataclass
@@ -136,7 +150,8 @@ class SaleRepository(BaseRepository):
         DECISÃO PENDENTE: depois de uma adesão, a estação nova recebe todas as baixas com o
         ``device_id`` da principal (o retrato não leva esse campo), e duas baixas iguais de estações
         diferentes deixam de ser apontadas lá. Guardar uma origem imutável exige nova coluna e
-        migração (revisão do PR #14).
+        migração (revisão do PR #14). Decisão D6 (21/12/2026): fazer junto com a próxima revisão do
+        esquema, antes de liberar a segunda estação.
         """
         groups: dict[tuple, list] = {}
         for p in payments:
@@ -187,6 +202,7 @@ class SaleRepository(BaseRepository):
             for sale_id in sale_ids
         }
         by_sale: dict[str, list[LedgerPayment]] = {}
+        multi_reversed: dict[str, str] = {}  # baixa estornada mais de uma vez -> venda
         for start in range(0, len(sale_ids), 500):
             rows = sess.execute(
                 cls._payment_rows_stmt().where(SalePaymentModel.sale_id.in_(sale_ids[start:start + 500]))
@@ -196,12 +212,16 @@ class SaleRepository(BaseRepository):
                 by_sale.setdefault(model.sale_id, []).append(item)
                 entry = totals[model.sale_id]
                 if reversal_count > 1:
-                    entry["duplicate_reversal"] = True
+                    multi_reversed[model.id] = model.sale_id
                 if not item.reversed:
                     entry["ledger_paid"] += item.amount
                     entry["ledger_count"] += 1
                     if item.kind == SALE_PAYMENT_ATTESTED:
                         entry["attested_count"] += 1
+        if multi_reversed:
+            pending = cls._uncompensated_duplicate_reversals(sess, cls._reversals_of(sess, list(multi_reversed)))
+            for payment_id in pending:
+                totals[multi_reversed[payment_id]]["duplicate_reversal"] = True
         suspects = {sale_id: cls.duplicate_pairs(items) for sale_id, items in by_sale.items()}
         suspects = {sale_id: pairs for sale_id, pairs in suspects.items() if pairs}
         if suspects:
@@ -209,6 +229,57 @@ class SaleRepository(BaseRepository):
             for sale_id, pairs in suspects.items():
                 totals[sale_id]["possible_duplicate"] = bool(pairs - reviewed.get(sale_id, set()))
         return totals
+
+    @staticmethod
+    def _reversals_of(sess: Session, payment_ids: list[str]) -> dict[str, list]:
+        found: dict[str, list] = {}
+        for start in range(0, len(payment_ids), 500):
+            for rev in sess.scalars(
+                select(SalePaymentReversalModel).where(
+                    SalePaymentReversalModel.payment_id.in_(payment_ids[start:start + 500]),
+                    SalePaymentReversalModel.deleted_at.is_(None),
+                )
+            ):
+                found.setdefault(rev.payment_id, []).append(rev)
+        return found
+
+    @staticmethod
+    def _uncompensated_duplicate_reversals(sess: Session, reversals_by_payment: dict[str, list]) -> dict[str, list]:
+        """Estornos duplicados que tiraram dinheiro do caixa e ainda não foram compensados (D3).
+
+        Regra: de cada baixa, vale o estorno de menor identificador (escolha igual em qualquer
+        estação); os demais são duplicados. Só o duplicado com saída de caixa
+        (``financial_transaction_id``) pede compensação: sem saída, o caixa não mudou e o recebido já
+        conta a baixa como estornada uma vez só. Compensado = existe, sem exclusão, o lançamento de
+        identificador ``duplicate_reversal_compensation_id(estorno)``.
+        """
+        extras = {
+            payment_id: [r for r in sorted(revs, key=lambda r: r.id)[1:] if r.financial_transaction_id is not None]
+            for payment_id, revs in reversals_by_payment.items()
+        }
+        wanted = [duplicate_reversal_compensation_id(r.id) for revs in extras.values() for r in revs]
+        existing: set[str] = set()
+        for start in range(0, len(wanted), 500):
+            existing.update(
+                sess.scalars(
+                    select(FinancialTransactionModel.id).where(
+                        FinancialTransactionModel.id.in_(wanted[start:start + 500]),
+                        FinancialTransactionModel.deleted_at.is_(None),
+                    )
+                )
+            )
+        pending = {
+            payment_id: [r for r in revs if duplicate_reversal_compensation_id(r.id) not in existing]
+            for payment_id, revs in extras.items()
+        }
+        return {payment_id: revs for payment_id, revs in pending.items() if revs}
+
+    def pending_duplicate_reversals(self, payment: "LedgerPayment", session: Session | None = None) -> list:
+        """Estornos duplicados da baixa (já carregada por ``list_ledger``) que pedem compensação."""
+        if len(payment.reversals) < 2:
+            return []
+        sess = self._get_session(session)
+        return self._uncompensated_duplicate_reversals(sess, {payment.id: payment.reversals}).get(payment.id, [])
 
     def list_ledger(self, sale_id: str, session: Session | None = None) -> list["LedgerPayment"]:
         """Baixas de uma venda, mais antigas primeiro, com os estornos de cada uma."""

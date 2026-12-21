@@ -49,7 +49,11 @@ from coopera.infrastructure.repositories.buyer_repo import BuyerRepository
 from coopera.infrastructure.repositories.finance_repo import FinanceRepository
 from coopera.infrastructure.repositories.inventory_repo import InventoryRepository
 from coopera.infrastructure.repositories.product_repo import ProductRepository
-from coopera.infrastructure.repositories.sale_repo import SALE_PAYMENT_ATTESTED, SaleRepository
+from coopera.infrastructure.repositories.sale_repo import (
+    SALE_PAYMENT_ATTESTED,
+    SaleRepository,
+    duplicate_reversal_compensation_id,
+)
 from coopera.utils.formatting import format_currency, format_local_datetime
 from coopera.utils.validators import parse_decimal, parse_quantity
 
@@ -664,6 +668,7 @@ class SaleService:
                     recorded_in_finance=p.financial_transaction_id is not None,
                     kind=p.kind,
                     notes=p.notes,
+                    pending_duplicate_reversals=len(self.sale_repo.pending_duplicate_reversals(p, session=session)),
                 )
             )
         progress = sale.payment_progress()
@@ -759,6 +764,7 @@ class SaleService:
         DECISÃO PENDENTE: o atestado líquido (A = T - B) pode chegar a outra estação antes das baixas
         descontadas em B, se elas vieram de outra origem; até chegarem, a outra estação mostra T - B.
         Registrar B como dependência sincronizada exige mudar o formato da baixa (revisão do PR #17).
+        Decisão D5 (21/12/2026): manter assim até haver várias estações em uso.
         """
         self._require_review_permissions()
         reason_text = self._required_reason(reason, "do atestado")
@@ -985,6 +991,104 @@ class SaleService:
                 s.close()
         return result
 
+    def compensate_duplicate_reversal(
+        self,
+        payment_id: str,
+        *,
+        reason: str,
+        user: str = "administrador",
+        session: Session | None = None,
+    ) -> SalePaymentLedgerDTO:
+        """Compensa no caixa o estorno duplicado de uma baixa (decisão D3, 21/12/2026; R5-02).
+
+        Quando a mesma baixa é estornada em duas estações antes da troca de pacotes, cada uma lança a
+        sua saída "Estorno de recebimento" e o caixa fica menor que o real. Esta conferência lança,
+        para cada estorno duplicado com saída de caixa, uma entrada "Compensação de estorno
+        duplicado" de mesmo valor. Fórmula: saldo do caixa da baixa = entrada da baixa − Σ saídas
+        dos estornos + Σ compensações = entrada − 1 × valor, como num estorno único. O estorno que
+        vale é o de menor identificador (``SaleRepository._uncompensated_duplicate_reversals``).
+
+        Só Gestor ou Administrador, com permissão de lançar no caixa; motivo obrigatório; tudo na
+        mesma transação e na auditoria. O identificador de cada compensação é derivado do estorno:
+        a mesma conferência feita em duas estações aparece como encontro na sincronização, não como
+        duas entradas.
+        """
+        self._require_review_permissions()
+        SessionContext.require_permission(Permission.FINANCE_WRITE)
+        reason_text = self._required_reason(reason, "da compensação")
+        operator_name = self._ledger_operator(user)
+        operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
+
+        is_external = session is not None
+        s: Session = session if session is not None else self._create_session()
+        try:
+            LocalSyncMutationCoordinator(session=s, device_id=self.sale_repo._device_id).acquire_begin_immediate()
+            payment = self.sale_repo.get_payment(payment_id, session=s)
+            if payment is None:
+                raise EntityNotFoundError("Baixa de venda não encontrada.")
+            ledger = {p.id: p for p in self.sale_repo.list_ledger(payment.sale_id, session=s)}
+            pending = self.sale_repo.pending_duplicate_reversals(ledger[payment.id], session=s)
+            if not pending:
+                raise ValidationError("Esta baixa não tem estorno duplicado com saída de caixa a compensar.")
+            sale = self.sale_repo.get_by_id(payment.sale_id, session=s)
+            buyer = self.buyer_repo.get_by_id(sale.buyer_id, session=s)
+            buyer_name = buyer.name if buyer else "Comprador"
+            self.finance_repo.ensure_default_categories(session=s, user=operator_name, user_id=operator_id)
+            income_cats = self.finance_repo.list_categories(category_type=TransactionType.ENTRADA, session=s)
+            category = next(
+                (c for c in income_cats if "outras" in c.name.lower()),
+                income_cats[0] if income_cats else None,
+            )
+            when = check_money_date(date.today(), date.today(), what="da compensação")
+            for reversal in pending:
+                tx = FinancialTransaction(
+                    id=duplicate_reversal_compensation_id(reversal.id),
+                    transaction_date=when,
+                    description=f"Compensação de estorno duplicado — {buyer_name}",
+                    amount=reversal.amount,
+                    transaction_type=TransactionType.ENTRADA,
+                    category_id=category.id if category else None,
+                    member_id=None,
+                    payment_method=PaymentMethod(payment.payment_method),
+                    notes=(
+                        f"Compensa o estorno {reversal.id[:8]} (duplicado) da baixa {payment.id[:8]} "
+                        f"da venda {sale.id[:8]} | {reason_text}"
+                    )[:500],
+                    responsible_user=operator_name,
+                )
+                tx.validate()
+                tx_id = self.finance_repo.add_transaction(tx, commit=False, session=s).id
+                self.audit_repo.log(
+                    action=AuditAction.CREATE,
+                    entity_name="FinancialTransaction",
+                    entity_id=tx_id,
+                    user=operator_name,
+                    user_id=operator_id,
+                    details={
+                        "event": "duplicate_reversal_compensation",
+                        "type": TransactionType.ENTRADA.value,
+                        "amount": str(reversal.amount),
+                        "sale_id": sale.id,
+                        "payment_id": payment.id,
+                        "reversal_id": reversal.id,
+                        "reason": reason_text,
+                    },
+                    session=s,
+                )
+            result = self._build_ledger_dto(self.sale_repo.get_by_id(sale.id, session=s), s)
+            if not is_external:
+                s.commit()
+            else:
+                s.flush()
+        except Exception:
+            if not is_external:
+                s.rollback()
+            raise
+        finally:
+            if not is_external:
+                s.close()
+        return result
+
     def confirm_distinct_payments(
         self,
         first_payment_id: str,
@@ -1061,7 +1165,15 @@ class SaleService:
         user: str = "administrador",
         session: Session | None = None,
     ) -> SaleDTO:
-        """Cancela uma venda confirmada e estorna o estoque através de movimentações compensatórias."""
+        """Cancela uma venda confirmada e estorna o estoque através de movimentações compensatórias.
+
+        Decisão D1 (21/12/2026, rodada 5, R5-03): enquanto a venda tiver baixa ativa (sem estorno)
+        nesta estação, o cancelamento é recusado e pede o estorno antes. Assim o caixa nunca guarda a
+        entrada de uma venda cancelada aqui. Só Gestor ou Administrador estornam baixas. A decisão A2
+        (Inc 219, "Alertar Conferir") continua valendo para a baixa que chega de outra estação depois
+        do cancelamento. Vendas antigas com recebido sem baixa no livro não são bloqueadas: não há o
+        que estornar.
+        """
         SessionContext.require_permission(Permission.SALES_WRITE)
 
         operator_name = SessionContext.get_current_username() if SessionContext.is_authenticated() else user
@@ -1084,6 +1196,14 @@ class SaleService:
             exits = self.inventory_repo.get_movements_for_reference("SALE", sale.id, session=s)
             if sale.sync_status == SyncStatus.SYNCED:
                 raise ValidationError("Cancele a venda na estação que registrou a operação original.")
+            active = [p for p in self.sale_repo.list_ledger(sale.id, session=s) if not p.reversed]
+            if active:
+                received = sum((p.amount for p in active), Decimal("0.00"))
+                raise ValidationError(
+                    f"Esta venda tem {format_currency(received)} recebidos em {len(active)} baixa(s). "
+                    "Peça a um Gestor ou Administrador para estornar as baixas em \"Baixas\" e depois "
+                    "cancele a venda."
+                )
             expected = Counter((item.product_id, item.quantity) for item in items)
             recorded = Counter((move.product_id, move.quantity) for move in exits
                                if move.movement_type == MovementType.EXIT_SALE)

@@ -273,6 +273,12 @@ class SalePaymentsDialog(QDialog):
         self.btn_distinct.setAccessibleName("Marcar a possível duplicidade como pagamentos diferentes")
         self.btn_distinct.clicked.connect(self._confirm_distinct_selected)
         buttons.addWidget(self.btn_distinct)
+        # Decisão D3 (21/12/2026): só aparece quando há estorno duplicado com saída de caixa.
+        self.btn_compensate = QPushButton("Compensar estorno duplicado")
+        self.btn_compensate.setObjectName("secondaryBtn")
+        self.btn_compensate.setAccessibleName("Lançar no caixa a entrada que compensa o estorno duplicado")
+        self.btn_compensate.clicked.connect(self._compensate_selected)
+        buttons.addWidget(self.btn_compensate)
         self.btn_attest = QPushButton("Atestar saldo antigo")
         self.btn_attest.setObjectName("secondaryBtn")
         self.btn_attest.setAccessibleName("Atestar o total recebido das parcelas antigas")
@@ -365,6 +371,17 @@ class SalePaymentsDialog(QDialog):
             distinct_reason = "" if entry.duplicate_of else "Esta baixa não está marcada como possível duplicidade."
         set_action_state(self.btn_reverse, not reverse_reason, reverse_reason)
         set_action_state(self.btn_distinct, not distinct_reason, distinct_reason)
+        duplicated = self.ledger is not None and any(e.pending_duplicate_reversals for e in self.ledger.entries)
+        if not can_review_payments():
+            compensate_reason = NO_REVIEW_PROFILE
+        elif entry is None:
+            compensate_reason = "Selecione a baixa estornada mais de uma vez."
+        elif not entry.pending_duplicate_reversals:
+            compensate_reason = "Esta baixa não tem estorno duplicado a compensar no caixa."
+        else:
+            compensate_reason = ""
+        set_action_state(self.btn_compensate, not compensate_reason, compensate_reason)
+        self.btn_compensate.setVisible(duplicated)
         legacy = self.ledger is not None and "LEGACY_UNVERIFIED" in self.ledger.review_flags
         if not can_review_payments():
             attest_reason = NO_REVIEW_PROFILE
@@ -430,6 +447,33 @@ class SalePaymentsDialog(QDialog):
         self.changed = True
         self._populate()
         QMessageBox.information(self, "Estorno registrado", "A baixa foi estornada e o motivo ficou na auditoria.")
+
+    def _compensate_selected(self) -> None:
+        entry = self._selected_entry()
+        if entry is None or not entry.pending_duplicate_reversals or not can_review_payments():
+            return
+        count = entry.pending_duplicate_reversals
+        total = format_currency(entry.amount * count)
+        dlg = ReasonDialog(
+            "Compensar estorno duplicado",
+            f"A baixa de {self._entry_text(entry)} foi estornada em mais de uma estação, e o caixa recebeu "
+            f"{count + 1} saídas \"Estorno de recebimento\". Lançar {count} entrada(s) \"Compensação de "
+            f"estorno duplicado\", somando {total}, para o caixa ficar com uma saída só?",
+            with_receipt=False,
+            parent=self,
+        )
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+        try:
+            self.ledger = self.sale_service.compensate_duplicate_reversal(entry.id, reason=dlg.reason)
+        except CooperaDomainError as exc:
+            QMessageBox.warning(self, domain_error_title(exc, "Compensação não registrada"), str(exc))
+            return
+        self.changed = True
+        self._populate()
+        QMessageBox.information(
+            self, "Compensação registrada", "A entrada foi lançada no caixa e o motivo ficou na auditoria."
+        )
 
     def _choose_counterpart(self, entry: SalePaymentEntryDTO) -> str | None:
         """Outra baixa da conferência (Inc 216, revisão do PR #14).

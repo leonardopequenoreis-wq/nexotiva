@@ -10,9 +10,10 @@ Regras:
 - quando há uma data de origem (a venda, a baixa estornada), a data não pode ser anterior a ela;
 - data num mês anterior ao corrente é aceita, mas a tela avisa (``is_previous_month``).
 
-DECISÃO PENDENTE: trava de mês fechado. Recusar baixas e lançamentos num mês já fechado exige
-definir quem fecha o mês, onde isso fica gravado (revisão do esquema) e como a trava chega às
-outras estações. Até lá vale o aviso na tela, que é a alternativa mais simples e reversível.
+Trava de mês fechado, decisão D2 (21/12/2026): "Manter o aviso no piloto". Recusar baixas e
+lançamentos num mês já fechado exige definir quem fecha o mês, onde isso fica gravado (revisão do
+esquema) e como a trava chega às outras estações. Ela entra depois do piloto, quando houver rotina
+de fechamento; até lá vale o aviso na tela.
 """
 
 from datetime import date, timedelta
