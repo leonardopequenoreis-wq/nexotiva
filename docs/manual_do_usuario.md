@@ -98,8 +98,9 @@ Vendas da cooperativa e os recebimentos de cada venda.
 - **Pagamento** registra um recebimento total ou parcial de uma venda em aberto. Para quem tem acesso ao Financeiro, a opção **Lançar entrada automaticamente no Financeiro** já vem marcada.
 - **Baixas** mostra todos os recebimentos da venda. É ali que um recebimento lançado por engano é **estornado**.
 - **Entregas** registra entregas parciais e devoluções.
-- **Cancelar Venda** devolve o produto ao estoque.
+- **Cancelar Venda** devolve o produto ao estoque. Se a venda já tem recebimento registrado (inclusive a baixa do total de uma venda **Pago Integralmente**), o cancelamento fica bloqueado: peça a um Gestor ou Administrador para estornar as baixas em **Baixas** e depois cancele.
 - Quando a coluna de pagamento mostra **Conferir** em vermelho, pare o mouse sobre ela para ver o motivo, por exemplo "Recebido a mais" ou "Venda cancelada com recebimento registrado". Resolva em **Baixas**.
+- Se aparecer "Baixa estornada mais de uma vez" (a mesma baixa estornada em duas estações, com saída no caixa nas duas), um Gestor ou Administrador seleciona a baixa em **Baixas** e usa **Compensar estorno duplicado**, informando o motivo. O sistema lança no caixa uma entrada "Compensação de estorno duplicado" de mesmo valor, e o caixa fica com uma saída só. Faça a compensação em uma estação só.
 
 ### Estoque
 

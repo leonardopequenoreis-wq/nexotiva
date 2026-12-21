@@ -11,14 +11,16 @@ Este arquivo resume, para quem usa o Nexotiva, o que muda em cada versão e o qu
 - Correção: a verificação que identifica instruções SQL de escrita deixa de levar tempo exponencial diante de comentários malformados (ReDoS apontado pelo CodeQL).
 - Correção: CPF, CNPJ e documento do comprador aceitam só os dígitos 0 a 9. Antes, um CPF digitado com dígitos de outros sistemas de escrita (arábicos, de largura total) passava na validação e escapava da checagem de duplicidade e da busca.
 - Correção: a coleta de lixo do Python passa a rodar só na thread da interface. Antes ela podia rodar durante a cópia de segurança e a restauração, em segundo plano, e destruir telas fechadas fora da thread do Qt, com risco de o programa fechar sozinho no meio da restauração.
-- Ao cancelar uma venda que já tem recebimento registrado, a confirmação mostra o valor recebido e avisa que ele continua no caixa até um Gestor ou Administrador estornar a baixa.
+- Venda com recebimento registrado nesta estação não pode mais ser cancelada antes do estorno das baixas (decisão de 21/12/2026). A tela mostra o valor recebido e explica que um Gestor ou Administrador estorna as baixas em **Baixas**; depois disso, o cancelamento fica liberado. Vale também para a venda criada como **Pago Integralmente**.
 - Correção: nas telas de baixas e nas dicas das tabelas, observações, motivos, comprovantes, nomes e descrições aparecem como texto simples. Um texto com marcação (por exemplo <b>) não muda mais de cor nem de estilo.
 - Correção: as 12 categorias financeiras padrão deixam de ser criadas numa simples consulta (inclusive pelo perfil Consulta). Elas são criadas no primeiro lançamento, baixa com caixa, estorno ou geração da adesão, com registro na auditoria.
-- Correção: a data de recebimentos, estornos e lançamentos de caixa não pode ser futura nem anterior à venda ou à baixa estornada. A tela avisa quando a data cai num mês anterior. A trava de mês fechado continua como decisão pendente.
+- Correção: a data de recebimentos, estornos e lançamentos de caixa não pode ser futura nem anterior à venda ou à baixa estornada. A tela avisa quando a data cai num mês anterior. A trava de mês fechado fica para depois do piloto (decisão de 21/12/2026).
 - Segurança: a trava de escrita do banco passa a reconhecer PRAGMA de escrita, VACUUM e ATTACH, e um "--" dentro de nome entre aspas duplas não esconde mais o resto da instrução.
 - Segurança: a exceção do Gitleaks nos testes vale só para as senhas sintéticas conhecidas; qualquer outro segredo genérico colado num teste volta a ser acusado.
 - Diagnóstico: os avisos nativos do Qt (por exemplo, timer criado em outra thread) passam a ir para o log técnico, com o mesmo filtro de dados sensíveis.
 - Correção: a importação de extrato OFX ou CSV com valor gigante, data impossível ou CSV malformado mostra uma mensagem clara em vez de "Erro inesperado". Valores do extrato aceitam só os dígitos 0 a 9 e respeitam o teto do caixa. Novo alvo de fuzzing para os extratos.
+- Novo em **Baixas**: **Compensar estorno duplicado**. Quando a mesma baixa é estornada em duas estações e as duas lançam a saída no caixa, um Gestor ou Administrador lança, com motivo e registro na auditoria, a entrada que compensa a saída a mais. O alerta "Baixa estornada mais de uma vez" passa a aparecer só quando há saída de caixa a compensar.
+- Segurança: o SECURITY.md registra que o log técnico grava a pilha das exceções já higienizada, para permitir o diagnóstico sem acesso à máquina.
 
 ## [0.9.4] — dezembro de 2026
 
