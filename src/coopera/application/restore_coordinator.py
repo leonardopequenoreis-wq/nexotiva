@@ -6,7 +6,6 @@ limpeza de WAL/SHM, validação completa pós-troca, auditoria, invalidação co
 de sessão (SessionContext.clear) e rollback automático em caso de falha.
 """
 
-import gc
 import hashlib
 import hmac
 import json
@@ -43,6 +42,7 @@ from coopera.infrastructure.backup.validator import (
 from coopera.infrastructure.database.connection import DatabaseManager, MaintenanceState
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
 from coopera.infrastructure.security.password_hasher import PasswordHasher
+from coopera.utils.gc_policy import collect_garbage
 
 
 @dataclass(frozen=True)
@@ -584,7 +584,7 @@ class RestoreCoordinator:
         delay: float = 0.05,
         max_delay: float = 0.5,
     ) -> None:
-        """Substitui o arquivo no disco com gc.collect e backoff exponencial para handles Win32."""
+        """Substitui o arquivo no disco com coleta de lixo (na thread principal) e backoff exponencial para handles Win32."""
         for attempt in range(max_attempts):
             try:
                 os.replace(src, dest)
@@ -592,7 +592,7 @@ class RestoreCoordinator:
             except OSError as exc:
                 if not cls._is_transient_win32_lock_error(exc) or attempt == max_attempts - 1:
                     raise
-                gc.collect()
+                collect_garbage()
                 time.sleep(min(max_delay, delay * (2**attempt)))
 
     @classmethod
@@ -603,7 +603,7 @@ class RestoreCoordinator:
         delay: float = 0.05,
         max_delay: float = 0.5,
     ) -> None:
-        """Remove arquivo auxiliar (-wal/-shm) com gc.collect e backoff exponencial para locks Win32."""
+        """Remove arquivo auxiliar (-wal/-shm) com coleta de lixo (na thread principal) e backoff exponencial para locks Win32."""
         for attempt in range(max_attempts):
             try:
                 target.unlink(missing_ok=True)
@@ -611,7 +611,7 @@ class RestoreCoordinator:
             except OSError as exc:
                 if not cls._is_transient_win32_lock_error(exc) or attempt == max_attempts - 1:
                     raise
-                gc.collect()
+                collect_garbage()
                 time.sleep(min(max_delay, delay * (2**attempt)))
 
     @staticmethod
