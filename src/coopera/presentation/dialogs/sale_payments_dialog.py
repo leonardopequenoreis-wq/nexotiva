@@ -45,7 +45,7 @@ from coopera.presentation.components.table_utils import (
     finalize_table_display,
 )
 from coopera.presentation.styles.palette import palette
-from coopera.utils.formatting import format_currency
+from coopera.utils.formatting import format_currency, plural
 from coopera.utils.validators import parse_decimal
 
 NO_REVIEW_PROFILE = "Só Gestor ou Administrador pode estornar ou conferir baixas."
@@ -457,8 +457,9 @@ class SalePaymentsDialog(QDialog):
         dlg = ReasonDialog(
             "Compensar estorno duplicado",
             f"A baixa de {self._entry_text(entry)} foi estornada em mais de uma estação, e o caixa recebeu "
-            f"{count + 1} saídas \"Estorno de recebimento\". Lançar {count} entrada(s) \"Compensação de "
-            f"estorno duplicado\", somando {total}, para o caixa ficar com uma saída só?",
+            f"{count + 1} saídas \"Estorno de recebimento\". Lançar {count} "
+            f"{plural(count, 'entrada', 'entradas')} \"Compensação de estorno duplicado\", somando "
+            f"{total}, para o caixa ficar com uma saída só?",
             with_receipt=False,
             parent=self,
         )
