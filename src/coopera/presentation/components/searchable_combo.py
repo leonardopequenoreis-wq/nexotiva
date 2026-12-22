@@ -12,14 +12,52 @@ from coopera.utils.validators import fold_search_text
 
 
 class _AccentInsensitiveComboProxyModel(QSortFilterProxyModel):
-    """Filtra itens do combo ignorando acentos e caixa sem alterar a grafia cadastrada."""
+    """Filtra itens do combo ignorando acentos e caixa sem alterar a grafia cadastrada.
+
+    Consulta adiada durante mudança no modelo de origem (21/12/2026): ``combo.clear()`` remove as
+    linhas, o combo esvazia o campo de texto e ``textChanged`` chama ``set_query`` ainda dentro da
+    notificação de remoção, antes de o proxy processá-la. Invalidar o filtro nesse ponto fazia o Qt
+    avisar "QSortFilterProxyModel: inconsistent changes reported by source model" (visto no log
+    técnico ao abrir a tela principal) e pode deixar o mapeamento do proxy errado. Agora a consulta
+    fica guardada e é aplicada quando a mudança termina.
+    """
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self._query = ""
+        self._source_changing = 0
+        self._pending_query: str | None = None
+
+    def watch_source_changes(self, model) -> None:
+        """Acompanha o início e o fim das mudanças do modelo de origem (ligar depois de setSourceModel).
+
+        Ligados depois do proxy, estes sinais rodam depois do tratamento interno dele: no fim da
+        mudança, o proxy já está coerente com a origem quando a consulta guardada é aplicada.
+        """
+        for started in (model.rowsAboutToBeInserted, model.rowsAboutToBeRemoved, model.rowsAboutToBeMoved,
+                        model.modelAboutToBeReset, model.layoutAboutToBeChanged):
+            started.connect(self._source_change_started)
+        for finished in (model.rowsInserted, model.rowsRemoved, model.rowsMoved, model.modelReset,
+                         model.layoutChanged):
+            finished.connect(self._source_change_finished)
+
+    def _source_change_started(self, *_args) -> None:
+        self._source_changing += 1
+
+    def _source_change_finished(self, *_args) -> None:
+        self._source_changing = max(0, self._source_changing - 1)
+        if self._source_changing == 0 and self._pending_query is not None:
+            folded, self._pending_query = self._pending_query, None
+            self._apply_query(folded)
 
     def set_query(self, text: str) -> None:
         folded = fold_search_text(text)
+        if self._source_changing:
+            self._pending_query = folded
+            return
+        self._apply_query(folded)
+
+    def _apply_query(self, folded: str) -> None:
         if hasattr(self, "beginFilterChange"):
             self.beginFilterChange()
             self._query = folded
@@ -64,6 +102,7 @@ def configure_searchable_combo(
 
     proxy = _AccentInsensitiveComboProxyModel(combo)
     proxy.setSourceModel(combo.model())
+    proxy.watch_source_changes(combo.model())
     completer = _AccentInsensitiveComboCompleter(proxy, combo)
     combo.setCompleter(completer)
 
