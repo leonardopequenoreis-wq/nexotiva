@@ -14,6 +14,7 @@ Consolida em uma visão explicável e conciliável por origem:
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
@@ -23,6 +24,7 @@ from sqlalchemy.orm import Session
 from coopera.application.commercial_operation_service import CommercialOperationService
 from coopera.application.contribution_service import ContributionService
 from coopera.application.dtos import (
+    FinancialTitleDTO,
     MemberAccountStatementDTO,
     MemberCustodyDeliveryItemDTO,
 )
@@ -41,6 +43,7 @@ from coopera.infrastructure.database.models import (
     CommercialOperationModel,
     ContributionAssessmentModel,
     FinancialTitleModel,
+    FinancialTitleSettlementModel,
     MemberModel,
     PriceFixationModel,
     ReceivingModel,
@@ -58,6 +61,58 @@ class MemberAccountService:
     def _create_session(self) -> Session:
         factory = self._session_factory or get_session_factory()
         return factory()
+
+    @staticmethod
+    def _position_at_period_end(
+        s: Session, titles: list[FinancialTitleDTO], start_date: date | None, end_date: date | None
+    ) -> list[FinancialTitleDTO]:
+        """Títulos do período com o valor baixado até o fim dele.
+
+        Fórmula, por título: baixado = soma das baixas até ``end_date`` - soma dos estornos até ``end_date``.
+        Entram os emitidos no período e os anteriores que ainda tinham saldo no início dele.
+
+        C3 (22/12/2026): filtrar só pela emissão escondia a dívida anterior em aberto, e usar o valor
+        baixado de hoje mostrava em novembro um pagamento feito em dezembro.
+        """
+        if (start_date is None and end_date is None) or not titles:
+            return titles
+        settled: dict[str, Decimal] = {}
+        settled_before: dict[str, Decimal] = {}
+        rows = s.execute(
+            select(
+                FinancialTitleSettlementModel.title_id, FinancialTitleSettlementModel.settlement_date,
+                FinancialTitleSettlementModel.amount, FinancialTitleSettlementModel.is_reversal,
+            )
+            .join(FinancialTitleModel, FinancialTitleModel.id == FinancialTitleSettlementModel.title_id)
+            .where(
+                FinancialTitleModel.member_id == titles[0].member_id,
+                FinancialTitleSettlementModel.deleted_at.is_(None),
+            )
+        )
+        for title_id, day, amount, is_reversal in rows:
+            value = -amount if is_reversal else amount
+            if end_date is None or day <= end_date:
+                settled[title_id] = settled.get(title_id, ZERO) + value
+            if start_date is not None and day < start_date:
+                settled_before[title_id] = settled_before.get(title_id, ZERO) + value
+        result = []
+        for title in titles:
+            carried = start_date is not None and title.issue_date < start_date
+            if carried and (
+                title.status == TitleStatus.CANCELLED or settled_before.get(title.id, ZERO) >= title.original_amount
+            ):
+                continue
+            if title.status != TitleStatus.CANCELLED:
+                paid = settled.get(title.id, ZERO).quantize(Decimal("0.01"))
+                status = (
+                    TitleStatus.SETTLED
+                    if paid >= title.original_amount
+                    else TitleStatus.PARTIALLY_SETTLED if paid > ZERO else TitleStatus.OPEN
+                )
+                result.append(replace(title, settled_amount=paid, status=status))
+            else:
+                result.append(title)
+        return result
 
     def get_member_account_statement(
         self,
@@ -117,8 +172,6 @@ class MemberAccountService:
                 )
                 .order_by(FinancialTitleModel.due_date.asc(), FinancialTitleModel.installment_number.asc())
             )
-            if start_date is not None:
-                title_stmt = title_stmt.where(FinancialTitleModel.issue_date >= start_date)
             if end_date is not None:
                 title_stmt = title_stmt.where(FinancialTitleModel.issue_date <= end_date)
             # Inc 167: mesma regra das apurações particulares. C-01 (Inc 179): sem particulares, ficam
@@ -129,6 +182,8 @@ class MemberAccountService:
                 for t in s.execute(title_stmt).scalars().all()
                 if t.id not in hidden
             ]
+
+            all_titles = self._position_at_period_end(s, all_titles, start_date, end_date)
 
             payable_titles = [t for t in all_titles if t.title_type == TitleType.PAYABLE]
             receivable_titles = [t for t in all_titles if t.title_type == TitleType.RECEIVABLE]
@@ -159,9 +214,7 @@ class MemberAccountService:
                 c_stmt = c_stmt.where(ContributionAssessmentModel.operation_date >= start_date)
             if end_date is not None:
                 c_stmt = c_stmt.where(ContributionAssessmentModel.operation_date <= end_date)
-            contributions = [
-                ContributionService._to_assessment_dto(c) for c in s.execute(c_stmt).scalars().all()
-            ]
+            contributions = ContributionService.assessment_dtos(s, list(s.execute(c_stmt).scalars()))
             total_contrib = sum(
                 (c.computed_amount for c in contributions if c.status.value != "CANCELLED"),
                 ZERO,

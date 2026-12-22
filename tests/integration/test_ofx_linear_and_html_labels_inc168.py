@@ -139,7 +139,7 @@ def test_settle_title_dialog_escapes_the_title_description(qt_admin):
     from coopera.presentation.views.titles_panel import SettleTitleDialog
 
     title = SimpleNamespace(id="t-168", description=HOSTILE, remaining_amount=Decimal("10.00"))
-    dialog = SettleTitleDialog(object(), title)
+    dialog = SettleTitleDialog(SimpleNamespace(settlement_categories=lambda _t: ([], None)), title)
     try:
         _assert_escaped(dialog)
     finally:

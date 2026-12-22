@@ -315,6 +315,17 @@ class SettleTitleDialog(QDialog):
         self.record_finance_check.setAccessibleName("Lançar baixa automaticamente no fluxo de caixa")
         form.addRow("", self.record_finance_check)
 
+        self.category_combo = QComboBox()
+        self.category_combo.setAccessibleName("Categoria da baixa no fluxo de caixa")
+        categories, suggested = self.title_service.settlement_categories(self.title_dto)
+        if suggested is None:
+            self.category_combo.addItem("Definir pela origem do título", None)
+        for category_id, name in categories:
+            self.category_combo.addItem(name, category_id)
+        self.category_combo.setCurrentIndex(max(0, self.category_combo.findData(suggested)))
+        self.record_finance_check.toggled.connect(self.category_combo.setEnabled)
+        form.addRow("Categoria no Caixa:", self.category_combo)
+
         self.reason_input = QLineEdit()
         self.reason_input.setAccessibleName("Observação ou comprovante da baixa")
         self.reason_input.setPlaceholderText("Opcional: nº do comprovante, observação...")
@@ -380,6 +391,7 @@ class SettleTitleDialog(QDialog):
                 amount=amount,
                 payment_method=PaymentMethod(self.method_combo.currentData()),
                 record_in_finance=self.record_finance_check.isChecked(),
+                category_id=self.category_combo.currentData(),
                 reason=self.reason_input.text().strip() or None,
             )
             self.title_service.settle_title(dto)

@@ -5,6 +5,7 @@
 
 from datetime import UTC, datetime
 
+from coopera.application.corrections import changed_fields, snapshot
 from coopera.application.dtos import UserCreateDTO, UserDTO, UserUpdateDTO
 from coopera.application.session_context import SessionContext
 from coopera.domain.entities import User
@@ -18,6 +19,12 @@ from coopera.domain.value_objects import AuditAction, Permission, UserRole
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
 from coopera.infrastructure.repositories.user_repo import UserRepository
 from coopera.infrastructure.security.password_hasher import PasswordHasher
+
+_AUDITED = {
+    "full_name": "full_name",
+    "role": "role",
+    "is_active": "is_active",
+}
 
 
 class UserService:
@@ -128,6 +135,7 @@ class UserService:
                         "Operação rejeitada: o último Administrador ativo do sistema não pode ser inativado."
                     )
 
+            before = snapshot(user, _AUDITED)
             user.full_name = dto.full_name.strip()
             user.role = dto.role
             user.is_active = dto.is_active
@@ -146,6 +154,7 @@ class UserService:
                     "full_name": saved.full_name,
                     "role": saved.role.value,
                     "is_active": saved.is_active,
+                    "changes": changed_fields(before, snapshot(saved, _AUDITED)),
                 },
                 session=session,
             )

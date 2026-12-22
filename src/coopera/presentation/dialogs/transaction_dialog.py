@@ -8,6 +8,7 @@ from decimal import Decimal
 
 from PySide6.QtCore import QDate, Qt
 from PySide6.QtWidgets import (
+    QButtonGroup,
     QComboBox,
     QDateEdit,
     QDialog,
@@ -23,8 +24,9 @@ from PySide6.QtWidgets import (
 )
 
 from coopera.application import code_labels
-from coopera.application.dtos import CategoryDTO, MemberDTO, TransactionCreateDTO
+from coopera.application.dtos import CategoryDTO, MemberDTO, TransactionCreateDTO, TransactionDTO
 from coopera.domain.value_objects import PaymentMethod, TransactionType
+from coopera.presentation.components.correction import reason_field
 from coopera.presentation.components.money_date import guard_money_date
 from coopera.presentation.components.responsive_layout import make_dialog_scrollable
 from coopera.presentation.components.searchable_combo import (
@@ -43,11 +45,16 @@ class TransactionDialog(QDialog):
         categories: list[CategoryDTO],
         members: list[MemberDTO],
         parent=None,
+        *,
+        transaction: TransactionDTO | None = None,
     ):
         super().__init__(parent)
+        self.transaction = transaction
         self.categories = categories
         self.members = members
-        self.setWindowTitle("Novo Lançamento Financeiro")
+        self.setWindowTitle(
+            "Novo Lançamento Financeiro" if transaction is None else "Corrigir Lançamento Financeiro"
+        )
         self.setStyleSheet(f"QDialog {{ background-color: {palette.bg_card}; }}")
 
         layout = QVBoxLayout()
@@ -68,6 +75,10 @@ class TransactionDialog(QDialog):
         self.radio_entrada.setAccessibleName("Tipo de operação: Entrada (Receita)")
         self.radio_saida = QRadioButton("Saída (Despesa)")
         self.radio_saida.setAccessibleName("Tipo de operação: Saída (Despesa)")
+        # Grupo explícito: antes de o layout entrar na janela, marcar um não desmarcaria o outro.
+        type_group = QButtonGroup(self)
+        type_group.addButton(self.radio_entrada)
+        type_group.addButton(self.radio_saida)
         self.radio_entrada.setChecked(True)
         self.radio_entrada.toggled.connect(self._on_type_changed)
         type_box.addWidget(self.radio_entrada)
@@ -138,6 +149,10 @@ class TransactionDialog(QDialog):
         self.notes_input.setMaximumHeight(70)
         form_layout.addRow("Observações:", self.notes_input)
 
+        self.reason_input = reason_field()
+        if transaction is not None:
+            form_layout.addRow("Motivo da correção *:", self.reason_input)
+
         layout.addLayout(form_layout)
 
         # U2 (Inc 224): listas com nomes longos (categorias, "Nenhum / Movimento Próprio da
@@ -149,6 +164,9 @@ class TransactionDialog(QDialog):
 
         # Popula categorias iniciais
         self._update_categories()
+        if transaction is not None:
+            self._load(transaction)
+        self._opened_with = self._form_state()
 
         # Botões
         btn_layout = QHBoxLayout()
@@ -160,7 +178,7 @@ class TransactionDialog(QDialog):
         self.cancel_btn.setDefault(False)
         self.cancel_btn.clicked.connect(self.reject)
 
-        self.save_btn = QPushButton("Confirmar Lançamento")
+        self.save_btn = QPushButton("Confirmar Lançamento" if transaction is None else "Salvar Correção")
         self.save_btn.setObjectName("primaryBtn")
         self.save_btn.setAutoDefault(False)
         self.save_btn.setDefault(True)
@@ -179,6 +197,39 @@ class TransactionDialog(QDialog):
             body_margins=(24, 18, 24, 14),
             footer_margins=(24, 12, 24, 16),
         )
+
+    def _load(self, tx: TransactionDTO) -> None:
+        """Preenche o formulário com o lançamento a corrigir."""
+        self.radio_saida.setChecked(tx.transaction_type == TransactionType.SAIDA)
+        self.date_input.setDate(QDate(tx.transaction_date))
+        self.amount_input.setText(tx.formatted_amount.removeprefix("R$ "))
+        self.category_combo.setCurrentIndex(self.category_combo.findData(tx.category_id))
+        self.member_combo.setCurrentIndex(max(0, self.member_combo.findData(tx.member_id)))
+        self.payment_combo.setCurrentIndex(max(0, self.payment_combo.findData(tx.payment_method)))
+        self.desc_input.setText(tx.description)
+        self.notes_input.setPlainText(tx.notes or "")
+
+    def _form_state(self) -> tuple:
+        return (
+            self.radio_entrada.isChecked(), self.date_input.date(), self.amount_input.text(),
+            self.category_combo.currentIndex(), self.member_combo.currentText(),
+            self.payment_combo.currentIndex(), self.desc_input.text(), self.notes_input.toPlainText(),
+            self.reason_input.text(),
+        )
+
+    def reject(self) -> None:
+        """C12: fechar com o formulário preenchido pergunta antes de descartar."""
+        if self._form_state() != self._opened_with:
+            reply = QMessageBox.question(
+                self,
+                "Descartar o lançamento?",
+                "O que você preencheu ainda não foi gravado. Descartar?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if reply != QMessageBox.StandardButton.Yes:
+                return
+        super().reject()
 
     def keyPressEvent(self, event) -> None:  # noqa: N802
         """Impede envio acidental ao pressionar Enter em campos de edição/busca (E4-07)."""
@@ -241,6 +292,11 @@ class TransactionDialog(QDialog):
         except ValueError:
             QMessageBox.warning(self, "Atenção", "Valor monetário inválido. Use números e vírgula/ponto.")
             self.amount_input.setFocus()
+            return
+
+        if self.transaction is not None and not self.reason_input.text().strip():
+            QMessageBox.warning(self, "Atenção", "Escreva o motivo da correção.")
+            self.reason_input.setFocus()
             return
 
         self.accept()

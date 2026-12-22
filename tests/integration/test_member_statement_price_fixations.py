@@ -57,7 +57,7 @@ def _setup():
 
     in_period = fix(date(2026, 11, 10), "40.000", "12.50")      # 500,00
     cancelled = fix(date(2026, 11, 12), "10.000", "13.00")      # 130,00 (cancelada)
-    svcs.price_fixation_service.cancel_fixation(cancelled.id, "Fixação lançada em duplicidade")
+    svcs.title_service.cancel_title(cancelled.payable_title_id, reason="Fixação lançada em duplicidade")
     fix(date(2026, 10, 5), "5.000", "11.00")                    # antes do período
     fix(date(2026, 12, 3), "2.000", "20.00")                    # depois do período (40,00)
     fix(date(2026, 11, 15), "7.000", "99.00", who=other)        # outro cooperado

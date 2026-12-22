@@ -40,6 +40,24 @@ Este arquivo resume, para quem usa o Nexotiva, o que muda em cada versão e o qu
 - Correção: **Recebimentos**, a **Posição em custódia**, a planilha e o comprovante passam a descontar o que já foi liberado. A posição avisa quando a soma dos cooperados não bate com o estoque.
 - Correção: ao registrar a entrega a partir da **Produção**, uma origem ainda não cadastrada fica em branco, com aviso. Antes, o sistema escolhia outra origem do cooperado sem avisar.
 - Correção: em **Entradas e saídas**, o estorno de recebimento aparece como saída, em vermelho.
+- Correção: cancelar uma venda que já teve devolução ou recusa devolve ao estoque só o que ainda estava com o comprador. Antes, a parte devolvida entrava duas vezes. Se a sua base já tem esse caso, confira o saldo com uma **Contagem Física**.
+- Correção: a devolução pede antes o aceite da entrega. Assim a mesma mercadoria não volta ao estoque como devolução e também como recusa.
+- Correção: uma liberação de custódia com preço fixado e título em aberto só pode ser revogada depois de cancelar o título. Antes, liberar e fixar de novo gerava um segundo pagamento pelo mesmo produto. Cancelar o título cancela também a fixação.
+- Correção: a **Contagem Física** com data passada é comparada com o saldo daquele dia, e não com o de hoje.
+- Correção: colheita, venda, custo, liberação, fixação, entrega, devolução e contagem não aceitam mais data futura, e a liberação não pode ser anterior à entrega.
+- Correção: **Produção** mostra os totais do produto escolhido no filtro e avisa quando há colheita sem preço.
+- Correção: clicar no cabeçalho para ordenar por valor, quantidade ou data segue o número e a data. Antes, seguia o texto ("R$ 90,00" vinha depois de "R$ 1.000,00").
+- Correção: produto inativo que ainda tem saldo continua no **Estoque**, marcado como inativo. Cooperado e produto inativos continuam nos filtros de relatórios e de produção.
+- Correção: a prestação de contas das contribuições separa o que já foi recebido do que está pendente. Antes, a contribuição recebida continuava como pendente.
+- Correção: o extrato de um período mostra a posição do cooperado no último dia dele, com as dívidas anteriores ainda em aberto. O extrato também separa colheita de entrega e mostra o que foi aceito, liberado e o que segue em custódia.
+- Correção: a baixa de um título sem origem conhecida entra em "Outras Receitas" ou "Outras Despesas Operacionais", e a tela permite escolher a categoria. Antes, uma conta de energia podia entrar como outra despesa.
+- Correção: nos indicadores, produto com prejuízo não mostra mais ponto de equilíbrio zero; quando falta colheita ou venda, a tela diz isso. O cálculo só arredonda no final.
+- Correção: os relatórios em PDF voltam a ter as linhas para assinatura.
+- Novo em **Produção** e **Financeiro**: **Corrigir** e **Anular**, com motivo obrigatório. A colheita ou o lançamento errado sai dos totais e dos relatórios, e o registro continua guardado. Lançamento que veio de uma venda, de um título, de um custo ou já conferido com o banco é corrigido na origem, e a tela diz onde.
+- A **Auditoria** passa a mostrar o valor anterior e o novo nas edições de cooperado, produto, comprador, custo, operador, colheita e lançamento. CPF, telefone, endereço e outros dados pessoais aparecem só como alterados, sem o conteúdo.
+- Correção: a **Auditoria** mostra valores e quantidades no formato brasileiro. Antes, 500,25 kg aparecia como 500.250.
+- Correção: o formulário de colheita não apaga mais o total digitado e pergunta quando o total não bate com quantidade × preço. O de lançamento pergunta antes de fechar com dados não gravados.
+- Correção: editar um custo não desfaz mais a ligação dele com o lançamento de caixa.
 
 ## [0.9.4] — dezembro de 2026
 

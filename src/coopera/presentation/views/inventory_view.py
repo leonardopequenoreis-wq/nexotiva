@@ -46,6 +46,7 @@ from coopera.presentation.components.responsive_layout import (
 )
 from coopera.presentation.components.stat_card import StatCard
 from coopera.presentation.components.table_utils import (
+    SortableTableItem,
     configure_responsive_table,
     finalize_table_display,
 )
@@ -376,6 +377,7 @@ class InventoryView(QWidget):
         self._refresh_kardex()
 
         # 3. Cards
+        stock_positions = [s for s in stock_positions if s.is_active]
         total_p = len(stock_positions)
         # U5 (Inc 225): conta o que pode ser vendido agora (próprio menos reservado), o mesmo
         # saldo que a Nova Venda usa. Produto só em custódia ou todo reservado não entra.
@@ -405,20 +407,21 @@ class InventoryView(QWidget):
                 code = prod.code if prod and prod.code else "-"
 
                 self.table_balances.setItem(row, 0, QTableWidgetItem(code))
-                self.table_balances.setItem(row, 1, QTableWidgetItem(pos.product_name))
+                name = pos.product_name if pos.is_active else f"{pos.product_name} (Inativo)"
+                self.table_balances.setItem(row, 1, QTableWidgetItem(name))
 
-                ent_item = QTableWidgetItem(pos.formatted_total_entries)
+                ent_item = SortableTableItem(pos.formatted_total_entries, pos.total_entries)
                 ent_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 self.table_balances.setItem(row, 2, ent_item)
 
-                exit_item = QTableWidgetItem(pos.formatted_total_exits)
+                exit_item = SortableTableItem(pos.formatted_total_exits, pos.total_exits)
                 exit_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 self.table_balances.setItem(row, 3, exit_item)
 
                 label = pos.formatted_balance
                 if pos.pending_unit_review:
                     label = f"Revisar unidade · {label}"
-                bal_item = QTableWidgetItem(label)
+                bal_item = SortableTableItem(label, pos.balance)
                 bal_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 bal_item.setForeground(QColor(balance_color(pos.balance)))
                 self.table_balances.setItem(row, 4, bal_item)
@@ -426,7 +429,7 @@ class InventoryView(QWidget):
                 own_text = pos.formatted_own_balance
                 if pos.reserved_balance > Decimal("0.000"):
                     own_text = f"{pos.formatted_own_balance} ({pos.formatted_available_balance} livre)"
-                own_item = QTableWidgetItem(own_text)
+                own_item = SortableTableItem(own_text, pos.own_balance)
                 own_item.setToolTip(
                     f"Próprio: {pos.formatted_own_balance} | "
                     f"Reservado: {pos.formatted_reserved_balance} | "
@@ -435,7 +438,7 @@ class InventoryView(QWidget):
                 own_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 self.table_balances.setItem(row, 5, own_item)
 
-                cust_item = QTableWidgetItem(pos.formatted_custody_balance)
+                cust_item = SortableTableItem(pos.formatted_custody_balance, pos.custody_balance)
                 cust_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 if pos.custody_balance > Decimal("0.000"):
                     cust_item.setForeground(QColor("#B45309"))
@@ -494,13 +497,13 @@ class InventoryView(QWidget):
             self.table_kardex.setRowCount(len(movements))
 
             for row, m in enumerate(movements):
-                date_item = QTableWidgetItem(m.formatted_date)
+                date_item = SortableTableItem(m.formatted_date, m.movement_date)
                 date_item.setData(Qt.ItemDataRole.UserRole, (m.id, m.unit))
                 self.table_kardex.setItem(row, 0, date_item)
                 self.table_kardex.setItem(row, 1, QTableWidgetItem(m.product_name))
                 self.table_kardex.setItem(row, 2, QTableWidgetItem(m.movement_type_label))
 
-                qty_item = QTableWidgetItem(m.formatted_quantity)
+                qty_item = SortableTableItem(m.formatted_quantity, -m.quantity if m.is_exit else m.quantity)
                 qty_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 if m.is_exit:
                     qty_item.setForeground(QColor("#DC2626"))
@@ -523,7 +526,7 @@ class InventoryView(QWidget):
         """Abre o diálogo de contagem física guiada (F16) sobre o saldo próprio."""
         if not SessionContext.has_permission(Permission.INVENTORY_WRITE):
             return
-        positions = self.inventory_service.get_stock_position()
+        positions = [p for p in self.inventory_service.get_stock_position() if p.is_active]
         if not positions:
             QMessageBox.information(
                 self,

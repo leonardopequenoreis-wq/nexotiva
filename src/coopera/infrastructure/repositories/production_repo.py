@@ -180,10 +180,10 @@ class ProductionRepository(BaseRepository):
         return self.session.execute(stmt).scalar_one() or 0
 
     def get_period_summary(
-        self, start_date: date, end_date: date
-    ) -> tuple[int, dict[str, Decimal], Decimal]:
-        """Retorna (total_registros, volume_por_unidade, total_valor_economico) calculados com precisão Decimal."""
-        records = self.list_records(start_date=start_date, end_date=end_date)
+        self, start_date: date, end_date: date, product_id: str | None = None
+    ) -> tuple[int, dict[str, Decimal], Decimal, int]:
+        """Retorna (registros, volume por unidade, valor econômico, registros sem preço), em Decimal."""
+        records = self.list_records(start_date=start_date, end_date=end_date, product_id=product_id)
         vol_by_unit = sum_production_by_unit(records)
         total_val = sum_production_total_value(records)
-        return len(records), vol_by_unit, total_val
+        return len(records), vol_by_unit, total_val, sum(1 for r in records if r.total_value is None)

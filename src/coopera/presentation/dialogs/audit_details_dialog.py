@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import re
 from datetime import date, datetime
+from decimal import Decimal
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QFont
@@ -29,7 +30,7 @@ from coopera.application.dtos import AuditLogDTO
 from coopera.presentation.components.brand_logo import load_sidebar_icon
 from coopera.presentation.components.responsive_layout import make_dialog_scrollable
 from coopera.presentation.styles.palette import palette
-from coopera.utils.formatting import format_local_datetime
+from coopera.utils.formatting import format_currency, format_local_datetime, format_quantity
 
 _AUDIT_FIELD_LABELS: dict[str, str] = {
     "name": "Nome",
@@ -122,6 +123,15 @@ _AUDIT_FIELD_LABELS: dict[str, str] = {
     "sha256": "Assinatura SHA-256",
     "members": "Cooperados",
     "detalhes": "Detalhes",
+    "changes": "O que mudou",
+    "operation": "Operação",
+    "member": "Cooperado",
+    "product": "Produto",
+    "lot_or_location": "Origem / SAF / talhão",
+    "personal_notes": "Observações",
+    "admission_date": "Data de ingresso",
+    "document": "CPF/CNPJ",
+    "email": "E-mail",
 }
 
 _AUDIT_VALUE_LABELS: dict[str, str] = {
@@ -197,6 +207,15 @@ _AUDIT_SUMMARY_SKIP_KEYS = frozenset({
 })
 
 
+def _format_audit_number(key: str, number: Decimal) -> str:
+    """Número da auditoria em pt-BR (A3, 22/12/2026): "500.250" kg era lido como 500 mil."""
+    if re.search(r"amount|price|cost|total|value|settled|received$|balance_due", key):
+        return format_currency(number)
+    if re.search(r"pct|percent|rate", key):
+        return f"{number:.2f}%".replace(".", ",")
+    return format_quantity(number)
+
+
 def _format_audit_value(key: str, value: object) -> str:
     if value is None or value == "":
         return "Não informado"
@@ -219,11 +238,15 @@ def _format_audit_value(key: str, value: object) -> str:
                 return format_local_datetime(datetime.fromisoformat(raw))
             except ValueError:
                 return text
+        if re.fullmatch(r"-?\d+\.\d+", text) and "version" not in key:
+            return _format_audit_number(key, Decimal(text))
         return text
     if isinstance(value, list):
         if not value:
             return "Nenhum"
         return ", ".join(_format_audit_value(key, item) for item in value[:5])
+    if isinstance(value, dict) and set(value) == {"before", "after"}:
+        return f"antes {_format_audit_value(key, value['before'])}, agora {_format_audit_value(key, value['after'])}"
     if isinstance(value, dict):
         parts = [
             f"{_AUDIT_FIELD_LABELS.get(str(k), str(k).replace('_', ' ').capitalize())}: {_format_audit_value(str(k), v)}"

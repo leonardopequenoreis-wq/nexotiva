@@ -21,6 +21,7 @@ from coopera.application.session_context import SessionContext
 from coopera.application.sync.local_mutation_coordinator import LocalSyncMutationCoordinator
 from coopera.domain.entities import InventoryMovement
 from coopera.domain.exceptions import EntityNotFoundError, ValidationError
+from coopera.domain.money_dates import check_money_date
 from coopera.domain.value_objects import AuditAction, MovementType, Permission
 from coopera.infrastructure.database.connection import get_session_factory
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
@@ -28,6 +29,14 @@ from coopera.infrastructure.repositories.inventory_repo import InventoryReposito
 from coopera.infrastructure.repositories.product_repo import ProductRepository
 from coopera.utils.formatting import format_quantity
 from coopera.utils.validators import parse_decimal, parse_quantity
+
+# Tipos do lançamento avulso; os outros nascem da venda, do recebimento ou da liberação (E18).
+_MANUAL_TYPES = frozenset({
+    MovementType.ENTRY_PRODUCTION,
+    MovementType.ENTRY_INVENTORY_ADJUSTMENT,
+    MovementType.EXIT_LOSS,
+    MovementType.EXIT_INVENTORY_ADJUSTMENT,
+})
 
 
 class InventoryService:
@@ -91,8 +100,12 @@ class InventoryService:
             raise ValidationError("A quantidade movimentada deve ser estritamente maior que zero.")
 
         # Verificar se é uma saída que excede o saldo
+        if dto.movement_type not in _MANUAL_TYPES:
+            raise ValidationError(
+                "Este tipo de movimentação nasce da própria operação (venda, recebimento ou liberação de "
+                "custódia). No lançamento avulso, use produção, perda ou ajuste de inventário."
+            )
         _EXIT_TYPES = {
-            MovementType.EXIT_SALE,
             MovementType.EXIT_LOSS,
             MovementType.EXIT_INVENTORY_ADJUSTMENT,
         }
@@ -333,8 +346,9 @@ class InventoryService:
         """Entradas e saídas que de fato chegaram ou deixaram a cooperativa (U5, Inc 225).
 
         Fórmula:
-            entradas = (entradas próprias + entradas em custódia) - entradas por baixa de custódia
-            saídas   = (saídas próprias + saídas em custódia) - saídas por baixa de custódia
+            entradas = (entradas próprias + entradas em custódia) - internas e desfeitas
+            saídas   = (saídas próprias + saídas em custódia) - internas e desfeitas
+        "Internas" são as baixas de custódia; "desfeitas", a venda cancelada e a entrega estornada.
 
         A baixa de custódia só troca o regime do produto que já estava no armazém; contada como
         entrada e saída, ela inflava os dois números (ex.: 128 kg recebidos apareciam como 228).
@@ -346,9 +360,12 @@ class InventoryService:
         return entries, exits
 
     def get_stock_position(self) -> list[StockBalanceDTO]:
-        """Retorna a posição completa de estoque para todos os produtos ativos do catálogo."""
+        """Posição de estoque dos produtos ativos e dos inativos que ainda têm saldo.
+
+        A5 (22/12/2026): o produto inativado sumia da tela com o saldo dentro do armazém.
+        """
         SessionContext.require_permission(Permission.INVENTORY_READ)
-        products = self.product_repo.list_all(include_inactive=False)
+        products = self.product_repo.list_all(include_inactive=True)
         by_regime, releases = self.inventory_repo.get_regime_totals_and_custody_releases(
             match_catalog_unit=True
         )
@@ -367,6 +384,8 @@ class InventoryService:
             cust_bal = (cust_e - cust_x).quantize(Decimal("0.001"))
             bal = (own_bal + cust_bal).quantize(Decimal("0.001"))
             res_bal = reserved_totals.get(p.id, Decimal("0.000"))
+            if not p.is_active and not (own_bal or cust_bal or res_bal):
+                continue
 
             stock_dtos.append(
                 StockBalanceDTO(
@@ -380,6 +399,7 @@ class InventoryService:
                     own_balance=own_bal,
                     custody_balance=cust_bal,
                     reserved_balance=res_bal,
+                    is_active=p.is_active,
                 )
             )
         return stock_dtos
@@ -416,7 +436,18 @@ class InventoryService:
             own_balance=own_bal,
             custody_balance=cust_bal,
             reserved_balance=res_bal,
+            is_active=product.is_active,
         )
+
+    def own_balances_on(self, day: date) -> dict[str, Decimal]:
+        """Saldo próprio de cada produto ativo no fim do dia, para conferir uma contagem daquela data."""
+        SessionContext.require_permission(Permission.INVENTORY_READ)
+        return {
+            p.id: self.inventory_repo.get_balance_by_product(
+                p.id, unit=p.default_unit, custody_regime="OWN", until=day
+            )
+            for p in self.product_repo.list_all(include_inactive=False)
+        }
 
     def apply_physical_count(
         self,
@@ -426,7 +457,11 @@ class InventoryService:
         count_date: date | None = None,
         reason: str = "",
     ) -> PhysicalCountResultDTO:
-        """Executa inventário físico guiado (F16) reconciliando saldo próprio (`OWN`) sem tocar custódia."""
+        """Executa inventário físico guiado (F16) reconciliando saldo próprio (`OWN`) sem tocar custódia.
+
+        E4 (22/12/2026): a contagem é comparada com o saldo do fim do dia em que foi feita, não com o de
+        hoje. Diferença = contado − saldo naquela data; ela entra no saldo de hoje.
+        """
         SessionContext.require_permission(Permission.INVENTORY_WRITE)
 
         cmd_id = (command_id or "").strip()
@@ -434,7 +469,7 @@ class InventoryService:
             raise ValidationError("O identificador do comando de contagem física é obrigatório.")
         if not items:
             raise ValidationError("Informe ao menos um produto na contagem física.")
-        ref_date = count_date or date.today()
+        ref_date = check_money_date(count_date or date.today(), date.today(), what="da contagem")
         clean_reason = (reason or "").strip()
         operator_name = SessionContext.get_current_username()
         operator_id = SessionContext.get_current_user_id()
@@ -447,7 +482,10 @@ class InventoryService:
                 # Idempotência por command_id: se já há movimentos PHYSICAL_COUNT com este command_id
                 from sqlalchemy import select as sa_select
 
-                from coopera.infrastructure.database.models import InventoryMovementModel
+                from coopera.infrastructure.database.models import (
+                    AuditLogModel,
+                    InventoryMovementModel,
+                )
 
                 prior_movs = s.execute(
                     sa_select(InventoryMovementModel).where(
@@ -456,7 +494,12 @@ class InventoryService:
                         InventoryMovementModel.deleted_at.is_(None),
                     )
                 ).scalars().all()
-                if prior_movs:
+                already_applied = s.execute(
+                    sa_select(AuditLogModel.id).where(
+                        AuditLogModel.entity_name == "InventoryMovement", AuditLogModel.entity_id == cmd_id
+                    ).limit(1)
+                ).scalar_one_or_none()
+                if prior_movs or already_applied is not None:  # E17: também a contagem sem diferença
                     prior_adj = [
                         PhysicalCountAdjustmentDTO(
                             product_id=m.product_id,
@@ -505,7 +548,7 @@ class InventoryService:
                         )
 
                     expected = self.inventory_repo.get_balance_by_product(
-                        product.id, session=s, unit=product.default_unit, custody_regime="OWN"
+                        product.id, session=s, unit=product.default_unit, custody_regime="OWN", until=ref_date
                     )
                     variance = (counted - expected).quantize(Decimal("0.001"))
 
@@ -517,7 +560,16 @@ class InventoryService:
                             )
                         if variance < Decimal("0.000"):
                             reserved = self.inventory_repo.get_active_reserved_by_product(product.id, session=s)
-                            if counted < reserved:
+                            today_balance = self.inventory_repo.get_balance_by_product(
+                                product.id, session=s, unit=product.default_unit, custody_regime="OWN"
+                            )
+                            if today_balance + variance < 0:
+                                raise ValidationError(
+                                    f"A diferença de '{product.name}' ({format_quantity(-variance, product.default_unit)}) é "
+                                    f"maior que o saldo de hoje ({format_quantity(today_balance, product.default_unit)}). "
+                                    "Conte de novo e lance com a data de hoje."
+                                )
+                            if today_balance + variance < reserved:
                                 raise ValidationError(
                                     f"A contagem de '{product.name}' ({format_quantity(counted, product.default_unit)}) "
                                     f"é menor que o saldo em reserva ativa ({format_quantity(reserved, product.default_unit)}). "

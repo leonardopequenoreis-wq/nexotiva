@@ -319,7 +319,7 @@ def test_partial_deliveries_reservation_consumption_and_returns(db_session):
     assert bal1.available_balance == Decimal("30.000")
 
     # Entrega parcial 2: 20 kg consome o restante da reserva
-    svcs.sale_delivery_service.record_event(
+    d2 = svcs.sale_delivery_service.record_event(
         SaleDeliveryCreateDTO(
             command_id=f"del2-{uuid4()}",
             sale_id=sale.id,
@@ -347,7 +347,9 @@ def test_partial_deliveries_reservation_consumption_and_returns(db_session):
             )
         )
 
-    # Devolução parcial de 10 kg retorna ao estoque OWN
+    # Devolução parcial de 10 kg, depois do aceite, retorna ao estoque OWN
+    for delivery in (d1, d2):
+        svcs.sale_delivery_service.register_acceptance(delivery.id, delivery.quantity)
     svcs.sale_delivery_service.record_event(
         SaleDeliveryCreateDTO(
             command_id=f"ret1-{uuid4()}",

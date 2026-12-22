@@ -56,6 +56,7 @@ class PhysicalCountDialog(QDialog):
         self.positions = positions
         self.result_dto: PhysicalCountResultDTO | None = None
         self._count_inputs: list[QLineEdit] = []
+        self._expected = [p.own_balance for p in positions]
         self.setWindowTitle("Inventário Físico Guiado (Contagem de Estoque Próprio)")
         self.resize(820, 520)
         self.setMinimumSize(540, 360)
@@ -91,6 +92,9 @@ class PhysicalCountDialog(QDialog):
         self.date_edit.setCalendarPopup(True)
         self.date_edit.setDisplayFormat("dd/MM/yyyy")
         self.date_edit.setAccessibleName("Data da contagem física")
+        self.date_edit.setMaximumDate(QDate.currentDate())
+        self.date_edit.setToolTip("O saldo mostrado é o do fim do dia escolhido.")
+        self.date_edit.dateChanged.connect(self._load_balances_of_date)
         lbl_date.setBuddy(self.date_edit)
         top_bar.addWidget(self.date_edit)
 
@@ -110,7 +114,7 @@ class PhysicalCountDialog(QDialog):
         self.table.setAccessibleName("Tabela de contagem física de produtos")
         self.table.setHorizontalHeaderLabels([
             "Produto",
-            "Saldo Próprio",
+            "Saldo na Data",
             "Reservado",
             "Qtd. Contada",
             "Divergência",
@@ -175,14 +179,28 @@ class PhysicalCountDialog(QDialog):
         following.setFocus(Qt.FocusReason.TabFocusReason)
         following.selectAll()
 
+    def _load_balances_of_date(self) -> None:
+        """Troca o saldo de comparação pelo da data escolhida; o que já foi digitado fica (E4)."""
+        try:
+            balances = self.inventory_service.own_balances_on(self.date_edit.date().toPython())
+        except CooperaDomainError as exc:
+            QMessageBox.warning(self, domain_error_title(exc), str(exc))
+            return
+        for row, pos in enumerate(self.positions):
+            before, now = self._expected[row], balances.get(pos.product_id, self._expected[row])
+            self._expected[row] = now
+            self.table.item(row, 1).setText(f"{now:.3f}".replace(".", ","))
+            if self._count_inputs[row].text().strip() == f"{before:.3f}".replace(".", ","):
+                self._count_inputs[row].setText(f"{now:.3f}".replace(".", ","))
+            self._update_variance(row)
+
     def _update_variance(self, row: int) -> None:
-        pos = self.positions[row]
         var_it = self.table.item(row, 4)
         if var_it is None:
             return
         try:
             counted = parse_quantity(self._count_inputs[row].text().strip())
-            diff = (counted - pos.own_balance).quantize(Decimal("0.001"))
+            diff = (counted - self._expected[row]).quantize(Decimal("0.001"))
             sign = "+" if diff > Decimal("0.000") else ""
             var_it.setText(f"{sign}{diff:.3f}".replace(".", ","))
             if diff > Decimal("0.000"):

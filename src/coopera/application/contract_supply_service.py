@@ -120,13 +120,12 @@ class ContractSupplyService:
                 )
             )
 
-        overall_pct = (
-            (total_delivered / total_committed * HUNDRED).quantize(
-                Decimal("0.01"), rounding=ROUND_HALF_UP
-            )
-            if total_committed > ZERO_QTY
-            else Decimal("0.00")
-        )
+        if len({i.unit.strip().lower() for i in item_dtos}) > 1:
+            # E11: quilos e sacas não se somam; cada item pesa igual.
+            share = sum((i.fulfillment_pct for i in item_dtos), ZERO_QTY) / len(item_dtos)
+        else:
+            share = total_delivered / total_committed * HUNDRED if total_committed > ZERO_QTY else ZERO_QTY
+        overall_pct = share.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         return CommercialContractDTO(
             id=contract.id,
             buyer_id=contract.buyer_id,
@@ -205,6 +204,11 @@ class ContractSupplyService:
                         if agreed < Decimal("0.00"):
                             raise ValidationError("O preço unitário acordado não pode ser negativo.")
                     unit = (it.unit or prod.default_unit or "un.").strip()[:30]
+                    if prod.default_unit and unit.lower() != prod.default_unit.strip().lower():
+                        # E12: em outra unidade, nenhuma venda conseguia cumprir o contrato.
+                        raise ValidationError(
+                            f"A unidade do contrato ({unit}) deve ser a do produto {prod.name} ({prod.default_unit})."
+                        )
                     im = CommercialContractItemModel(
                         id=str(uuid4()),
                         created_at=now,

@@ -33,6 +33,7 @@ from coopera.domain.exceptions import CooperaDomainError
 from coopera.domain.value_objects import Permission
 from coopera.presentation.components.action_state import set_action_state
 from coopera.presentation.components.brand_logo import load_sidebar_icon
+from coopera.presentation.components.correction import ask_annul_reason
 from coopera.presentation.components.readable_tooltip import as_wrapped_tooltip
 from coopera.presentation.components.responsive_layout import (
     keep_rows_visible,
@@ -160,6 +161,18 @@ class ProductionView(QWidget):
         self.btn_delivery.clicked.connect(self.request_delivery_for_selected)
         action_bar.addWidget(self.btn_delivery)
 
+        self.btn_correct = QPushButton("Corrigir")
+        self.btn_correct.setObjectName("secondaryBtn")
+        self.btn_correct.setAccessibleName("Corrigir a colheita selecionada")
+        self.btn_correct.clicked.connect(self.correct_selected)
+        action_bar.addWidget(self.btn_correct)
+
+        self.btn_annul = QPushButton("Anular")
+        self.btn_annul.setObjectName("secondaryBtn")
+        self.btn_annul.setAccessibleName("Anular a colheita selecionada")
+        self.btn_annul.clicked.connect(self.annul_selected)
+        action_bar.addWidget(self.btn_annul)
+
         action_bar.addStretch(1)
 
         self.btn_refresh = QPushButton("Atualizar")
@@ -243,12 +256,14 @@ class ProductionView(QWidget):
         layout.addWidget(self.status_bar)
 
     def _load_products_filter(self) -> None:
+        selected = self.filter_product_combo.currentData()
         self.filter_product_combo.blockSignals(True)
         self.filter_product_combo.clear()
         self.filter_product_combo.addItem("Todos os Produtos", None)
-        prods = self.product_service.list_products(include_inactive=False)
-        for p in prods:
-            self.filter_product_combo.addItem(p.name, p.id)
+        # A7: o inativo continua no filtro, porque as colheitas passadas dele continuam na tabela.
+        for p in self.product_service.list_products(include_inactive=True):
+            self.filter_product_combo.addItem(p.name if p.is_active else f"{p.name} (Inativo)", p.id)
+        self.filter_product_combo.setCurrentIndex(max(0, self.filter_product_combo.findData(selected)))
         self.filter_product_combo.blockSignals(False)
 
     def _get_current_period(self) -> tuple[date, date]:
@@ -297,12 +312,12 @@ class ProductionView(QWidget):
         can_see_financial = self._apply_financial_visibility()
 
         # Resumo do período
-        summary = self.production_service.get_period_summary(start_date, end_date)
+        summary = self.production_service.get_period_summary(start_date, end_date, product_id)
         self.card_count.update_value(str(summary.total_records))
         self.card_volume.update_value(summary.volume_summary_str)
         self.card_volume.value_label.setToolTip(summary.volume_summary_str)
         if can_see_financial:
-            self.card_value.update_value(summary.formatted_total_value)
+            self.card_value.update_value(summary.formatted_total_value, summary.total_value_note)
 
         # Lançamentos filtrados
         self.current_records = self.production_service.list_records(
@@ -381,7 +396,59 @@ class ProductionView(QWidget):
         record_id = item.data(Qt.ItemDataRole.UserRole) if item is not None else None
         return next((rec for rec in self.current_records if rec.id == record_id), None)
 
+    def correct_selected(self) -> None:
+        """Abre a colheita selecionada para corrigir, com motivo (C7)."""
+        record = self.selected_record()
+        if record is None or not SessionContext.has_permission(Permission.PRODUCTION_WRITE):
+            return
+        members = [m for m in self.member_service.list_members(include_inactive=True)
+                   if m.is_active or m.id == record.member_id]
+        products = [p for p in self.product_service.list_products(include_inactive=True)
+                    if p.is_active or p.id == record.product_id]
+        dialog = ProductionDialog(members=members, products=products, parent=self, record=record)
+        while dialog.exec():
+            try:
+                self.production_service.correct_production(
+                    record.id, dialog.get_dto(), reason=dialog.reason_input.text()
+                )
+                self.refresh()
+                break
+            except CooperaDomainError as e:
+                QMessageBox.warning(self, domain_error_title(e, "Erro ao Corrigir"), str(e))
+            except Exception as e:
+                QMessageBox.critical(self, "Erro Inesperado", f"Não foi possível corrigir a colheita: {e}")
+
+    def annul_selected(self) -> None:
+        """Tira das contas a colheita selecionada, com motivo (C7)."""
+        record = self.selected_record()
+        if record is None or not SessionContext.has_permission(Permission.PRODUCTION_WRITE):
+            return
+        reason = ask_annul_reason(
+            self,
+            "Anular Colheita",
+            f"Colheita de {record.formatted_date}: {record.formatted_quantity} de {record.product_name}, "
+            f"de {record.member_name}.",
+        )
+        if reason is None:
+            return
+        try:
+            self.production_service.annul_production(record.id, reason=reason)
+            self.refresh()
+        except CooperaDomainError as e:
+            QMessageBox.warning(self, domain_error_title(e, "Erro ao Anular"), str(e))
+
+    def _update_correction_actions(self) -> None:
+        can_write = SessionContext.has_permission(Permission.PRODUCTION_WRITE)
+        reason = (
+            "Seu perfil de acesso não permite alterar colheitas." if not can_write
+            else "Selecione uma colheita na tabela." if self.selected_record() is None
+            else ""
+        )
+        for button in (self.btn_correct, self.btn_annul):
+            set_action_state(button, not reason, reason)
+
     def _update_delivery_action(self) -> None:
+        self._update_correction_actions()
         allowed = SessionContext.has_permission(Permission.RECEIVING_SUBMIT)
         selected = self.selected_record() is not None
         if not allowed:

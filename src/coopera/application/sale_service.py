@@ -11,9 +11,11 @@ from collections.abc import Callable
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from coopera.application import code_labels
+from coopera.application.contract_fulfillment_service import destined_for_delivery
 from coopera.application.dtos import (
     LegacyAttestationEvidenceDTO,
     LegacyCashEvidenceDTO,
@@ -42,11 +44,13 @@ from coopera.domain.value_objects import (
     PaymentMethod,
     PaymentStatus,
     Permission,
+    SaleDeliveryType,
     SaleStatus,
     SyncStatus,
     TransactionType,
 )
 from coopera.infrastructure.database.connection import get_session_factory
+from coopera.infrastructure.database.models import SaleDeliveryModel
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
 from coopera.infrastructure.repositories.buyer_repo import BuyerRepository
 from coopera.infrastructure.repositories.finance_repo import FinanceRepository
@@ -69,6 +73,34 @@ def _received_in(log) -> str | None:
         return None
     value = details.get("received_amount") if isinstance(details, dict) else None
     return value if isinstance(value, str) else None
+
+
+def stock_already_back(session: Session, sale_id: str) -> dict[str, Decimal]:
+    """Quanto da venda não está mais com o comprador, por produto (E1, 22/12/2026).
+
+    Soma as devoluções e as recusas que voltaram ao estoque ou foram descartadas, e desconta as
+    entregas feitas depois delas. O descarte conta porque a mercadoria se perdeu: ela não pode voltar
+    ao estoque no cancelamento. Recusa sem destino impede a conta: ninguém disse onde ela está.
+    """
+    back: dict[str, Decimal] = {}
+    rows = session.execute(
+        select(SaleDeliveryModel).where(
+            SaleDeliveryModel.sale_id == sale_id, SaleDeliveryModel.deleted_at.is_(None)
+        )
+    ).scalars().all()
+    for row in rows:
+        if row.delivery_type == SaleDeliveryType.RETURN.value:
+            change = Decimal(str(row.quantity))
+        else:
+            destined = destined_for_delivery(session, row.id)
+            if destined < Decimal(str(row.rejected_quantity or 0)):
+                raise ValidationError(
+                    "Esta venda tem quantidade recusada sem destino. Registre em \"Entregas\" se ela voltou "
+                    "ao estoque ou se perdeu, e depois cancele a venda."
+                )
+            change = destined - Decimal(str(row.quantity))
+        back[row.product_id] = back.get(row.product_id, Decimal("0.000")) + change
+    return back
 
 
 class SaleService:
@@ -292,6 +324,7 @@ class SaleService:
                     "O valor total da venda excede o limite máximo suportado (R$ 9.999.999.999,99)."
                 )
             sale.validate()
+            check_money_date(sale_calendar_date(sale.sale_date), date.today(), what="da venda")
             if paid_on_creation and sale.total_amount <= Decimal("0.00"):
                 # Venda de valor zero não tem baixa (o livro só aceita valor positivo): fica paga.
                 sale.payment_status = PaymentStatus.PAID
@@ -1197,6 +1230,7 @@ class SaleService:
 
             items = self.sale_repo.get_items_by_sale_id(sale.id, session=s)
             exits = self.inventory_repo.get_movements_for_reference("SALE", sale.id, session=s)
+            came_back = stock_already_back(s, sale.id)
             if sale.sync_status == SyncStatus.SYNCED:
                 raise ValidationError("Cancele a venda na estação que registrou a operação original.")
             active = [p for p in self.sale_repo.list_ledger(sale.id, session=s) if not p.reversed]
@@ -1224,12 +1258,18 @@ class SaleService:
                 session=s,
             )
 
-            # Gerar movimentações compensatórias de entrada no Kardex (ENTRY_SALE_REVERSAL)
+            # Entradas compensatórias (ENTRY_SALE_REVERSAL) só do que ainda está com o comprador.
+            # E1 (22/12/2026): o que já voltou por devolução ou recusa entrava uma segunda vez.
             for original in exits:
+                discount = min(original.quantity, came_back.get(original.product_id, Decimal("0.000")))
+                if discount:
+                    came_back[original.product_id] -= discount
+                if original.quantity == discount:
+                    continue
                 reversal = InventoryMovement(
                     product_id=original.product_id,
                     movement_type=MovementType.ENTRY_SALE_REVERSAL,
-                    quantity=original.quantity,
+                    quantity=original.quantity - discount,
                     unit=original.unit,
                     batch_or_lot=original.batch_or_lot,
                     reference_type="SALE_REVERSAL",

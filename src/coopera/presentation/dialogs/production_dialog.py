@@ -22,10 +22,21 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
-from coopera.application.dtos import MemberDTO, ProductDTO, ProductionRecordCreateDTO
+from coopera.application.dtos import (
+    MemberDTO,
+    ProductDTO,
+    ProductionRecordCreateDTO,
+    ProductionRecordDTO,
+)
+from coopera.presentation.components.correction import reason_field
 from coopera.presentation.components.responsive_layout import make_dialog_scrollable
 from coopera.presentation.styles.palette import palette
+from coopera.utils.formatting import format_currency, format_quantity
 from coopera.utils.validators import fold_search_text, parse_decimal, parse_quantity
+
+
+def _money_text(value: Decimal | None) -> str:
+    return "" if value is None else format_currency(value).removeprefix("R$ ")
 
 
 class _AccentInsensitiveMemberProxyModel(QSortFilterProxyModel):
@@ -78,17 +89,20 @@ class ProductionDialog(QDialog):
         members: list[MemberDTO],
         products: list[ProductDTO],
         parent=None,
+        *,
+        record: ProductionRecordDTO | None = None,
     ):
         super().__init__(parent)
+        self.record = record
         self.members = members
         self.products = products
-        self.setWindowTitle("Registrar Colheita")
+        self.setWindowTitle("Registrar Colheita" if record is None else "Corrigir Colheita")
         self.setStyleSheet(f"QDialog {{ background-color: {palette.bg_card}; }}")
 
         layout = QVBoxLayout()
         layout.setSpacing(14)
 
-        title_lbl = QLabel("Apontamento de Colheita")
+        title_lbl = QLabel("Apontamento de Colheita" if record is None else "Correção de Colheita")
         title_lbl.setStyleSheet(f"font-size: 16px; font-weight: bold; color: {palette.primary_dark};")
         layout.addWidget(title_lbl)
 
@@ -175,6 +189,8 @@ class ProductionDialog(QDialog):
         self.total_input = QLineEdit()
         self.total_input.setAccessibleName("Valor Total Estimado em Reais")
         self.total_input.setPlaceholderText("Calculado")
+        self._total_typed = False
+        self.total_input.textEdited.connect(self._on_total_edited)
         self.total_input.setToolTip("Valor total estimado: quantidade × preço por unidade")
 
         val_box.addWidget(self.price_input)
@@ -189,6 +205,10 @@ class ProductionDialog(QDialog):
         self.notes_input.setMaximumHeight(65)
         form_layout.addRow("Observações:", self.notes_input)
 
+        self.reason_input = reason_field()
+        if record is not None:
+            form_layout.addRow("Motivo da correção *:", self.reason_input)
+
         layout.addLayout(form_layout)
 
         # U2 (Inc 224): nomes longos de cooperado e produto não alargam a janela (rolagem lateral).
@@ -199,6 +219,8 @@ class ProductionDialog(QDialog):
         # Sincroniza campos com seleção inicial. U15 (Inc 224): a origem não vem mais preenchida com a
         # comunidade do cooperado; quem digitava o lote juntava os dois textos ("Santa Marialote 14").
         self._on_product_changed()
+        if record is not None:
+            self._load(record)
 
         # Botões
         btn_layout = QHBoxLayout()
@@ -210,7 +232,7 @@ class ProductionDialog(QDialog):
         self.cancel_btn.setDefault(False)
         self.cancel_btn.clicked.connect(self.reject)
 
-        self.save_btn = QPushButton("Registrar Colheita")
+        self.save_btn = QPushButton("Registrar Colheita" if record is None else "Salvar Correção")
         self.save_btn.setObjectName("primaryBtn")
         self.save_btn.setDefault(True)
         self.save_btn.clicked.connect(self._on_save)
@@ -228,6 +250,21 @@ class ProductionDialog(QDialog):
             body_margins=(24, 18, 24, 14),
             footer_margins=(24, 12, 24, 16),
         )
+
+    def _load(self, record: ProductionRecordDTO) -> None:
+        """Preenche o formulário com a colheita a corrigir."""
+        self.member_combo.setCurrentIndex(next((i for i, m in enumerate(self.members) if m.id == record.member_id), -1))
+        self.product_combo.setCurrentIndex(
+            next((i for i, p in enumerate(self.products) if p.id == record.product_id), -1)
+        )
+        self.date_input.setDate(QDate(record.production_date))
+        self.quantity_input.setText(format_quantity(record.quantity))
+        self.unit_input.setText(record.unit)
+        self.location_input.setText(record.lot_or_location or "")
+        self.price_input.setText(_money_text(record.unit_price))
+        self.total_input.setText(_money_text(record.total_value))
+        self._total_typed = record.total_value is not None and record.unit_price is None
+        self.notes_input.setPlainText(record.notes or "")
 
     def _resolve_selected_member(self) -> MemberDTO | None:
         text = self.member_combo.currentText().strip()
@@ -252,7 +289,8 @@ class ProductionDialog(QDialog):
         qty_str = self.quantity_input.text().strip()
         price_str = self.price_input.text().strip()
         if not qty_str or not price_str:
-            self.total_input.clear()
+            if not self._total_typed:  # A7: não apaga o total que a pessoa digitou
+                self.total_input.clear()
             return
         try:
             qty = parse_quantity(qty_str)
@@ -266,9 +304,35 @@ class ProductionDialog(QDialog):
                 self.total_input.clear()
                 return
             total = (qty * price).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            self._total_typed = False
             self.total_input.setText(f"{total:,.2f}".replace(",", "X").replace(".", ",").replace("X", "."))
         except ValueError:
             self.total_input.clear()
+
+    def _on_total_edited(self, text: str) -> None:
+        self._total_typed = bool(text.strip())
+
+    def _total_matches_price(self) -> bool:
+        """Com preço e total diferentes entre si, pergunta qual vale antes de gravar (A7)."""
+        price, total = self.price_input.text().strip(), self.total_input.text().strip()
+        if not price or not total:
+            return True
+        expected = (parse_quantity(self.quantity_input.text()) * parse_decimal(price)).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
+        if parse_decimal(total) == expected:
+            return True
+        reply = QMessageBox.question(
+            self,
+            "Confira o total",
+            f"Quantidade × preço dá {format_currency(expected)}, mas o total informado é "
+            f"{format_currency(parse_decimal(total))}.\n\nGravar mesmo assim?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            self.total_input.setFocus()
+        return reply == QMessageBox.StandardButton.Yes
 
     def _on_save(self) -> None:
         member = self._resolve_selected_member()
@@ -334,6 +398,12 @@ class ProductionDialog(QDialog):
                 )
                 self.total_input.setFocus()
                 return
+        if not self._total_matches_price():
+            return
+        if self.record is not None and not self.reason_input.text().strip():
+            QMessageBox.warning(self, "Atenção", "Escreva o motivo da correção.")
+            self.reason_input.setFocus()
+            return
 
         self.accept()
 

@@ -3,6 +3,7 @@
 
 """Repositório de lançamentos e categorias financeiras."""
 
+import re
 from datetime import date
 from decimal import Decimal
 
@@ -19,9 +20,20 @@ from coopera.domain.value_objects import (
     SyncStatus,
     TransactionType,
 )
-from coopera.infrastructure.database.models import FinancialCategoryModel, FinancialTransactionModel
+from coopera.infrastructure.database.models import (
+    BankStatementEntryModel,
+    FinancialCategoryModel,
+    FinancialTitleSettlementModel,
+    FinancialTransactionModel,
+    ProductionCostModel,
+    SaleModel,
+    SalePaymentModel,
+    SalePaymentReversalModel,
+)
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
 from coopera.infrastructure.repositories.base_repo import BaseRepository
+
+_SALE_IN_NOTES = re.compile(r"\bvenda #?[0-9a-f]{8}", re.IGNORECASE)
 
 
 class FinanceRepository(BaseRepository):
@@ -323,6 +335,29 @@ class FinanceRepository(BaseRepository):
         )
         model = self.session.execute(stmt).scalar_one_or_none()
         return self._to_domain_transaction(model) if model else None
+
+    def origin_of_transaction(self, tx_id: str) -> str | None:
+        """Operação que gerou ou já usa o lançamento: SALE, TITLE, BANK, COST, ou None se for avulso."""
+        links = (
+            ("SALE", SalePaymentModel.financial_transaction_id, SalePaymentModel),
+            ("SALE", SalePaymentReversalModel.financial_transaction_id, SalePaymentReversalModel),
+            ("SALE", SaleModel.last_payment_id, SaleModel),
+            ("TITLE", FinancialTitleSettlementModel.financial_transaction_id, FinancialTitleSettlementModel),
+            ("BANK", BankStatementEntryModel.matched_transaction_id, BankStatementEntryModel),
+            ("COST", ProductionCostModel.financial_transaction_id, ProductionCostModel),
+        )
+        for origin, column, model in links:
+            found = self.session.execute(
+                select(model.id).where(column == tx_id, model.deleted_at.is_(None)).limit(1)
+            ).scalar_one_or_none()
+            if found is not None:
+                return origin
+        # Entradas sem ligação direta: compensação de estorno e pagamento de venda anterior ao livro de
+        # baixas citam a venda na observação.
+        notes = self.session.execute(
+            select(FinancialTransactionModel.notes).where(FinancialTransactionModel.id == tx_id)
+        ).scalar_one_or_none()
+        return "SALE" if _SALE_IN_NOTES.search(notes or "") else None
 
     def list_transactions(
         self,

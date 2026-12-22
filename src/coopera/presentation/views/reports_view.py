@@ -201,7 +201,7 @@ class ReportsView(QWidget):
 
         # 2. Card Produção Agroextrativista
         card_prod = self._create_report_card(
-            title="Produção & Entregas por Cooperado",
+            title="Colheitas por Cooperado",
             desc="Volumes colhidos dos SAFs, preços pagos, lotes e valor total gerado por família cooperada.",
             icon="production",
             btn_pdf_text="Gerar Relatório PDF",
@@ -246,7 +246,7 @@ class ReportsView(QWidget):
         # 5. Card Comprovante / Extrato Individual do Cooperado (PDF)
         card_individual = self._create_report_card(
             title="Extrato Individual do Cooperado",
-            desc="Comprovante formal em PDF pronto para assinatura com as entregas de produção e movimentações financeiras de um cooperado específico.",
+            desc="Comprovante formal em PDF pronto para assinatura com as colheitas, as entregas, o saldo em custódia e as movimentações financeiras de um cooperado específico.",
             icon="members",
             btn_pdf_text="Emitir Extrato Individual (PDF)",
             pdf_handler=self._generate_member_statement_pdf,
@@ -510,7 +510,7 @@ class ReportsView(QWidget):
         self._update_action_states()
 
     def refresh(self) -> None:
-        """Atualiza os seletores de cooperados ativos e o estado das ações conforme RBAC."""
+        """Atualiza os seletores de cooperados (inativos marcados) e o estado das ações conforme RBAC."""
         selected_id, _ = resolve_combo_data(self.member_combo)
         selected_individual_id, _ = resolve_combo_data(self.individual_member_combo)
         self.member_combo.blockSignals(True)
@@ -521,7 +521,7 @@ class ReportsView(QWidget):
             self.individual_member_combo.clear()
             self.individual_member_combo.addItem("Selecione um cooperado...", None)
             try:
-                members = self.member_service.list_members(include_inactive=False)
+                members = self.member_service.list_members(include_inactive=True)
             except Exception:
                 members = []
             name_counts: dict[str, int] = {}
@@ -537,6 +537,8 @@ class ReportsView(QWidget):
                     is_homonym=name_counts.get((m.name or "").strip().lower(), 0) > 1,
                 )
                 label = f"{base} ({m.community})" if (m.community and f"({m.community})" not in base) else base
+                if not m.is_active:
+                    label = f"{label} (Inativo)"  # A7: o passado dele continua nos relatórios
                 self.member_combo.addItem(label, m.id)
                 self.individual_member_combo.addItem(label, m.id)
             if selected_id is not None:
@@ -761,7 +763,7 @@ class ReportsView(QWidget):
             return
         out_path, _ = QFileDialog.getSaveFileName(
             self,
-            "Exportar Entregas de Produção",
+            "Exportar Colheitas",
             default_export_path(self._suggest_filename("Producao", "xlsx", start_d, end_d)),
             "Planilha Excel (*.xlsx)",
         )
@@ -769,7 +771,7 @@ class ReportsView(QWidget):
             return
         try:
             self._run_with_busy_feedback(
-                "Exportando entregas de produção em XLSX, aguarde...",
+                "Exportando colheitas em XLSX, aguarde...",
                 lambda: self.report_service.export_production_xlsx(start_d, end_d, out_path, member_id=member_id),
             )
             QMessageBox.information(self, "Sucesso", f"Planilha de produção exportada com sucesso em:\n{out_path}")

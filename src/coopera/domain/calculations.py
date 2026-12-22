@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Protocol
 
-from coopera.domain.value_objects import CostCategory
+from coopera.domain.value_objects import CostCategory, MovementType
 
 
 class HasAmountAndType(Protocol):
@@ -152,8 +152,8 @@ def calculate_sale_total(items: Iterable[HasSubtotal]) -> Decimal:
     return total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
-ENTRY_TYPES = {"ENTRY_PRODUCTION", "ENTRY_INVENTORY_ADJUSTMENT", "ENTRY_SALE_REVERSAL"}
-EXIT_TYPES = {"EXIT_SALE", "EXIT_LOSS", "EXIT_INVENTORY_ADJUSTMENT"}
+ENTRY_TYPES = {t.value for t in MovementType if t.is_entry}
+EXIT_TYPES = {t.value for t in MovementType if t.is_exit}
 
 
 def calculate_stock_balance(movements: Iterable[HasMovement]) -> Decimal:
@@ -513,10 +513,11 @@ def calculate_break_even(
     O que é fixo e o que é variável está em ``FIXED_COST_CATEGORIES`` (o serviço chamador soma).
 
     Casos de borda:
-        - Se a margem de contribuição unitária (preço - custo_variável) for <= 0,
-          o produto não cobre nem seus custos variáveis e o PE é indefinido.
-          Retorna None para sinalizar condição inviável ao chamador.
-        - Se fixed_cost for zero, retorna Decimal("0.000") (sem custo fixo = PE no zero).
+        - Margem de contribuição unitária (preço - custo_variável) negativa: cada unidade vendida
+          aumenta o prejuízo e nenhuma quantidade equilibra. Retorna None, mesmo sem custo fixo
+          (C5, 22/12/2026: antes, sem custo fixo, o produto com prejuízo aparecia com PE 0,000).
+        - Margem zero: com custo fixo, None; sem custo fixo, zero (não há lucro nem prejuízo).
+        - Margem positiva e fixed_cost zero: Decimal("0.000") (dá lucro desde a primeira unidade).
 
     Args:
         fixed_cost: Total de custos fixos alocados ao produto.
@@ -526,9 +527,9 @@ def calculate_break_even(
     Returns:
         Decimal com precisão de 3 casas decimais (unidades físicas) ou None se inviável.
     """
-    if fixed_cost <= Decimal("0.00"):
-        return Decimal("0.000")
     contribution_margin = avg_sale_price - variable_unit_cost
+    if contribution_margin >= Decimal("0.00") and fixed_cost <= Decimal("0.00"):
+        return Decimal("0.000")
     if contribution_margin <= Decimal("0.00"):
         return None  # Produto inviável: custo variável ≥ preço de venda
     pe = fixed_cost / contribution_margin

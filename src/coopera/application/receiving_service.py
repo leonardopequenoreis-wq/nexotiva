@@ -12,6 +12,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from coopera.application.export_service import ExportService, validate_safe_export_path
 from coopera.application.ports.pdf_renderer import PdfRendererProtocol
@@ -97,14 +98,19 @@ class ReceivingService:
             recorded_at=row.created_at,
             collected_by_id=row.collected_by_id,
             released_quantity=released,
+            product_id=row.product_id,
         )
 
     @staticmethod
     def _released_by_lot(
-        repo: ReceivingRepository, suspended: set[str], *, row: ReceivingModel | None = None
+        repo: ReceivingRepository,
+        suspended: set[str],
+        *,
+        member_id: str | None = None,
+        product_id: str | None = None,
     ) -> dict[str, Decimal]:
-        """Quanto de cada entrega já foi liberado; com ``row``, lê só o cooperado e o produto dela."""
-        scope = {} if row is None else {"member_id": row.member_id, "product_id": row.product_id}
+        """Quanto de cada entrega já foi liberado, no cooperado e produto pedidos (ou em todos)."""
+        scope = {"member_id": member_id, "product_id": product_id}
         releases = repo.active_releases(**scope)
         if not releases:
             return {}
@@ -373,6 +379,34 @@ class ReceivingService:
         return self.confirm(
             ReceivingDecisionDTO(receipt_id, command_id, expected_version, Decimal("0.000"), reason)
         )
+
+    @classmethod
+    def accepted_lots_of_member(cls, session: Session, member_id: str) -> list[ReceivingDTO]:
+        """Entregas aceitas do cooperado, da mais nova para a mais antiga, com liberado e saldo.
+
+        Para outros serviços (extrato individual); a permissão é a de quem chama.
+        """
+        repo = ReceivingRepository(session=session)
+        conflicts, corrections = repo.open_conflicts(), repo.correction_conflicts()
+        released = cls._released_by_lot(repo, conflicts | corrections, member_id=member_id)
+        rows = session.scalars(
+            select(ReceivingModel)
+            .where(
+                ReceivingModel.member_id == member_id,
+                ReceivingModel.deleted_at.is_(None),
+                ReceivingModel.status.in_(("ACCEPTED", "PARTIALLY_ACCEPTED")),
+            )
+            .order_by(ReceivingModel.occurred_on.desc(), ReceivingModel.created_at.desc(), ReceivingModel.id)
+        )
+        return [
+            cls._dto(
+                row,
+                has_conflict=row.id in conflicts,
+                has_correction_conflict=row.id in corrections,
+                released=released.get(row.id, Decimal("0.000")),
+            )
+            for row in rows
+        ]
 
     def reverse(
         self, receipt_id: str, command_id: str, expected_version: int, reason: str
@@ -788,7 +822,9 @@ class ReceivingService:
             ):
                 raise EntityNotFoundError("Recebimento não encontrado.")
             conflicts, corrections = repo.open_conflicts(), repo.correction_conflicts()
-            released = self._released_by_lot(repo, conflicts | corrections, row=row)
+            released = self._released_by_lot(
+                repo, conflicts | corrections, member_id=row.member_id, product_id=row.product_id
+            )
             return self._dto(
                 row,
                 has_conflict=row.id in conflicts,

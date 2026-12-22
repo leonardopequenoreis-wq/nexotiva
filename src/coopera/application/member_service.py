@@ -5,6 +5,7 @@
 
 from sqlalchemy.exc import IntegrityError
 
+from coopera.application.corrections import changed_fields, snapshot
 from coopera.application.dtos import MemberCreateDTO, MemberDTO, MemberUpdateDTO
 from coopera.application.session_context import SessionContext
 from coopera.application.sync.local_mutation_coordinator import LocalSyncMutationCoordinator
@@ -23,6 +24,18 @@ def _normalize_community(value: str | None) -> str | None:
         return None
     collapsed = " ".join(value.split())
     return collapsed or None
+
+_AUDITED = {
+    "name": "name",
+    "internal_code": "internal_code",
+    "cpf": "cpf",
+    "phone": "phone",
+    "address": "address",
+    "community": "community",
+    "admission_date": "admission_date",
+    "is_active": "is_active",
+    "notes": "personal_notes",
+}
 
 
 class MemberService:
@@ -120,6 +133,7 @@ class MemberService:
         if not member:
             raise EntityNotFoundError(f"Cooperado com ID {dto.id} não foi encontrado.")
 
+        before = snapshot(member, _AUDITED)
         member.name = dto.name.strip()
         member.internal_code = dto.internal_code.strip() if dto.internal_code else None
         member.cpf = dto.cpf.strip() if dto.cpf else None
@@ -153,7 +167,11 @@ class MemberService:
                 entity_id=updated.id,
                 user=operator_name,
                 user_id=operator_id,
-                details={"name": updated.name, "is_active": updated.is_active},
+                details={
+                    "name": updated.name,
+                    "is_active": updated.is_active,
+                    "changes": changed_fields(before, snapshot(updated, _AUDITED)),
+                },
                 session=session,
             )
             session.commit()

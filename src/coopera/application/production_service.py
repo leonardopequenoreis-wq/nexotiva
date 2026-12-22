@@ -4,23 +4,36 @@
 """Serviço de aplicação para gestão de entregas e colheitas de produção."""
 
 import calendar
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import ROUND_HALF_UP, Decimal
 
+from coopera.application.corrections import changed_fields, required_reason, snapshot
 from coopera.application.dtos import (
     ProductionRecordCreateDTO,
     ProductionRecordDTO,
     ProductionSummaryDTO,
 )
 from coopera.application.session_context import SessionContext
-from coopera.domain.entities import ProductionRecord
+from coopera.domain.entities import Member, Product, ProductionRecord
 from coopera.domain.exceptions import EntityNotFoundError, ValidationError
+from coopera.domain.money_dates import check_money_date
 from coopera.domain.value_objects import AuditAction, Permission
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
 from coopera.infrastructure.repositories.member_repo import MemberRepository
 from coopera.infrastructure.repositories.product_repo import ProductRepository
 from coopera.infrastructure.repositories.production_repo import ProductionRepository
 from coopera.utils.validators import parse_decimal, parse_quantity
+
+_CORRECTABLE_LABELS = {
+    "production_date": "production_date",
+    "quantity": "quantity",
+    "unit": "unit",
+    "lot_or_location": "lot_or_location",
+    "unit_price": "unit_price",
+    "total_value": "total_value",
+    "notes": "notes",
+}
+_CORRECTABLE = ("member_id", "product_id", *_CORRECTABLE_LABELS)
 
 
 class ProductionService:
@@ -82,20 +95,14 @@ class ProductionService:
             member_community=member_community,
         )
 
-    def record_production(
-        self, dto: ProductionRecordCreateDTO, user: str = "administrador"
-    ) -> ProductionRecordDTO:
-        """Registra uma nova colheita ou entrega de produção do cooperado."""
-        SessionContext.require_permission(Permission.PRODUCTION_WRITE)
-
-        # N08 (Inc 169), como S13 no Inc 156: com sessão autenticada, o nome vem sempre da sessão.
-        operator_name = SessionContext.get_current_username() if SessionContext.is_authenticated() else user
-        operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
-
+    def _validated_record(
+        self, dto: ProductionRecordCreateDTO, current: ProductionRecord | None = None
+    ) -> tuple[ProductionRecord, Member, Product]:
+        """Confere os dados da colheita; ``current`` é a colheita em correção, que pode citar inativos."""
         member = self.member_repo.get_by_id(dto.member_id)
         if not member:
             raise EntityNotFoundError(f"Cooperado com ID {dto.member_id} não encontrado.")
-        if not member.is_active:
+        if not member.is_active and (current is None or current.member_id != member.id):
             raise ValidationError(
                 f"O cooperado '{member.name}' está inativo e não pode receber novos registros de produção."
             )
@@ -103,11 +110,12 @@ class ProductionService:
         product = self.product_repo.get_by_id(dto.product_id)
         if not product:
             raise EntityNotFoundError(f"Produto com ID {dto.product_id} não encontrado.")
-        if not product.is_active:
+        if not product.is_active and (current is None or current.product_id != product.id):
             raise ValidationError(
                 f"O produto '{product.name}' está inativo e não pode receber novos registros de produção."
             )
 
+        check_money_date(dto.production_date, date.today(), what="da colheita")
         qty = parse_quantity(dto.quantity)
         u_price = parse_decimal(dto.unit_price) if dto.unit_price is not None and str(dto.unit_price).strip() != "" else None
 
@@ -130,6 +138,19 @@ class ProductionService:
             notes=dto.notes.strip() if dto.notes else None,
         )
         record.validate()
+        return record, member, product
+
+    def record_production(
+        self, dto: ProductionRecordCreateDTO, user: str = "administrador"
+    ) -> ProductionRecordDTO:
+        """Registra uma nova colheita ou entrega de produção do cooperado."""
+        SessionContext.require_permission(Permission.PRODUCTION_WRITE)
+
+        # N08 (Inc 169), como S13 no Inc 156: com sessão autenticada, o nome vem sempre da sessão.
+        operator_name = SessionContext.get_current_username() if SessionContext.is_authenticated() else user
+        operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
+
+        record, member, product = self._validated_record(dto)
 
         session = self.production_repo.session
         try:
@@ -146,6 +167,70 @@ class ProductionService:
                     "quantity": str(saved.quantity),
                     "unit": saved.unit,
                 },
+                session=session,
+            )
+            session.commit()
+        except Exception:
+            session.rollback()
+            raise
+        return self._to_dto(saved)
+
+    def _editable(self, record_id: str) -> ProductionRecord:
+        record = self.production_repo.get_by_id(record_id)
+        if record is None:
+            raise EntityNotFoundError("Colheita não encontrada. Atualize a tela.")
+        return record
+
+    def correct_production(
+        self, record_id: str, dto: ProductionRecordCreateDTO, *, reason: str
+    ) -> ProductionRecordDTO:
+        """Corrige uma colheita lançada errado (C7). O motivo e o valor anterior ficam na auditoria."""
+        SessionContext.require_permission(Permission.PRODUCTION_WRITE)
+        why = required_reason(reason, what="da correção")
+        record = self._editable(record_id)
+        fixed, member, product = self._validated_record(dto, current=record)
+        before = self._audit_snapshot(record)
+        for field in _CORRECTABLE:
+            setattr(record, field, getattr(fixed, field))
+        changes = changed_fields(before, self._audit_snapshot(record))
+        if not changes:
+            raise ValidationError("Nada foi alterado. Mude algum campo ou cancele.")
+        return self._save_correction(
+            record, AuditAction.UPDATE, {"member": member.name, "product": product.name, "reason": why, "changes": changes}
+        )
+
+    def annul_production(self, record_id: str, *, reason: str) -> None:
+        """Tira das contas uma colheita que não existiu. O registro continua no banco (C7)."""
+        SessionContext.require_permission(Permission.PRODUCTION_WRITE)
+        why = required_reason(reason, what="da anulação")
+        record = self._editable(record_id)
+        details = {"operation": "Anulação", "reason": why, **self._audit_snapshot(record)}
+        record.deleted_at = datetime.now(UTC)
+        self._save_correction(record, AuditAction.DELETE, details)
+
+    def _audit_snapshot(self, record: ProductionRecord) -> dict[str, object]:
+        member = self.member_repo.get_by_id(record.member_id)
+        product = self.product_repo.get_by_id(record.product_id)
+        return {
+            "member": member.name if member else None,
+            "product": product.name if product else None,
+            **snapshot(record, _CORRECTABLE_LABELS),
+        }
+
+    def _save_correction(
+        self, record: ProductionRecord, action: AuditAction, details: dict[str, object]
+    ) -> ProductionRecordDTO:
+        record.updated_at = datetime.now(UTC)
+        session = self.production_repo.session
+        try:
+            saved = self.production_repo.update(record, commit=False)
+            self.audit_repo.log(
+                action=action,
+                entity_name="ProductionRecord",
+                entity_id=record.id,
+                user=SessionContext.get_current_username(),
+                user_id=SessionContext.get_current_user_id(),
+                details=details,
                 session=session,
             )
             session.commit()
@@ -190,16 +275,21 @@ class ProductionService:
             )
         return result
 
-    def get_period_summary(self, start_date: date, end_date: date) -> ProductionSummaryDTO:
-        """Consolida os volumes de produção e o valor econômico no período."""
+    def get_period_summary(
+        self, start_date: date, end_date: date, product_id: str | None = None
+    ) -> ProductionSummaryDTO:
+        """Consolida os volumes de produção e o valor econômico no período (e no produto, se pedido)."""
         SessionContext.require_permission(Permission.PRODUCTION_READ)
-        count, by_unit, total_val = self.production_repo.get_period_summary(start_date, end_date)
+        count, by_unit, total_val, unvalued = self.production_repo.get_period_summary(
+            start_date, end_date, product_id
+        )
         return ProductionSummaryDTO(
             start_date=start_date,
             end_date=end_date,
             total_records=count,
             volume_by_unit=by_unit,
             total_economic_value=total_val if SessionContext.has_permission(Permission.FINANCE_READ) else None,
+            unvalued_records=unvalued,
         )
 
     def get_monthly_summary(self, year: int, month: int) -> ProductionSummaryDTO:

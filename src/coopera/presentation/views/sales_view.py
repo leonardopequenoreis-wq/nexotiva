@@ -55,6 +55,7 @@ from coopera.presentation.components.responsive_layout import (
 )
 from coopera.presentation.components.stat_card import StatCard
 from coopera.presentation.components.table_utils import (
+    SortableTableItem,
     configure_responsive_table,
     finalize_table_display,
 )
@@ -449,7 +450,7 @@ class SalesView(QWidget):
             self.table.setRowCount(len(sales))
 
             for row, s in enumerate(sales):
-                date_item = QTableWidgetItem(s.formatted_date)
+                date_item = SortableTableItem(s.formatted_date, s.sale_date)
                 date_item.setData(Qt.ItemDataRole.UserRole, s)
                 self.table.setItem(row, 0, date_item)
                 self.table.setItem(row, 1, QTableWidgetItem(s.buyer_name))
@@ -459,7 +460,7 @@ class SalesView(QWidget):
                 self.table.setItem(row, 2, QTableWidgetItem(items_str or "Sem itens"))
 
                 # Total
-                tot_item = QTableWidgetItem(s.formatted_total)
+                tot_item = SortableTableItem(s.formatted_total, s.total_amount)
                 tot_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 self.table.setItem(row, 3, tot_item)
 

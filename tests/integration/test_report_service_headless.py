@@ -1634,7 +1634,7 @@ def test_rep03_e_conciliacao_fin04_preservada_sem_alterar_calculos(
     acai_row = html.split("Açaí Especial")[1].split("</tr>")[0]
     assert "R$ 2.000,00" in acai_row
     assert "R$ 800,00" in acai_row
-    assert "R$ 8,00/lata" in acai_row
+    assert "R$ 8,0000/lata" in acai_row
     assert "R$ 1.200,00" in acai_row
     assert "60,0%" in acai_row
     assert "0,0 lata" in acai_row
@@ -1645,7 +1645,7 @@ def test_rep03_e_conciliacao_fin04_preservada_sem_alterar_calculos(
     andiroba_row = html.split("Andiroba Bruta")[1].split("</tr>")[0]
     assert "R$ 500,00" in andiroba_row
     assert "R$ 800,00" in andiroba_row
-    assert "R$ 16,00/kg" in andiroba_row
+    assert "R$ 16,0000/kg" in andiroba_row
     assert "R$ -300,00" in andiroba_row
     assert "-60,0%" in andiroba_row
     assert "Inviável" in andiroba_row

@@ -3,6 +3,7 @@
 
 """Serviço de gestão de compradores e clientes da cooperativa."""
 
+from coopera.application.corrections import changed_fields, snapshot
 from coopera.application.dtos import (
     BuyerCreateDTO,
     BuyerDTO,
@@ -15,6 +16,17 @@ from coopera.domain.value_objects import AuditAction, Permission
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
 from coopera.infrastructure.repositories.buyer_repo import BuyerRepository
 from coopera.utils.formatting import clean_document
+
+_AUDITED = {
+    "name": "name",
+    "document": "document",
+    "phone": "phone",
+    "email": "email",
+    "address": "address",
+    "is_active": "is_active",
+    "buyer_type": "type",
+    "notes": "personal_notes",
+}
 
 
 class BuyerService:
@@ -111,6 +123,7 @@ class BuyerService:
             if by_doc and by_doc.id != dto.id:
                 raise ValidationError(f"Já existe outro comprador com o CPF/CNPJ '{dto.document}'.")
 
+        before = snapshot(existing, _AUDITED)
         existing.name = dto.name.strip()
         existing.buyer_type = dto.buyer_type
         existing.document = dto.document.strip() if dto.document else None
@@ -131,7 +144,11 @@ class BuyerService:
                 entity_id=saved.id,
                 user=operator_name,
                 user_id=operator_id,
-                details={"name": saved.name, "type": saved.buyer_type.value},
+                details={
+                    "name": saved.name,
+                    "type": saved.buyer_type.value,
+                    "changes": changed_fields(before, snapshot(saved, _AUDITED)),
+                },
                 session=session,
             )
             session.commit()

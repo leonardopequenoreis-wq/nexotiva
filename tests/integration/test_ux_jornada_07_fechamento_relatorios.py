@@ -568,7 +568,7 @@ def test_j7_happy_path_integridade_financeira_pdf_csv_xlsx(
     _run_save(view._generate_production_pdf, prod_all_pdf)
     prod_all_html = renderer.captured_html[-1]
     assert prod_all_pdf.read_bytes().startswith(b"%PDF-")
-    assert "3 entregas" in prod_all_html
+    assert "3 colheitas" in prod_all_html
     assert "175,375 kg" in prod_all_html
     assert "12,50 L" in prod_all_html
     assert "R$ 1.503,00" in prod_all_html
@@ -581,7 +581,7 @@ def test_j7_happy_path_integridade_financeira_pdf_csv_xlsx(
     prod_joao_html = renderer.captured_html[-1]
     _run_save(view._export_production_xlsx, prod_joao_xlsx)
 
-    assert "2 entregas" in prod_joao_html
+    assert "2 colheitas" in prod_joao_html
     assert "Maria Produtora 2" not in prod_joao_html
     assert "R$ 1.003,00" in prod_joao_html
 
@@ -1286,8 +1286,8 @@ def test_j7_05_pdf_producao_singular_entrega_e_fixacao_unidade(db_session, tmp_p
         date(2026, 12, 1), date(2026, 12, 31), tmp_path / "prod_singular.pdf"
     )
     html_out = renderer.captured_html[-1]
-    assert "1 entrega<" in html_out
-    assert "1 entregas" not in html_out
+    assert "1 colheita<" in html_out
+    assert "1 colheitas" not in html_out
 
 
 def test_j7_06_documents_panel_ux_validacao_acessibilidade_e_exclusao_segura(
@@ -1644,7 +1644,7 @@ def test_j7_consistencia_quatro_estados_tela_pdf_e_xlsx(db_session, tmp_path: Pa
         break_even=D("1234.500"),
     )
     assert dto_un.formatted_cup == "R$ 4,5000/un."
-    assert dto_un.formatted_break_even == "1.234,500 un."
+    assert dto_un.formatted_break_even == "1.234,5 un."
 
 
 def test_j7_pdf_multipagina_nomes_extensos_acentos_e_renderizacao(db_session, tmp_path: Path):

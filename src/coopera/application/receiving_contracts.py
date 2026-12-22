@@ -97,6 +97,7 @@ class ReceivingDTO:
     collected_by_id: str = ""
     has_correction_conflict: bool = False
     released_quantity: Decimal = Decimal("0.000")
+    product_id: str = ""
 
     @property
     def requires_review(self) -> bool:
