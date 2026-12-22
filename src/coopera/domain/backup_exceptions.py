@@ -36,3 +36,7 @@ class DatabaseUnderMaintenanceError(BackupError):
 
 class RestoreFailedError(BackupError):
     """Falha crítica durante o processo de restauração que acionou ou exige rollback."""
+
+
+class BackupDecryptionError(BackupError):
+    """A cópia cifrada não abriu: chave de recuperação errada, conteúdo alterado ou arquivo incompleto."""

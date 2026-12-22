@@ -37,7 +37,7 @@ def _load(name: str, monkeypatch: pytest.MonkeyPatch) -> types.ModuleType:
 
 
 def test_every_target_is_an_atheris_harness_listed_in_the_workflow():
-    assert TARGETS == ["fuzz_caminhos", "fuzz_documentos", "fuzz_extratos", "fuzz_valores"]
+    assert TARGETS == ["fuzz_backup_cifrado", "fuzz_caminhos", "fuzz_documentos", "fuzz_extratos", "fuzz_valores"]
     workflow = WORKFLOW.read_text(encoding="utf-8")
     matrix = re.search(r"target:\s*\[(?P<items>[^\]]+)\]", workflow)
     assert matrix is not None
@@ -177,3 +177,17 @@ def test_statement_harness_reaches_accepted_rows(monkeypatch):
     harness = _load("fuzz_extratos", monkeypatch)
     rows = harness.parse_csv_content("Data;Valor\n01/12/2026;1.500,00")
     assert [str(r.amount) for r in rows] == ["1500.00"]
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [b"", b"{}", b"[]", b"[" * 4000, b"\xff", b'{"version":2}', b'{"version":true}', b"1" * 4096, b" " * 5000],
+    ids=lambda raw: f"len{len(raw)}",
+)
+def test_encrypted_backup_header_properties_hold_on_edge_cases(raw, monkeypatch):
+    _load("fuzz_backup_cifrado", monkeypatch).check_header(raw)
+
+
+def test_encrypted_backup_harness_reaches_accepted_headers(monkeypatch):
+    harness = _load("fuzz_backup_cifrado", monkeypatch)
+    assert harness.parse_header(harness.VALID_HEADER).to_bytes() == harness.VALID_HEADER
