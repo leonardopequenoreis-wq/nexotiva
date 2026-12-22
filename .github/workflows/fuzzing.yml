@@ -5,7 +5,9 @@ name: Fuzzing
 
 # Fuzzing guiado por cobertura com o Atheris (libFuzzer para Python), sobre o código que lê
 # texto digitado pelo usuário: CPF e CNPJ, valores em reais e quantidades, e a validação
-# lexical de caminhos; e sobre os extratos bancários OFX e CSV importados (fuzz_extratos). Os alvos e as propriedades conferidas estão em fuzz/.
+# lexical de caminhos; e sobre os extratos bancários OFX e CSV importados (fuzz_extratos).
+# O fuzz_backup_cifrado lê o cabeçalho da cópia de segurança cifrada, antes de qualquer chave.
+# Os alvos e as propriedades conferidas estão em fuzz/.
 # Nos pull requests cada alvo roda 60 s; na execução semanal, 10 min.
 on:
   push:
@@ -27,7 +29,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [fuzz_documentos, fuzz_valores, fuzz_caminhos, fuzz_extratos]
+        target: [fuzz_documentos, fuzz_valores, fuzz_caminhos, fuzz_extratos, fuzz_backup_cifrado]
 
     steps:
       - name: Checkout repository
