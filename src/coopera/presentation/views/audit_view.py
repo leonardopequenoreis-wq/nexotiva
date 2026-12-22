@@ -11,6 +11,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QDate, QStringListModel, Qt
 from PySide6.QtWidgets import (
+    QApplication,
     QComboBox,
     QDateEdit,
     QFileDialog,
@@ -27,6 +28,7 @@ from PySide6.QtWidgets import (
 )
 
 from coopera.application.audit_service import MAX_AUDIT_EXPORT_ROWS, AuditService
+from coopera.application.books_check_service import BooksCheckService
 from coopera.application.dtos import (
     AUDIT_ACTION_LABELS,
     AuditLogDTO,
@@ -56,6 +58,7 @@ from coopera.presentation.dialogs.audit_details_dialog import (
     AuditDetailsDialog,
     format_audit_details_summary,
 )
+from coopera.presentation.dialogs.books_check_dialog import BooksCheckDialog
 from coopera.presentation.styles.palette import palette
 from coopera.utils.formatting import plural
 
@@ -113,6 +116,13 @@ class AuditLogView(QWidget):
         header_box.addWidget(title_lbl)
         header_box.addWidget(subtitle_lbl)
         top_bar.addLayout(header_box, 1)
+
+        self.books_check_service = BooksCheckService()
+        self.btn_check = QPushButton("Conferir Números")
+        self.btn_check.setObjectName("secondaryBtn")
+        self.btn_check.setAccessibleName("Conferir os números gravados")
+        self.btn_check.clicked.connect(self._check_books)
+        top_bar.addWidget(self.btn_check)
 
         # Botões de Exportação
         self.btn_export_csv = QPushButton("Exportar CSV")
@@ -288,6 +298,10 @@ class AuditLogView(QWidget):
             details_reason = "Selecione um registro na tabela para visualizar os detalhes."
         set_action_state(self.btn_details, can_read and has_selection, as_wrapped_tooltip(details_reason))
 
+        can_check = can_read and SessionContext.has_permission(Permission.PRIVATE_MEMBER_READ)
+        set_action_state(
+            self.btn_check, can_check, "" if can_check else "Só o Administrador e o Gestor conferem os números."
+        )
         can_export = can_read and SessionContext.has_permission(Permission.AUDIT_EXPORT)
         export_reason = (
             "Seu perfil não tem permissão para consultar ou exportar a trilha de auditoria."
@@ -484,6 +498,23 @@ class AuditLogView(QWidget):
         self.combo_entity.setCurrentIndex(0)
         self.input_user.clear()
         self.refresh()
+
+    def _check_books(self) -> None:
+        """Refaz as contas gravadas e mostra o que não fecha. Não altera nada."""
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            result = self.books_check_service.run()
+        except CooperaDomainError as e:
+            QApplication.restoreOverrideCursor()
+            QMessageBox.warning(self, "Conferência não realizada", str(e))
+            return
+        except Exception:
+            QApplication.restoreOverrideCursor()
+            logger.exception("Falha ao conferir os números gravados")
+            QMessageBox.critical(self, "Conferência não realizada", "Não foi possível ler os registros. Tente de novo.")
+            return
+        QApplication.restoreOverrideCursor()
+        BooksCheckDialog(result, self).exec()
 
     def _open_details(self) -> None:
         log = self._selected_log()

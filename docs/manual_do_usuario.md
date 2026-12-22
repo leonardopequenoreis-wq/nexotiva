@@ -152,6 +152,8 @@ Veja a seção 8.
 
 Lista tudo o que foi criado, alterado ou inativado, com quem fez e quando. **Filtrar** procura por período ou por operador. **Ver Detalhes do Evento** mostra o antes e o depois; de CPF, telefone, endereço e outros dados pessoais aparece só que mudaram. **Exportar CSV** e **Exportar Excel (XLSX)** geram planilhas.
 
+**Conferir Números** refaz as contas de vendas, caixa, títulos, preços fixados, estoque e custódia a partir dos registros e mostra o que não fecha. Só o Administrador e o Gestor usam, e nada é alterado. Use antes de uma assembleia ou de um fechamento.
+
 ### Operadores
 
 Só o Administrador vê esta tela.
