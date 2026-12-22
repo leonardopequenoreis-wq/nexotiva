@@ -19,6 +19,7 @@ import hmac
 import secrets
 import sys
 import tempfile
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from coopera.application.dtos import BackupEncryptionStatusDTO
@@ -31,6 +32,7 @@ from coopera.application.sync.keystore import (
 from coopera.domain.backup_encryption_header import EncryptedBackupHeader, format_key_label
 from coopera.domain.backup_exceptions import BackupKeyUnavailableError, RecoveryPhraseRequiredError
 from coopera.domain.exceptions import ValidationError
+from coopera.domain.recovery_phrase import describe_typing_problem, generate_recovery_phrase
 from coopera.domain.value_objects import AuditAction, Permission
 from coopera.infrastructure.backup.encrypted_file import (
     RecoveryKey,
@@ -51,6 +53,19 @@ KEY_UNAVAILABLE_MESSAGE = (
     "A proteção das cópias de segurança está ligada, mas a chave guardada neste computador não abriu. "
     "Nenhuma cópia foi gravada. Peça a um Administrador para definir uma frase-senha nova."
 )
+
+
+@dataclass(frozen=True)
+class PendingProtection:
+    """Frase-senha nova que ainda não protege nada: falta a pessoa provar que tem a folha."""
+
+    phrase: str = field(repr=False)
+    key: RecoveryKey
+
+    @property
+    def sheet_code(self) -> str:
+        """Código que sai impresso na folha."""
+        return self.key.label
 
 
 class BackupEncryptionService:
@@ -83,7 +98,22 @@ class BackupEncryptionService:
         key = self.active_key()
         return BackupEncryptionStatusDTO(is_enabled=key is not None, sheet_code=key.label if key else None)
 
+    def prepare(self, phrase: str | None = None) -> PendingProtection:
+        """Sorteia a frase-senha e a chave da folha, sem gravar nem mudar nada."""
+        self._require_administrator()
+        phrase = phrase or generate_recovery_phrase()
+        return PendingProtection(phrase, create_recovery_key(phrase))
+
+    @staticmethod
+    def typing_problem(phrase: str) -> str | None:
+        """O que parece errado numa frase digitada da folha, para a tela ajudar antes de tentar abrir."""
+        return describe_typing_problem(normalize_phrase(phrase))
+
     def enable(self, phrase: str, typed_again: str) -> BackupEncryptionStatusDTO:
+        """Atalho de ``prepare`` seguido de ``confirm``."""
+        return self.confirm(self.prepare(phrase), typed_again)
+
+    def confirm(self, pending: PendingProtection, typed_again: str) -> BackupEncryptionStatusDTO:
         """Liga a proteção ou troca a frase-senha; as cópias antigas seguem na frase antiga.
 
         ``typed_again`` é a frase redigitada a partir da folha. A chave refeita só com ela precisa
@@ -91,19 +121,24 @@ class BackupEncryptionService:
         """
         self._require_administrator()
         if not hmac.compare_digest(
-            normalize_phrase(phrase).encode("utf-8"), normalize_phrase(typed_again).encode("utf-8")
+            normalize_phrase(pending.phrase).encode("utf-8"), normalize_phrase(typed_again).encode("utf-8")
         ):
             raise ValidationError("A frase-senha redigitada não é igual à da folha. A proteção não foi alterada.")
-        key = create_recovery_key(phrase)
+        key = pending.key
         self._prove_phrase_opens(key, typed_again)
 
-        previous = self._active_key_id()
+        # Escolha guardada ilegível é justamente um caso em que se define uma frase nova.
+        try:
+            previous = self._active_key_id()
+            replacing = previous is not None
+        except (KeyStoreUnavailableError, OSError, ValueError):
+            previous, replacing = None, True
         self._store(key)
         self._record(
-            AuditAction.UPDATE if previous else AuditAction.ACTIVATE,
+            AuditAction.UPDATE if replacing else AuditAction.ACTIVATE,
             key.label,
             {
-                "event": "backup_protection_phrase_changed" if previous else "backup_protection_enabled",
+                "event": "backup_protection_phrase_changed" if replacing else "backup_protection_enabled",
                 "previous_sheet": self._label(previous),
             },
             apply=lambda: self._set_active(key),

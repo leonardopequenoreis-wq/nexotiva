@@ -23,6 +23,7 @@ Este arquivo resume, para quem usa o Nexotiva, o que muda em cada versão e o qu
 - Segurança: o SECURITY.md registra que o log técnico grava a pilha das exceções já higienizada, para permitir o diagnóstico sem acesso à máquina.
 - Correção: os seletores de cooperado com busca (por exemplo, em **Relatórios**) não geram mais o aviso do Qt "inconsistent changes reported by source model" ao recarregar a lista. A busca digitada só é aplicada depois que a lista termina de mudar, sem risco de o filtro mostrar itens trocados.
 - Cada arquivo-fonte passa a declarar o detentor dos direitos autorais e a licença Apache-2.0 (identificador SPDX), e um teste confere os arquivos novos.
+- Novo em **Cópias de Segurança**: **Proteger com Frase-senha**. A cópia passa a sair cifrada e só abre neste computador ou com as 7 palavras de uma folha de recuperação impressa. A proteção é opcional e vem desligada; sem ela, o programa avisa antes de gravar no pendrive. Versões anteriores do Nexotiva não abrem uma cópia protegida.
 
 ## [0.9.4] — dezembro de 2026
 

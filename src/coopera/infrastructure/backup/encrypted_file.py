@@ -46,7 +46,11 @@ from coopera.domain.backup_encryption_header import (
     format_key_label,
     parse_header,
 )
-from coopera.domain.backup_exceptions import BackupDecryptionError, InvalidBackupArchiveError
+from coopera.domain.backup_exceptions import (
+    BackupDecryptionError,
+    InvalidBackupArchiveError,
+    WrongRecoveryPhraseError,
+)
 from coopera.domain.exceptions import ValidationError
 from coopera.infrastructure.backup.archive import MAX_ARCHIVE_BYTES
 
@@ -228,7 +232,7 @@ def _open_blocks(source: BinaryIO, recovery: RecoveryKey) -> tuple[EncryptedBack
     try:
         file_key = AESGCM(recovery.key).decrypt(header.wrap_nonce, header.wrapped_key, _wrap_associated_data(header))
     except InvalidTag as exc:
-        raise BackupDecryptionError(WRONG_KEY_MESSAGE) from exc
+        raise WrongRecoveryPhraseError(WRONG_KEY_MESSAGE) from exc
     associated = hashlib.sha256(prelude).digest()
     cipher = AESGCM(file_key)
 
