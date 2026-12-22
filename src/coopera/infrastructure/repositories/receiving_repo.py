@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Persistência da origem e do recebimento com seus fatos de custódia."""
 
 from datetime import UTC, date, datetime

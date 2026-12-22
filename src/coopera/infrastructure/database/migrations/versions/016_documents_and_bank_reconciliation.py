@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Add operational_documents and bank_statement_entries tables (Trilha A: CND10 / F02).
 
 Revision ID: 016_documents_and_bank_reconciliation

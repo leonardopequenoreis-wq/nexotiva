@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes de integração para vendas e integração com estoque Kardex (v0.3)."""
 
 from datetime import date

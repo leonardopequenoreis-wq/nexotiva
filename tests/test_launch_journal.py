@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Regressões do diário de lançamentos com banco descartável."""
 
 import sqlite3

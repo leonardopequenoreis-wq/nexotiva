@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Serviço de Perfil de Módulos da Cooperativa e Modelos Opcionais de Catálogo (Trilha C — CND13 / D04).
 
 Permite que cada pequena cooperativa ative apenas os módulos que utiliza e,

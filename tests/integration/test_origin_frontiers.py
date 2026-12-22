@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes de consistência das marcas d'água da origem local (sync_origin_state).
 
 Cobre FRONTIER-01 a FRONTIER-07 conforme P1-B.

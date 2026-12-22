@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Diálogos e formulários modais do COOPERA."""
 
 from coopera.presentation.dialogs.audit_details_dialog import AuditDetailsDialog

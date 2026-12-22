@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Diálogo da Conta Operacional Individual do Cooperado (I2.3 — F07 / CND05)."""
 
 from __future__ import annotations

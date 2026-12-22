@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Relatório "pronto para liberar?" — somente leitura, com a política de participantes decidida.
 
 Política: todo par com pareamento já estabelecido nesta geração é exigido; só a revogação

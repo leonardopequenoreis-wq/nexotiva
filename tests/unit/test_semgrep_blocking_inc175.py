@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 175 — Semgrep bloqueante, com exceções só onde a triagem provou falso positivo.
 
 Decisão do responsável (13/12/2026, "Sim, bloqueante"). Triagem da CI #58: os 8 achados eram

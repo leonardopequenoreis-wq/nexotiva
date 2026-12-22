@@ -1,3 +1,4 @@
+# Copyright 2026 Leonardo Pequeno Reis. SPDX-License-Identifier: Apache-2.0
 $ErrorActionPreference = "Stop"
 $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $py = Join-Path $repo ".venv\Scripts\python.exe"

@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 152 — achados S01 e S10 da auditoria de segurança (11/12/2026).
 
 S01: apurações de contribuição de venda particular (``PRIVATE_MEMBER``) não aparecem para quem

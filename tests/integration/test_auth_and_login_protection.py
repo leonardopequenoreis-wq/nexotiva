@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes de integração para autenticação, proteção contra força bruta e bootstrap seguro."""
 
 import pytest

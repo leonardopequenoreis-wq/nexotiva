@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Detalhes de exibição (Inc 149, avaliação de UX de 11/12/2026, itens 5, 6, 8, 9 e 10).
 
 5. Pedaços de código interno ao lado dos nomes ("Produtora Célia · 4a8a7112", "Cacau · b560397b").

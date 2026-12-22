@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """A06 (Inc 122): lote com laudo de qualidade reprovado não é liberado da custódia para venda.
 
 Regra aprovada pelo responsável pelo produto ("Fazer A06 (laudo)", 9/12/2026): o veredito

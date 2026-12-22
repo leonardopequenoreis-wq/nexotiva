@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Fuzzing (Atheris) da leitura de extratos bancários OFX e CSV (R5-07, 21/12/2026).
 
 O extrato vem de fora (arquivo do banco ou planilha) e é uma das entradas do modelo de ameaça.

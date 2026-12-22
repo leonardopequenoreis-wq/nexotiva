@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """A05 etapa 6 (Inc 130) — R3: o recebível depende de quem recebe o pagamento do comprador.
 
 - Operação mediada / particular (comprador paga direto ao cooperado): nenhum título com o valor

@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes de integração do Bloco I3:
 - Autorização Comercial de Custódia (§5.3 / CND02);
 - Reserva de Estoque Físico (F14);

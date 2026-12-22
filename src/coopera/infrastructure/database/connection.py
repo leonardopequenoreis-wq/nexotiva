@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Gerenciamento de conexões, sessões e ciclo de vida SQLite com SQLAlchemy 2.0.
 
 Implementa a abstração DatabaseManager com controle de estado de manutenção

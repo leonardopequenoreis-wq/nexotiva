@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Modelos ORM SQLAlchemy para o banco de dados SQLite local.
 
 Cada tabela inclui identificador UUID v4 e metadados de sincronização

@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Diálogo compulsório para alteração de senha de operador no primeiro acesso ou após redefinição."""
 
 import html

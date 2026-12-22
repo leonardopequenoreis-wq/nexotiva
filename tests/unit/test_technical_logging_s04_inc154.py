@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 154 — achado S04 da auditoria de segurança (11/12/2026): log técnico ligado e higienizado.
 
 Antes: ``setup_technical_logging`` não tinha nenhum chamador, então no executável sem console os

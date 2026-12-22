@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Campo de data de baixas e lançamentos: limites e aviso de mês anterior (R5-06, 21/12/2026).
 
 O calendário não deixa escolher data futura nem anterior à data de origem (a venda, por

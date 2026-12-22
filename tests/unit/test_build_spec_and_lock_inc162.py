@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 162: decisões 5 e 8 do responsável pelo produto (12/12/2026).
 
 * Decisão 5, "Versionar requirements.lock": versões exatas (``pip freeze`` do ``.venv``) versionadas,

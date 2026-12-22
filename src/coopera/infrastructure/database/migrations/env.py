@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 import sys
 from contextlib import nullcontext
 from logging.config import fileConfig

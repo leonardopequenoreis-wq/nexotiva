@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inventário das marcações "DECISÃO PENDENTE" (6/12/2026).
 
 Pedido do responsável pelo produto: "Corrija todas as pendências antes da próxima implementação".

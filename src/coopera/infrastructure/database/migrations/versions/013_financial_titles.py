@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Add financial_titles and financial_title_settlements tables (I2.1)."""
 
 import sqlalchemy as sa

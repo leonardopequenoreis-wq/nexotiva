@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Data da venda entre duas estações, ponta a ponta (incremento 68, 6/12/2026).
 
 Processos separados (base SQLite, identidade e keystore DPAPI próprios; as estações só trocam arquivos):

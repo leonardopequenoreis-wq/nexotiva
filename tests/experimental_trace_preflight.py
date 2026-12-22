@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Pré-teste descartável de captura Procmon. Não executa o ensaio P2."""
 
 import argparse

@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 170 — build pelo lock (N05 do segundo agente).
 
 O build confere o ambiente contra o ``requirements.lock`` antes do PyInstaller, e o README instala pelo

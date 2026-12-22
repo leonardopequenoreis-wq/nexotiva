@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Visão principal de Dashboard com indicadores e resumos reais."""
 
 from decimal import Decimal

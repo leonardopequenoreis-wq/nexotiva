@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Confirmação assinada do consumo experimental com SQLite real e CNG."""
 
 import json

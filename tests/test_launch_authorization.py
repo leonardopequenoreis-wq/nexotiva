@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Verifica a ordem e a contenção de falhas na autorização de lançamento."""
 
 import sqlite3

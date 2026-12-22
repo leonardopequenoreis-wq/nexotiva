@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Diálogo "Baixas da venda": livro de baixas, estorno e conferência de duplicidade (Inc 209).
 
 Decisões de 16/12/2026: o estorno é só de GESTOR ou ADMINISTRADOR, com motivo obrigatório (D4);

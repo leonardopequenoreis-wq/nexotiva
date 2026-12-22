@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Ensaios com três estações: dependência entre origens e estação sem campos históricos.
 
 A estação local é C (hub). A e B são estações remotas que enviam eventos assinados pela

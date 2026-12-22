@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Pacote de camada de aplicação do COOPERA."""
 
 from coopera.application.audit_service import AuditService

@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Regressão focada do verificador v2 e bootstrap pré-pytest (B0.1-R, §§ 7.3–7.5, 8.2, 10.1, 10.3, 11.1)."""
 
 from __future__ import annotations

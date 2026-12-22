@@ -1,4 +1,7 @@
 # -*- mode: python ; coding: utf-8 -*-
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 # Especificação PyInstaller do Nexotiva, versionada (Inc 162, decisão de 12/12/2026).
 #
 # Todos os caminhos são relativos à pasta deste arquivo (SPECPATH): nada de caminho da máquina.

@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Helper reutilizável para combos com busca digitada sem acentos e sem distinção de caixa."""
 
 from __future__ import annotations

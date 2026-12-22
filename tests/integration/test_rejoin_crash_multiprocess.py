@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Queda de energia no meio da readesão com troca dos dados (4/12/2026).
 
 Depois do recomeço da Sede (R) em nova geração, o Barracão (P) adere de novo trocando os dados

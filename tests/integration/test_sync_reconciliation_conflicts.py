@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes de integração da Fase 9.3: Reconciliação causal, fast-forward e resolução de conflitos."""
 
 import hashlib

@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes de regressão do Inc 202 — Polimento visual P2 (VP-01 a VP-05)."""
 
 from __future__ import annotations

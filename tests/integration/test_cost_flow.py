@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes de integração para o fluxo de CRUD de custos de produção (v0.4)."""
 
 from datetime import date

@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Painel de Conciliação Bancária Idempotente OFX/CSV (Trilha A — F02)."""
 
 from __future__ import annotations

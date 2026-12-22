@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes de integração do pipeline de mutação local v1 sob controle causal e CAS (LOCALV1-01 a LOCALV1-10 e TRANSACTION_TEST)."""
 
 import sqlite3

@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Ordem de autorização do controlador. Recebe uma instância suspensa já verificada."""
 
 from __future__ import annotations

@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Pipe Win32 experimental, de instância única, para pedido do lançador retido.
 
 Não é ponto de entrada operacional nem cria, mede ou retoma o processo filho.

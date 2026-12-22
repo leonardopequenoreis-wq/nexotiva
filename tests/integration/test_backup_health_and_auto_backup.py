@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes do Incremento 101: Aviso de Backup Desatualizado e Backup Automático com Retenção.
 
 Cobre:

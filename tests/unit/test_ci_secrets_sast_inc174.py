@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 174 — CI com varredura de segredos (Gitleaks) e uma SAST extra (Semgrep).
 
 Decisão do responsável pelo produto (13/12/2026, "Ferramentas na CI (D)"): o repositório continua

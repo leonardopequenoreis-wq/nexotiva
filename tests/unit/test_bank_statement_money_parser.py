@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """A08 (Inc 120): valores de extrato bancário lidos sem erro de escala nem arredondamento escondido.
 
 Antes: "1.500" num CSV virava R$ 1,50 (mil vezes menos) e "12,345" virava 12,34 em silêncio.

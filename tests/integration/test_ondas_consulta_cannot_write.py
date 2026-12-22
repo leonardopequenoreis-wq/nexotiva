@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """A09 (Inc 124): perfil Consulta não grava em nenhum módulo das ondas (013-018).
 
 Teste negativo por perfil, um caso por operação de escrita, para que uma permissão afrouxada

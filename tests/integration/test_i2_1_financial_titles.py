@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes de integração do Incremento I2.1 (Inc 105): Títulos Financeiros (F01/F03/CND06)."""
 
 from __future__ import annotations

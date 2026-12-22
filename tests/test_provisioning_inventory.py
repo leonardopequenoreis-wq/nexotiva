@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Regressões NTFS do inventário de arquivos do provisionamento B0.1-R."""
 
 import json

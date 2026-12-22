@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Validação sintética da prontidão. Regressões abertas devem falhar, sem xfail.
 
 O transporte legado é o arquivo de HEAD 6c18dcc, congelado em fixtures.

@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Serviço de pseudonimização de dados pessoais para conformidade com a LGPD.
 
 Permite a extração de conjuntos de dados analíticos anonimizados sem expor a

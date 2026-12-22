@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Título do diálogo de recusa de identidade do dispositivo (B11, incremento 94).
 
 Quando um lançamento é recusado por ``SyncDeviceIdentityError`` (arquivo de identidade

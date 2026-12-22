@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 159: S02 — conteúdo dos pacotes de intercâmbio criptografado (AES-256-GCM).
 
 Decisão do responsável pelo produto em 12/12/2026 ("Criptografar"): o conteúdo de todo pacote

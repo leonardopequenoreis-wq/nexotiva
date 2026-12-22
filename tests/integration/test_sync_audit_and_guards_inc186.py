@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 186 — A-N08 e A-N09 (rodada 3, ainda abertos na rodada 4).
 
 A-N08: três escritas de sincronização não deixavam linha em ``audit_logs``: o avanço do ponto de

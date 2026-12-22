@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Simulação UX — Jornada 03: Safra até o estoque.
 
 Percorre o fluxo real de um técnico e um gestor desde o cadastro do produto até

@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Repositório para persistência atômica e consulta de eventos de sincronização (Outbox)."""
 
 import hashlib

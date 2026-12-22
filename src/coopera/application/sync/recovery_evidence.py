@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Evidências de recuperação coordenada (formato V2): DTOs, validação estrita e comparação.
 
 Uma evidência descreve *referências* de eventos (origem, sequência, identificador, impressão

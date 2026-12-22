@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Serviço de Conciliação Bancária Idempotente via OFX/CSV (Trilha A — F02).
 
 Importa extratos bancários sem dependências externas (parser puro Python),

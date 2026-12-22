@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Ponto de equilíbrio: o que conta como custo fixo e o que conta como variável (B3, 6/12/2026).
 
 Decisão do responsável pelo produto, "Manter e explicar": a regra continua (só "Custo Indireto" é

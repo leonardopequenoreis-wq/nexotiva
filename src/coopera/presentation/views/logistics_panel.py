@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Painel de Pontos de Coleta Comunitários e Programação Logística (Trilha B — CND09 / F26)."""
 
 from __future__ import annotations

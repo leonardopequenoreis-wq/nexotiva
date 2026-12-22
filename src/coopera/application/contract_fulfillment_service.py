@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Cumprimento de contratos pela entrega aceita (A05, etapa 3 — regra R1).
 
 A venda vinculada a um item de contrato registra o **compromisso**; o contrato só é **cumprido**

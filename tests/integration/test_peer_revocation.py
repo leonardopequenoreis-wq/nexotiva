@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Revogação auditada de dispositivo (decisão do responsável pelo produto em 4/12/2026: "Sim, com aviso").
 
 R é a estação local; P é o par simulado em segundo arquivo SQLite (ver ``test_recovery_challenge``).

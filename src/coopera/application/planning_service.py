@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Aplicação de cenários e exportação das premissas econômicas."""
 
 from dataclasses import asdict

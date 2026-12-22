@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Pedido de evidência (desafio de atualidade) e registro auditado das comparações.
 
 R é a estação local (pode estar bloqueada). P é simulada num segundo arquivo SQLite no mesmo

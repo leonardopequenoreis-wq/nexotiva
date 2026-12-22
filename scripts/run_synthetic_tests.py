@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Executa a regressão sintética da B0.1-R no Windows."""
 
 from __future__ import annotations

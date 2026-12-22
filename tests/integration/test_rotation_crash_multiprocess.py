@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Queda de energia no meio do recomeço em nova geração (4/12/2026).
 
 O processo da Sede é morto com ``os._exit`` (sem rollback, sem limpeza, como numa queda de

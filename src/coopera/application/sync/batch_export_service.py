@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Serviço de exportação de lotes causais v1 (Protocolo COOPERA v0.9)."""
 
 import json

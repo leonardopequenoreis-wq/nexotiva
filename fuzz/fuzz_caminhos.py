@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Fuzzing (Atheris) da validação lexical de caminhos do Windows (perfil COOPERA-LEX-01).
 
 Propriedades conferidas para qualquer caminho e qualquer finalidade conhecida:

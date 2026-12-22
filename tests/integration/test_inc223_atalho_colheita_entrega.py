@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 223 — decisão U1: a Produção continua só apontamento, com atalho para registrar a entrega.
 
 Decidido em 20/12/2026 pelo responsável pelo produto ("Faça o recomendado"): a colheita não entra no estoque;

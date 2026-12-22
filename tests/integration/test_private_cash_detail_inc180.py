@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 180 — caixa da baixa de título de venda particular (rodada 4, C-03).
 
 Ao baixar um título, o sistema lança no caixa ``"Baixa de título: <descrição do título>"`` com o

@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 name: CodeQL
 
 # Análise estática de segurança (SAST) com o CodeQL do GitHub.

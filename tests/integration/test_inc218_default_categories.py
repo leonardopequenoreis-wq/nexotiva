@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 218 — categorias financeiras padrão no pacote de adesão (achado do Inc 208).
 
 Antes, cada estação criava as categorias padrão com identificador próprio na primeira consulta.

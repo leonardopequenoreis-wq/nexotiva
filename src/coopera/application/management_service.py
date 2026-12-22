@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Análise gerencial com totais conciliáveis e consulta independente do gráfico."""
 
 from collections import defaultdict

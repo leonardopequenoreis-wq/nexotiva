@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Serviço de Fixação Posterior de Preço sobre Custódia / Recebimento (Trilha C — F08 / §5.3).
 
 Permite fixação total ou parcial de preço posterior à entrega/autorização de

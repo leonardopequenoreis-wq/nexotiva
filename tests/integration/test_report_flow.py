@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes de integração para o fluxo de geração de relatórios e exportação analítica (v0.5)."""
 
 from datetime import date

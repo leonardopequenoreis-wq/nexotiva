@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Utilitário de criação atômica de arquivos temporários imune ao laço infinito de mkstemp no Windows.
 
 No Windows, ``tempfile.mkstemp`` repete indefinidamente quando o diretório possui ACL que nega

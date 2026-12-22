@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """A11 (Inc 124): todo campo, botão, caixa de marcar e tabela dos painéis das ondas tem nome acessível.
 
 Estende a regra de test_etapa4_ui_regressions (E4-09) aos painéis das Trilhas A-C, incluindo

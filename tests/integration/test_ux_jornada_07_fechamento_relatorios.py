@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Simulação de UX — Jornada 07: Fechamento e relatórios.
 
 Percorre de ponta a ponta a Central de Relatórios e Documentos (`ReportsView`,

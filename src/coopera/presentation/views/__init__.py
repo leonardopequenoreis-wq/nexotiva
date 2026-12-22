@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Telas e visões principais do COOPERA."""
 
 from coopera.presentation.views.audit_view import AuditLogView

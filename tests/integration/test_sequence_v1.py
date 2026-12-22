@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes de integridade do alocador de sequência autoritativo v1 (SEQV1-01 a SEQV1-07)."""
 
 import threading

@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Controles visíveis no estilo real do Windows 11 (Inc 148, avaliação de UX de 11/12/2026).
 
 Achados da avaliação (itens 1 a 3 e mais um do mesmo tipo):

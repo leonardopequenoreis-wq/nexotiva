@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Aviso do Qt "inconsistent changes reported by source model" nos combos com busca (21/12/2026).
 
 O log técnico do executável (que passou a receber os avisos nativos do Qt, C-11) mostrou dois avisos

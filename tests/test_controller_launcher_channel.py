@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes do vínculo entre o cliente do pipe e o lançador retido pelo controlador."""
 
 import ctypes

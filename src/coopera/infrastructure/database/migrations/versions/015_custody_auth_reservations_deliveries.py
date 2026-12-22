@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Add custody_authorizations, stock_reservations, and sale_deliveries tables (I3).
 
 Revision ID: 015_custody_auth_reservations_deliveries

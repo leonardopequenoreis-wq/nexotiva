@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Regressões dos achados da auditoria independente de engenharia (F-01 a F-07, F-10)."""
 
 from __future__ import annotations

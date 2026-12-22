@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Serviço de geração e renderização de relatórios gerenciais formais em PDF.
 
 Produz documentos no formato A4 com padrão visual institucional, sumários executivos,

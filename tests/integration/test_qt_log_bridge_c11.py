@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Resíduo do C-11 (rodada 5 de auditoria, 21/12/2026): mensagens nativas do Qt no log técnico."""
 
 import logging

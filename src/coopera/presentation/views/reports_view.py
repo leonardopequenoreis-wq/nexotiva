@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Tela de relatórios gerenciais e exportações de dados (COOPERA v0.5)."""
 
 import calendar

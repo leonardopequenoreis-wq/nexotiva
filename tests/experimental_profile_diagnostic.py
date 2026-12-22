@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Coleta de perfil e retorno nativo para a prova descartável."""
 
 import ctypes

@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 163: S09 e apuração de venda particular, decisões do responsável pelo produto (12/12/2026).
 
 * S09, "Restringir novas + avisar": pasta criada pelo Nexotiva nasce só para o usuário atual, SYSTEM e

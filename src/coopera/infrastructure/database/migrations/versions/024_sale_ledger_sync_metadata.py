@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 211 — metadados de sincronização obrigatórios no livro de baixas (revisão do PR #13).
 
 As migrações 022 e 023 criaram ``sale_payments``, ``sale_payment_reversals`` e

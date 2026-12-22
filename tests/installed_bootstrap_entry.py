@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Entrada confiável stdlib-only do filho AppContainer e verificador pré-import B0.1-R (C7).
 
 Verifica HKLM, valida decodificação base64url canônica e compara os 65 bytes da chave

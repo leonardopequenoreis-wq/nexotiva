@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes de posse e ciclo de vida transacional do AuditRepository (AUDIT-TX-01 a AUDIT-TX-07).
 
 Valida de forma executável em SQLite que:

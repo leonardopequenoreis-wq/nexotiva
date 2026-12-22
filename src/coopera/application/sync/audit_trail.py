@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Trilha de auditoria das escritas internas de sincronização (A-N08, Inc 186)."""
 
 from __future__ import annotations

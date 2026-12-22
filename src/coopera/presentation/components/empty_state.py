@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Componente padronizado de estado vazio contextual do Design System Nexotiva."""
 
 from __future__ import annotations

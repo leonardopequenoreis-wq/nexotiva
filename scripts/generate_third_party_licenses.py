@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Gera o inventário completo de licenças de terceiros a partir do ambiente Python de build.
 
 Lê as versões exatas e os textos integrais de licença/copyright diretamente dos

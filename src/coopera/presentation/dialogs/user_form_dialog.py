@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Diálogo para criação e edição de operadores do sistema."""
 
 from PySide6.QtWidgets import (

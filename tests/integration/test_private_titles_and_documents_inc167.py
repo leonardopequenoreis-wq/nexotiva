@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 167 — títulos e documentos de venda particular (2ª auditoria independente de seg.164.1).
 
 O Inc 152 escondeu as apurações de venda particular (``PRIVATE_MEMBER``) de quem não tem

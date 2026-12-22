@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Lançamento sintético completo, como o Nexotiva envia (incremento 68, 6/12/2026).
 
 O Nexotiva envia sempre todos os campos da projeção, inclusive os vazios, ``created_at``, ``updated_at``

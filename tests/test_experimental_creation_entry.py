@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Recusas de vínculo da entrada do convidado antes de operar contas."""
 
 import copy

@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Devolução dos próprios eventos perdidos por um par, guardados em quarentena sem aplicar.
 
 R é a estação local (bloqueada após restauração). P é simulada num segundo arquivo SQLite no

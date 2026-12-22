@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Coordenador de restauração transacional e segura de cópias de segurança.
 
 Implementa o fluxo completo: validação em staging no mesmo filesystem, bloqueio

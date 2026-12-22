@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes de integração para proteção contra Formula Injection (CWE-1236) nas exportações da auditoria."""
 
 import tempfile

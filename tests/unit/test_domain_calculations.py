@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes unitários dos cálculos financeiros puros do domínio COOPERA."""
 
 from dataclasses import dataclass

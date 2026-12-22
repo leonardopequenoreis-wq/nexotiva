@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Validação dos atributos de segurança experimentais para criação controlada."""
 
 import ctypes

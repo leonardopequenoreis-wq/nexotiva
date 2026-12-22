@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 162 (decisão 7, 12/12/2026, "Teste de órfãos"): referências sem chave estrangeira.
 
 As tabelas das migrações 016–019 guardam ``member_id``, ``product_id``, ``contract_id`` etc. sem

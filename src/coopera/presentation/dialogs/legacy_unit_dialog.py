@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Conferência em lote da unidade de movimentos anteriores à revisão 010."""
 
 from PySide6.QtCore import Qt

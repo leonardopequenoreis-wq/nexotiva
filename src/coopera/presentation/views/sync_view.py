@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Tela PySide6 de Sincronização Local e Resolução de Conflitos (COOPERA v0.9).
 
 Comunica-se exclusivamente com SyncManagementService através de DTOs imutáveis,

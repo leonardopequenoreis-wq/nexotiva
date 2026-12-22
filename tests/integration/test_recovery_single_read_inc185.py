@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 185 — A-N06 (rodada 3, ainda aberto na rodada 4): uma leitura só do pacote de recuperação.
 
 A quarentena lia a devolução três vezes (bytes para a cópia, ZIP para autenticar, resumo para

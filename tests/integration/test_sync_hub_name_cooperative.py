@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Nome da cooperativa como sugestão na primeira adesão (decisão D3, 5/12/2026).
 
 "Preparar adesão de estação" pergunta o nome desta estação. Depois do primeiro pacote vale o último

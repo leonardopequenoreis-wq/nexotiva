@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Por que uma alteração recebida espera, em linguagem simples (incremento 69, 6/12/2026).
 
 Depois da decisão "Recusar fora do padrão" (incremento 68), um lançamento recusado deixa o que depende

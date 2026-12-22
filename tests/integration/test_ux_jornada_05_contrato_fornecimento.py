@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Simulação de UX — Jornada 05 (Inc 193): Contrato de fornecimento.
 
 Cobre o fluxo completo de ponta a ponta (caminho feliz), desvios realistas, permissões

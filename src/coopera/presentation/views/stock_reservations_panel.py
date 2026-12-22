@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Painel de Reservas de Estoque Físico (I3 — F14)."""
 
 from __future__ import annotations

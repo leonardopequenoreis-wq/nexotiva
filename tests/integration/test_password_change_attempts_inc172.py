@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 172 — senha atual errada na troca de senha conta como tentativa (N11).
 
 DECISÃO (13/12/2026, responsável pelo produto: "Contar como no login"): cada erro da senha atual vai

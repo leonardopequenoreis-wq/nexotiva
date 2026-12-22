@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Regressão do Inc 203 — Polimento rural, impressão e acabamento P3 (VP-06 a VP-10)."""
 
 from __future__ import annotations

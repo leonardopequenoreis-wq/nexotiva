@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Menu lateral de navegação (Sidebar) Nexotiva com ícones SVG lineares, RBAC e WCAG 2.2."""
 
 from __future__ import annotations

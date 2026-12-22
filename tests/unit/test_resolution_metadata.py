@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes unitários normativos para RevisionRefV1, ResolutionMetadataV1 e EventFingerprintV1.
 
 Cobre RESMETA-01 a RESMETA-14 e FP-01 a FP-12 em estrita conformidade com os contratos congelados.

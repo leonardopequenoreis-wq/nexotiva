@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Espaço gerencial com período, gráfico, comparação e registros de origem."""
 
 from PySide6.QtCore import QDate

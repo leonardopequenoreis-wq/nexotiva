@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Serviço de cálculo de indicadores econômicos avançados da cooperativa.
 
 Integra dados de vendas, produção e custos para calcular indicadores como

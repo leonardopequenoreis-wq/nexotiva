@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Painel de Inspeção de Qualidade / Classificação Opcional (Trilha C — CND07 / F13)."""
 
 from __future__ import annotations

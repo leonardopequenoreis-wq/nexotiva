@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 224 — pendências de tela do teste de usabilidade de 20/12/2026 (U2, U8, U11, U13, U14, U15).
 
 Cada teste cita o achado do relatório ``Nexotiva_Teste_Usabilidade_Interface_2026-12-20.md``.

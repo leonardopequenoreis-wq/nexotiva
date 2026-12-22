@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """add sync_events outbox table for sync protocol foundation
 
 Revision ID: 006_sync_tracking

@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 211 — correções da revisão automática do PR #13 (livro de baixas), 17/12/2026.
 
 Cada teste corresponde a um comentário confirmado no código:

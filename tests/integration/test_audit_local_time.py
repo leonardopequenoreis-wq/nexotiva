@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Hora da Auditoria no horário local.
 
 Achado da conferência no executável (4/12/2026): um evento feito às 16:47 em

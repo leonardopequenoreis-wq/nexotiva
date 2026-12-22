@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Serialização JSON canônica e determinística para contratos e lotes de sincronização do COOPERA."""
 
 import json

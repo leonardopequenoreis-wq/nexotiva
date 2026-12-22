@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Resolução segura da pasta inicial de exportação (Documentos do usuário no Windows — V-04)."""
 
 from __future__ import annotations

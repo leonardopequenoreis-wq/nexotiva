@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes de integração para linhagem de gerações e Spoke bootstrap (GEN-ANCESTRY-01 a GEN-ANCESTRY-10)."""
 
 from datetime import UTC, datetime

@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes de modo de transação imediata comprovável (BEGIN IMMEDIATE).
 
 Cobre integralmente LOCK-01 a LOCK-10 (e TX-01 a TX-06):

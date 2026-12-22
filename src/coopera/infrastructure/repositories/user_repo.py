@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Repositório SQLAlchemy para gerenciamento de operadores e credenciais."""
 
 import sqlite3

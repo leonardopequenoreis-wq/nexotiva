@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes unitários para o PasswordHasher e política de senhas (COOPERA v0.7)."""
 
 import pytest

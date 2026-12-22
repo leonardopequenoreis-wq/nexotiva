@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 182 — restauração e metadados de backup (rodada 4 de auditoria, onda 3): C-14 e C-15.
 
 C-14. DECISÕES (13/12/2026, responsável pelo produto):

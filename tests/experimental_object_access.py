@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Observação da DACL Win32 com tokens reais, sem executar o filho suspenso."""
 
 import ctypes

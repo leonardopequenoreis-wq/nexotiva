@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes de integração para a propagação explícita de sessão do operador em workers assíncronos (QThread)."""
 
 from pathlib import Path

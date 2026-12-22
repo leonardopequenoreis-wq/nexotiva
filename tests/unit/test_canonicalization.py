@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes de canonicalização determinística RFC 8785 (JCS) com normalização Unicode NFC e tipagem estrita."""
 
 import hashlib

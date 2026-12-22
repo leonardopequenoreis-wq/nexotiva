@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Serviço de aplicação para o Catálogo de Produtos da Cooperativa."""
 
 from coopera.application.dtos import ProductCreateDTO, ProductDTO, ProductUpdateDTO

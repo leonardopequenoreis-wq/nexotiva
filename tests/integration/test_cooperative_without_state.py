@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Cooperativa sem UF escolhida (incremento 61, 5/12/2026).
 
 Decisão do responsável pelo produto: "Bases novas sem UF". Antes, numa base criada pelas migrações:

@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """A05 — telas (Inc 133): vínculo de venda ao contrato e saldos por item na aba Contratos & Oferta."""
 
 from __future__ import annotations

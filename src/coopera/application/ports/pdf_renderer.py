@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Porta abstrata (protocolo) para renderização de relatórios em PDF do COOPERA."""
 
 from pathlib import Path

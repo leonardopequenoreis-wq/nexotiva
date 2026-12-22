@@ -22,6 +22,7 @@ Este arquivo resume, para quem usa o Nexotiva, o que muda em cada versão e o qu
 - Novo em **Baixas**: **Compensar estorno duplicado**. Quando a mesma baixa é estornada em duas estações e as duas lançam a saída no caixa, um Gestor ou Administrador lança, com motivo e registro na auditoria, a entrada que compensa a saída a mais. O alerta "Baixa estornada mais de uma vez" passa a aparecer só quando há saída de caixa a compensar.
 - Segurança: o SECURITY.md registra que o log técnico grava a pilha das exceções já higienizada, para permitir o diagnóstico sem acesso à máquina.
 - Correção: os seletores de cooperado com busca (por exemplo, em **Relatórios**) não geram mais o aviso do Qt "inconsistent changes reported by source model" ao recarregar a lista. A busca digitada só é aplicada depois que a lista termina de mudar, sem risco de o filtro mostrar itens trocados.
+- Cada arquivo-fonte passa a declarar o detentor dos direitos autorais e a licença Apache-2.0 (identificador SPDX), e um teste confere os arquivos novos.
 
 ## [0.9.4] — dezembro de 2026
 

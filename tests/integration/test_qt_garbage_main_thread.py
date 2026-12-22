@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Objetos do Qt só são liberados pela coleta de lixo na thread principal (13/12/2026).
 
 Causa da queda nativa (access violation) no ``processEvents()`` do teste do painel de backup:

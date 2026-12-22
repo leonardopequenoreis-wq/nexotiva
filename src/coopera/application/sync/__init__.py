@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Pacote de contratos e serviços de sincronização do COOPERA."""
 
 from coopera.application.sync.batch_export_service import SyncBatchExportService

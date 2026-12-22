@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 204 — estado de recebimento transportado na revisão da venda.
 
 Não inferir parcelas pela auditoria local, que pode conter só parte das baixas.

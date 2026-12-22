@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Foundation for COOPERA v0.9 offline-first sync protocol
 
 Revision ID: 007_sync_v09_foundation

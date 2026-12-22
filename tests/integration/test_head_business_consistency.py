@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes de consistência estrita entre cabeças causais e o estado do negócio (HEADCONS-01 a HEADCONS-06)."""
 
 import hashlib

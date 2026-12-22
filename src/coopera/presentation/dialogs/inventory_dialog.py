@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Diálogo para registro avulso de movimentação de estoque (perdas, quebras e ajustes)."""
 
 from decimal import Decimal

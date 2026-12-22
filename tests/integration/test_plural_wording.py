@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Concordância de número nas mensagens que o produtor lê (incremento 74, 6/12/2026).
 
 Pedido do responsável pelo produto: "Concordância nas outras" — depois de corrigir "aplicada(s)"

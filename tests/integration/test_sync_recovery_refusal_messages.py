@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Recusas das telas de quarentena, liberação e recomeço em português claro (4/12/2026).
 
 Quando liberar ou recomeçar é recusado por impedimentos, a tela lista cada impedimento com o

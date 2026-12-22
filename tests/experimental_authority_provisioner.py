@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Coordenação e entrega local para a autoridade descartável da etapa 07."""
 
 import ctypes

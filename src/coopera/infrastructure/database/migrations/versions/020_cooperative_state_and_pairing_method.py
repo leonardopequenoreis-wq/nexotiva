@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Cooperative state without invented default and the real pairing verification method (C1-a, C3-a).
 
 Revision ID: 020_cooperative_state_and_pairing_method

@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 177 — diagnóstico da pasta de dados (C-06 e C-07 da rodada 4 de auditoria).
 
 * C-06: o serviço resolvia os caminhos (``Path.resolve()``) antes de inspecionar; a junção ou o link

@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes de integração da Fase 9.1: Contratos SyncBatchV1/SyncAckV1 e SyncBatchExportService."""
 
 import json

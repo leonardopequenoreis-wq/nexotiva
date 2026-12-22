@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Componentes reutilizáveis para adaptação responsiva de janelas e diálogos a telas menores (Inc 200 / V-01)."""
 
 from __future__ import annotations

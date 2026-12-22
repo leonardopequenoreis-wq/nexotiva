@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Legibilidade da planilha de relançamento: achados da conferência no exe9 (incremento 60, 5/12/2026).
 
 1. "Item de Venda" mostrava "Venda: <identificador>": agora mostra o comprador e a data da venda,

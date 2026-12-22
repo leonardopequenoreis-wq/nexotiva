@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Cor da marca #0F7566 nas áreas verdes e destaque da seleção (Inc 147, pedidos de 11/12/2026).
 
 Pedidos do responsável pelo produto:

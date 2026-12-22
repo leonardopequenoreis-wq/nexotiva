@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """A05 etapa 1 (Inc 125): fixações de preço na conta operacional, no Extrato em PDF e na tela.
 
 Total fixado = soma de ``gross_amount`` das fixações CONFIRMED do período (canceladas aparecem na

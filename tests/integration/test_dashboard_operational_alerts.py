@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes do Incremento 100: Alertas de Estoque Baixo e Contas a Receber em Atraso no Dashboard.
 
 Cobre:

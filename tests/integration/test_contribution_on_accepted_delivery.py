@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """A05 etapa 5 (Inc 129) — R2: a contribuição é apurada na entrega aceita.
 
 - Operação mediada (Q2): cada entrega aceita apura a contribuição do cooperado.

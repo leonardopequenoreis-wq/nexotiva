@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Painel de indicadores econômicos avançados — COOPERA v0.4."""
 
 from decimal import Decimal

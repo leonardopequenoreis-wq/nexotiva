@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Banner semântico não-modal (WCAG 1.4.1 e AA/AAA) do Design System Nexotiva."""
 
 from __future__ import annotations

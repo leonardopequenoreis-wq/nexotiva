@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Janela principal da aplicação COOPERA (PySide6) com suporte pleno a RBAC e auditoria."""
 
 import logging

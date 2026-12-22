@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Gerador de folha de estilos QSS unificada do Design System Nexotiva."""
 
 from __future__ import annotations

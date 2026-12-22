@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes de integração da Trilha B: Contratos & Oferta (CND08 / F23 / F29) e Pontos de Coleta / Logística (CND09 / F26)."""
 
 from __future__ import annotations

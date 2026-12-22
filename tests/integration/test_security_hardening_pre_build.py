@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Bateria adversarial de segurança e pré-empacotamento Windows do COOPERA (v0.9).
 
 Cobre:

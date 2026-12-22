@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes de regressão do Inc 200 — Adaptação a telas menores (V-01), Conferência de Entrega (V-02) e Vendas/Financeiro (V-03)."""
 
 from __future__ import annotations

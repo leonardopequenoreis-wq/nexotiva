@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 179 — títulos de venda particular: portas que o Inc 167 deixou abertas (rodada 4, C-01 e C-04).
 
 * C-01: o extrato pedido sem particulares (``include_private=False``, como no PDF do cooperado) ainda

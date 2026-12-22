@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Provisionador do caso aprovado para um convidado já preparado."""
 
 import argparse

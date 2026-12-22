@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Teste de fumaça da interface gráfica PySide6 em modo headless."""
 
 import os

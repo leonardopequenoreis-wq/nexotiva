@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Repositórios de persistência de dados do COOPERA."""
 
 from coopera.infrastructure.repositories.audit_repo import AuditRepository

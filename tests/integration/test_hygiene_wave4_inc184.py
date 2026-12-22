@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 184 — higiene (rodada 4 de auditoria, onda 4): C-13, C-16 e C-17.
 
 C-13: rótulos Qt em ``AutoText`` interpretam como HTML um texto que parece marcação. A descrição de

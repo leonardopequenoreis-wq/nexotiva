@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Regressões automatizadas de UI/UX, acessibilidade e relatórios da auditoria Etapa 4."""
 
 from __future__ import annotations

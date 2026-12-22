@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 225 — pendências do teste de usabilidade de 20/12/2026: U3, U5, U9 e U10.
 
 - U3: a primeira instalação pede o nome, a cidade e a UF da cooperativa.

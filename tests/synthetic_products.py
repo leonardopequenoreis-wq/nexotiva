@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Catálogo sintético de produtos usado só por testes e pelo script de demonstração (A10, Inc 124).
 
 Saiu de ``ProductRepository.ensure_default_products`` para que o aplicativo não tenha como

@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 168 — leitura de OFX em tempo linear, teto de lançamentos e rótulos com HTML escapado.
 
 N04 (conferência da auditoria de seg.164.1): ``re.findall(r"<STMTTRN>(.*?)</STMTTRN>")`` ficava

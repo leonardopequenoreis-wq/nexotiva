@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """R5-04 (rodada 5 de auditoria, 21/12/2026): texto do usuário aparece como texto simples.
 
 Observações, comprovante, responsável, motivo, nome do comprador e descrições de caixa podem

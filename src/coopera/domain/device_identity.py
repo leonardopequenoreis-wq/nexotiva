@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Textos para quem usa quando a identidade deste computador não serve para lançar (B11).
 
 Decisão do responsável pelo produto em 7/12/2026 (B11, "Manter recusa e explicar"): quando o

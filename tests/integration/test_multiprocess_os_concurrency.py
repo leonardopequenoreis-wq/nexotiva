@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes reais de concorrência entre processos do sistema operacional (sem duplos).
 
 Valida o comportamento real do lock de arquivo entre processos (`CrossProcessDatabaseLock`

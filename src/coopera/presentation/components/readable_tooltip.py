@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Balões de ajuda (tooltips) legíveis em qualquer tela (A2/B6, 7/12/2026).
 
 O Qt pinta o balão com os estilos do widget que o abriu e dos pais dele. Como várias telas usam

@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Serviço de Pontos de Coleta Comunitários e Programação de Expedição (Trilha B — CND09 / F26).
 
 Atende à dispersão territorial de pequenas cooperativas rurais com pontos de

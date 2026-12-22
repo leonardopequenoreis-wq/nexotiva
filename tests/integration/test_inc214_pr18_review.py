@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 214 — correções da revisão automática do PR #18 (Inc 213), 18/12/2026.
 
 1. Tipo proibido na sincronização é recusado em qualquer operação, antes da lógica causal: a

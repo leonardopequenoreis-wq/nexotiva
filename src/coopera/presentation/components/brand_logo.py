@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Componentes e utilitários vetoriais (SVG) da identidade visual Nexotiva."""
 
 from __future__ import annotations

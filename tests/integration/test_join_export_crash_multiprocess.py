@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Queda de energia na estação principal ao preparar o pacote de adesão (incremento 56, 5/12/2026).
 
 Ensaio de reprodução, antes de qualquer mudança: o processo da Sede é morto com ``os._exit``

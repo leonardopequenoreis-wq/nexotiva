@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """R5-06 (rodada 5 de auditoria, 21/12/2026): limite de data em baixas, estornos e lançamentos.
 
 Um clique errado no calendário mandava a baixa e o caixa para 2025 ou 2030, e o relatório de um

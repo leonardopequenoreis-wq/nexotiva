@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 208 — livro de baixas de venda (decisões D1 a D3 de 16/12/2026).
 
 Cada recebimento passa a ser um registro próprio e imutável em ``sale_payments``. A linha da venda

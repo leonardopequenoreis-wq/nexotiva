@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Guarda de segurança para validação estrita e fail-closed do ambiente de testes.
 
 Impede categoricamente a execução de qualquer suíte de testes caso o ambiente não

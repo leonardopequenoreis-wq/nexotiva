@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Serviço de Autorização Comercial de Custódia (I3 — §5.3 / CND02).
 
 Permite liberar explicitamente uma quantidade de estoque em custódia (`CUSTODY`)

@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 183 — extrator científico: grafia das comunidades e grupo sem comunidade (rodada 4, onda 4).
 
 C-12. DECISÃO (14/12/2026, responsável pelo produto: "Maiúscula, espaço e acento"): nomes de

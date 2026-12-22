@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Painel de Política Livre de Contribuição Operacional (I2.2 — CND04 / D07).
 
 Diretriz vinculante D07: não existe percentual fixo obrigatório nem padrão de 15%.

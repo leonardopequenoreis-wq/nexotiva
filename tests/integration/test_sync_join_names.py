@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Nomes no lugar de identificadores na adesão e na readesão (decisão "Sim, corrija os nomes", 5/12/2026).
 
 Conferência no executável (incremento 43): a estação principal aparecia sempre como "Estação

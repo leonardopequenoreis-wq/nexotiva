@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Diálogo de Entregas Parciais e Devoluções de Venda (I3 — F24)."""
 
 from __future__ import annotations

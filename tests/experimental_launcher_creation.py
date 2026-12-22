@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Criação experimental suspensa; não é um caminho operacional aprovado."""
 
 import ctypes

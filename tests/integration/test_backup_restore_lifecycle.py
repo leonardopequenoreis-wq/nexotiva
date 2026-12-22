@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes de integração para o ciclo de vida transacional de backup e restauração com rollback (v0.6)."""
 
 import sqlite3

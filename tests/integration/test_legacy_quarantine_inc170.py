@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 170 — quarentena guardada no formato antigo (N02 do segundo agente).
 
 Cópia guardada antes do Inc 159 (sem criptografia) não entra na cobertura, aparece para o Administrador

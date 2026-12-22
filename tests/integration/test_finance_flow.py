@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes de integração para o fluxo financeiro de entradas, saídas e saldos."""
 
 from datetime import date

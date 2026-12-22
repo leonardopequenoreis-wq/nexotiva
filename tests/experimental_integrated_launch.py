@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Ensaio descartável do pipe autenticado, diário, entrega e bootstrap real."""
 
 import ctypes

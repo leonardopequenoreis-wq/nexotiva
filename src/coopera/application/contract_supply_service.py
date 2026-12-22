@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Serviço de Contratos Comerciais e Oferta dos Produtores (Trilha B — CND08 / F23 / F29).
 
 Separa propostas/contratos (ex.: PAA/PNAE ou comprador privado) das vendas e

@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 181 — robustez da rodada 4 de auditoria (onda 3): C-05, C-08, C-09 e C-11.
 
 C-05: a fixação com autorização de custódia de um lote aceitava um recebimento de outro lote do mesmo

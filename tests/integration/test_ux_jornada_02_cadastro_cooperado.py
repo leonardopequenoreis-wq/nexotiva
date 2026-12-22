@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Jornada UX 02 — Cadastro de cooperado (simulação exploratória com dados sintéticos).
 
 Percorre na interface real (PySide6 offscreen) as tarefas de cadastro, busca,

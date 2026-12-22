@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 210 — parcelas antigas sem saldo confirmado: atestar o total recebido (critério 5).
 
 Decisão D5 de 16/12/2026 (Nexotiva_Inc207_Regras_de_Baixa_Decisoes): o GESTOR ou ADMINISTRADOR vê

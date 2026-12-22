@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Serviço de aplicação para títulos financeiros a pagar/receber, baixas parciais, estornos e caixa projetado (I2.1)."""
 
 from __future__ import annotations

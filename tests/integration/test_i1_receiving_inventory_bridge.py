@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes de integração do Incremento I1 (Inc 104): banco limpo, unidade histórica, ponte Receiving↔Estoque e bloqueio de custódia."""
 
 from __future__ import annotations

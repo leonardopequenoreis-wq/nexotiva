@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Jornada UX 01 — Primeiro uso e regressões do Inc 188 (perfil, textos e Operadores).
 
 Simula em PySide6 offscreen a jornada completa de uma cooperativa abrindo o Nexotiva

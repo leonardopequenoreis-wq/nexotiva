@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Avaliação somente leitura: a recuperação coordenada já reúne as condições para liberar?
 
 Política de participantes (decidida pelo responsável do produto em 3/12/2026): todo par que

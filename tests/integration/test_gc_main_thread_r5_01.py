@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """R5-01 (rodada 5 de auditoria, 21/12/2026): coleta de lixo só na thread principal.
 
 A coleta cíclica finaliza objetos na thread que a dispara. Na restauração e na cópia de

@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Verificador v2 de contexto assinado do controlador e contrato pré-pytest (B0.1-R).
 
 Dependência explicitamente registrada (docs/plano_b0_1_r_v2_1_3_8.md §§ 7.1, 8.2, 19.2):

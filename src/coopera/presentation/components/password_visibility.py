@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Controle reutilizável 'Mostrar senha' para diálogos com senha (Inc 189 — J1-07)."""
 
 from __future__ import annotations

@@ -21,6 +21,17 @@ Use o canal da política de segurança para relatos sobre acesso indevido, crede
 
 Contribuições para o código devem ser compatíveis com a [licença Apache-2.0](LICENSE). Preserve os avisos de terceiros ao alterar o empacotamento.
 
+### Direitos autorais e licença em cada arquivo
+
+Todo arquivo-fonte começa com o detentor dos direitos autorais e a licença:
+
+```python
+# Copyright 2026 Nome de quem escreveu
+# SPDX-License-Identifier: Apache-2.0
+```
+
+Quem contribui mantém os direitos sobre o que escreveu e o licencia ao projeto pela Apache-2.0. Em arquivo novo, use o seu nome ou `Nexotiva contributors`. Em arquivo existente, preserve a linha que já está lá. O teste `tests/unit/test_license_headers.py` acusa o arquivo sem cabeçalho.
+
 ## Revisão de código
 
 > *English summary: every change reaches `main` through a pull request. It is merged only after all required checks pass on a branch that is up to date with `main`, every review conversation is resolved, and a maintainer has reviewed it against the checklist below. Contributions from outside the maintainer team need an explicit approval.*
@@ -52,7 +63,7 @@ Um pull request só é mesclado quando todas as condições abaixo valem ao mesm
   - Ruff, Bandit e pip-audit;
   - Gitleaks e Semgrep;
   - testes unitários e de integração no Windows;
-  - os três alvos de fuzzing do Atheris;
+  - os quatro alvos de fuzzing do Atheris;
 - a branch está atualizada com a `main`;
 - todas as conversas da revisão estão resolvidas;
 - o revisor conferiu os itens da lista acima;

@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 164 — CI verde: a CI instala pelo lock com hashes, a integração cabe no tempo,
 o Bandit não tem achado sem justificativa e licenças/documentação batem com o produto."""
 

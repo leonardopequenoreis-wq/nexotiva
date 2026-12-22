@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Casos de uso de recebimento físico em custódia."""
 
 from dataclasses import asdict, replace

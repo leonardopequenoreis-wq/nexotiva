@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Varre uma CÓPIA de base COOPERA, somente leitura, à procura de valores numéricos inexatos.
 
 Uso: ``python scripts/scan_numeric_values.py <caminho-da-copia.db>``

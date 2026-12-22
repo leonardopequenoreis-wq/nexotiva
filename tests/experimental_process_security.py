@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Atributos Win32 experimentais para objetos de processo e thread do controlador.
 
 Não cria processos, não avalia grupos ou acesso efetivo e não habilita produção.

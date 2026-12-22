@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """R5-03 (rodada 5 de auditoria) e decisão D1 (21/12/2026): venda já recebida só é cancelada
 depois do estorno.
 

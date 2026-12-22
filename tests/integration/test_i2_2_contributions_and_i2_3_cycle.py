@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes de integração de I2.2 (Política Livre de Contribuição CND04/D07) e I2.3 (Modalidades Comerciais CND03 + Conta Operacional Individual F07/CND05)."""
 
 from __future__ import annotations

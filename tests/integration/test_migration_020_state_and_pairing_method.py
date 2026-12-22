@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Migração 020 (Inc 146/147, decisões C1-a e C3-a do responsável pelo produto, 11/12/2026).
 
 C1-a: ``cooperatives.state`` passa a anulável e sem padrão; o "sem UF" gravado como '' vira NULL.

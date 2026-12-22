@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Visão de gestão do Catálogo de Produtos da Sociobiodiversidade."""
 
 from PySide6.QtGui import QColor

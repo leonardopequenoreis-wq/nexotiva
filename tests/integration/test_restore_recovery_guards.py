@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Caminhos alternativos não podem contornar a proteção após restauração."""
 
 from contextlib import contextmanager

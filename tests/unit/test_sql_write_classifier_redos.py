@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Classificador de escrita SQL sem ReDoS (alertas #7 e #8 do CodeQL, py/redos).
 
 ``_is_write_sql_statement`` pula comentários no início da instrução. O padrão antigo,

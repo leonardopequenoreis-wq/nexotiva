@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """A ativação da sincronização fica registrada na trilha de auditoria.
 
 Achado do ensaio de atualização pelas telas (4/12/2026): "Ativar Sincronização
