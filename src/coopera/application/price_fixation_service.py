@@ -181,7 +181,8 @@ class PriceFixationService:
                     if (existing_fixed + qty) > auth_qty:
                         rem = max(ZERO_QTY, (auth_qty - existing_fixed).quantize(Decimal("0.001")))
                         raise ValidationError(
-                            f"A quantidade fixada ({qty}) excede o saldo disponível da autorização ({rem} {auth.unit})."
+                            f"A quantidade fixada ({format_quantity(qty, auth.unit)}) excede o saldo disponível da "
+                            f"autorização ({format_quantity(rem, auth.unit)})."
                         )
                     unit = auth.unit
 

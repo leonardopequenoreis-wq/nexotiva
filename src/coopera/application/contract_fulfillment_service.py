@@ -56,6 +56,7 @@ from coopera.infrastructure.database.models import (
     SaleModel,
 )
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
+from coopera.utils.formatting import format_quantity
 
 ZERO_QTY = Decimal("0.000")
 LINK_ACTIVE = "ACTIVE"
@@ -132,8 +133,8 @@ def apply_acceptance_to_contract(
     new_fulfilled = (_q(item.delivered_quantity) + accepted).quantize(Decimal("0.001"))
     if new_fulfilled > committed:
         raise ValidationError(
-            f"A quantidade aceita levaria o cumprimento do contrato ({new_fulfilled} {item.unit}) "
-            f"acima da quantidade contratada ({committed} {item.unit})."
+            f"A quantidade aceita levaria o cumprimento do contrato ({format_quantity(new_fulfilled, item.unit)}) "
+            f"acima da quantidade contratada ({format_quantity(committed, item.unit)})."
         )
     now = utc_now()
     item.delivered_quantity = new_fulfilled
@@ -362,8 +363,8 @@ class ContractFulfillmentService:
                 balances = self._compute_balances(s, item)
                 if committed > balances.available_quantity:
                     raise ValidationError(
-                        f"A venda compromete {committed} {item.unit}, mas o contrato só tem "
-                        f"{balances.available_quantity} {item.unit} disponíveis para novos compromissos."
+                        f"A venda compromete {format_quantity(committed, item.unit)}, mas o contrato só tem "
+                        f"{format_quantity(balances.available_quantity, item.unit)} disponíveis para novos compromissos."
                     )
 
                 now = utc_now()

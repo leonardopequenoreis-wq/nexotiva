@@ -24,6 +24,10 @@ Este arquivo resume, para quem usa o Nexotiva, o que muda em cada versão e o qu
 - Correção: os seletores de cooperado com busca (por exemplo, em **Relatórios**) não geram mais o aviso do Qt "inconsistent changes reported by source model" ao recarregar a lista. A busca digitada só é aplicada depois que a lista termina de mudar, sem risco de o filtro mostrar itens trocados.
 - Cada arquivo-fonte passa a declarar o detentor dos direitos autorais e a licença Apache-2.0 (identificador SPDX), e um teste confere os arquivos novos.
 - Novo em **Cópias de Segurança**: **Proteger com Frase-senha**. A cópia passa a sair cifrada e só abre neste computador ou com as 7 palavras de uma folha de recuperação impressa. A proteção é opcional e vem desligada; sem ela, o programa avisa antes de gravar no pendrive. Versões anteriores do Nexotiva não abrem uma cópia protegida.
+- Correção: o botão **Registrar entrega**, em **Recebimentos**, volta a abrir o formulário. Antes, o clique não fazia nada; só funcionavam o atalho Ctrl+N e o botão da tela **Produção**.
+- Correção: os avisos mostram valores e quantidades no formato brasileiro ("R$ 999,00" e "1.250,0 kg", em vez de "R$ 999.00" e "1250.000 kg"), e as tabelas de recebimentos, custódia, reservas, operações e conta do cooperado passam a separar os milhares.
+- Correção: um campo numérico inválido é chamado pelo nome certo ("Valor monetário inválido", "Quantidade inválida", "Percentual inválido").
+- Correção: não é mais possível registrar um documento para cooperado, venda ou operação que não existe ou foi excluída.
 
 ## [0.9.4] — dezembro de 2026
 

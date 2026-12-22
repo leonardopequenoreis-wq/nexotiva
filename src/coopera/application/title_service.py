@@ -52,6 +52,7 @@ from coopera.infrastructure.database.models import (
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
 from coopera.infrastructure.repositories.finance_repo import FinanceRepository
 from coopera.infrastructure.repositories.title_repo import TitleRepository
+from coopera.utils.formatting import format_currency
 from coopera.utils.validators import parse_decimal
 
 ZERO = Decimal("0.00")
@@ -524,7 +525,7 @@ class TitleService:
             remaining = (orig - settled).quantize(Decimal("0.01"))
             if amount > remaining:
                 raise ValidationError(
-                    f"O valor informado (R$ {amount:.2f}) excede o saldo em aberto do título (R$ {remaining:.2f})."
+                    f"O valor informado ({format_currency(amount)}) excede o saldo em aberto do título ({format_currency(remaining)})."
                 )
 
             tx_id: str | None = None

@@ -26,6 +26,7 @@ from coopera.infrastructure.database.connection import get_session_factory
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
 from coopera.infrastructure.repositories.inventory_repo import InventoryRepository
 from coopera.infrastructure.repositories.product_repo import ProductRepository
+from coopera.utils.formatting import format_quantity
 from coopera.utils.validators import parse_decimal, parse_quantity
 
 
@@ -518,8 +519,8 @@ class InventoryService:
                             reserved = self.inventory_repo.get_active_reserved_by_product(product.id, session=s)
                             if counted < reserved:
                                 raise ValidationError(
-                                    f"A contagem de '{product.name}' ({counted:.3f} {product.default_unit}) "
-                                    f"é menor que o saldo em reserva ativa ({reserved:.3f} {product.default_unit}). "
+                                    f"A contagem de '{product.name}' ({format_quantity(counted, product.default_unit)}) "
+                                    f"é menor que o saldo em reserva ativa ({format_quantity(reserved, product.default_unit)}). "
                                     "Libere a reserva antes de registrar a baixa de inventário."
                                 )
                             mov_type = MovementType.EXIT_INVENTORY_ADJUSTMENT

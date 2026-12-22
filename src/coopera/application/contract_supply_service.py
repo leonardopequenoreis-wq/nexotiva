@@ -50,6 +50,7 @@ from coopera.infrastructure.database.models import (
     ReceivingModel,
 )
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
+from coopera.utils.formatting import format_quantity
 from coopera.utils.validators import parse_decimal, parse_quantity
 
 ZERO_QTY = Decimal("0.000")
@@ -292,13 +293,15 @@ class ContractSupplyService:
                 bal = ContractFulfillmentService._compute_balances(s, item)
                 if bal.pending_commitment_quantity > ZERO_QTY and qty > bal.available_quantity:
                     raise ValidationError(
-                        f"A entrega manual ({qty} {item.unit}) excede o disponível do contrato "
-                        f"({bal.available_quantity} {item.unit}); {bal.pending_commitment_quantity} {item.unit} "
+                        f"A entrega manual ({format_quantity(qty, item.unit)}) excede o disponível do contrato "
+                        f"({format_quantity(bal.available_quantity, item.unit)}); "
+                        f"{format_quantity(bal.pending_commitment_quantity, item.unit)} "
                         "já estão comprometidos com vendas vinculadas e serão cumpridos pelo aceite das entregas."
                     )
                 if new_del > committed:
                     raise ValidationError(
-                        f"A entrega acumulada ({new_del}) excede a meta contratada ({committed} {item.unit})."
+                        f"A entrega acumulada ({format_quantity(new_del, item.unit)}) excede a meta contratada "
+                        f"({format_quantity(committed, item.unit)})."
                     )
 
                 now = utc_now()

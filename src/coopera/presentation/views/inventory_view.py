@@ -451,6 +451,8 @@ class InventoryView(QWidget):
         self.btn_legacy_units.setVisible(bool(pending))
 
     def _open_legacy_units(self) -> None:
+        if not SessionContext.has_permission(Permission.USER_MANAGE):
+            return
         dialog = LegacyUnitDialog(self.inventory_service, self)
         dialog.exec()
         if dialog.regularized:

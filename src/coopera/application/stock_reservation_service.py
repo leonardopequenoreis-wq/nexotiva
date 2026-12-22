@@ -31,6 +31,7 @@ from coopera.infrastructure.database.connection import get_session_factory
 from coopera.infrastructure.database.models import ProductModel, StockReservationModel
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
 from coopera.infrastructure.repositories.inventory_repo import InventoryRepository
+from coopera.utils.formatting import format_quantity
 from coopera.utils.validators import parse_quantity
 
 ZERO_QTY = Decimal("0.000")
@@ -120,8 +121,8 @@ class StockReservationService:
                 free_bal = (own_bal - already_reserved).quantize(Decimal("0.001"))
                 if free_bal < qty:
                     raise ValidationError(
-                        f"Saldo próprio livre insuficiente para reservar {qty:.3f} {unit} "
-                        f"(disponível livre: {free_bal:.3f} {unit})."
+                        f"Saldo próprio livre insuficiente para reservar {format_quantity(qty, unit)} "
+                        f"(disponível livre: {format_quantity(free_bal, unit)})."
                     )
 
                 now = utc_now()

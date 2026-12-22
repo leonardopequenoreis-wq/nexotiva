@@ -140,6 +140,7 @@ def _parse_numeric_decimal(
     *,
     quant: Decimal,
     label: str,
+    invalid: str = "inválido",
     ptbr_thousands_on_single_dot: bool = False,
 ) -> Decimal:
     if isinstance(value, Decimal):
@@ -157,15 +158,15 @@ def _parse_numeric_decimal(
             text = text.replace(".", "")
         cleaned = text
     else:
-        raise ValueError(f"Tipo incompatível para conversão de {label}: {type(value)}")
+        raise ValueError(f"{label} {invalid}: informe um número.")
 
     try:
         dec = Decimal(cleaned)
         if not dec.is_finite():
-            raise ValueError(f"Informe um valor de {label} finito.")
+            raise ValueError(f"{label} {invalid}: informe um número finito.")
         return dec.quantize(quant, rounding=ROUND_HALF_UP)
     except InvalidOperation as err:
-        raise ValueError(f"Valor de {label} inválido ou fora do intervalo suportado.") from err
+        raise ValueError(f"{label} {invalid} ou fora do intervalo suportado.") from err
 
 
 _MAX_MONETARY_AMOUNT = Decimal("9999999999.99")
@@ -182,7 +183,7 @@ def parse_decimal(value: str | float | Decimal) -> Decimal:
     dec = _parse_numeric_decimal(
         value,
         quant=Decimal("0.01"),
-        label="valor monetário",
+        label="Valor monetário",
         ptbr_thousands_on_single_dot=True,
     )
     if abs(dec) > _MAX_MONETARY_AMOUNT:
@@ -190,6 +191,17 @@ def parse_decimal(value: str | float | Decimal) -> Decimal:
             "Valor monetário excede o limite máximo suportado (R$ 9.999.999.999,99)."
         )
     return dec
+
+
+def parse_percent(value: str | float | Decimal) -> Decimal:
+    """Converte um percentual (alíquota, umidade, impureza) para Decimal com 2 casas decimais.
+
+    Mesma leitura pt-BR de ``parse_decimal``; muda só o nome do campo na mensagem de erro.
+    A faixa válida (ex.: 0 a 100) é conferida por quem chama.
+    """
+    return _parse_numeric_decimal(
+        value, quant=Decimal("0.01"), label="Percentual", ptbr_thousands_on_single_dot=True
+    )
 
 
 def parse_quantity(value: str | float | Decimal) -> Decimal:
@@ -204,7 +216,8 @@ def parse_quantity(value: str | float | Decimal) -> Decimal:
     dec = _parse_numeric_decimal(
         value,
         quant=Decimal("0.001"),
-        label="quantidade",
+        label="Quantidade",
+        invalid="inválida",
         ptbr_thousands_on_single_dot=True,
     )
     if abs(dec) > _MAX_QUANTITY_AMOUNT:

@@ -56,8 +56,8 @@ from coopera.infrastructure.database.models import (
     FinancialTitleSettlementModel,
 )
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
-from coopera.utils.formatting import plural
-from coopera.utils.validators import parse_decimal
+from coopera.utils.formatting import format_currency, plural
+from coopera.utils.validators import parse_decimal, parse_percent
 
 ZERO = Decimal("0.00")
 HUNDRED = Decimal("100.00")
@@ -149,7 +149,7 @@ class ContributionService:
         modality = (dto.applicable_modality or "").strip().upper()
         if modality not in VALID_POLICY_MODALITIES:
             raise ValidationError("Modalidade aplicável inválida para a política de contribuição.")
-        rate = parse_decimal(dto.rate_percent)
+        rate = parse_percent(dto.rate_percent)
         if rate < ZERO or rate > HUNDRED:
             raise ValidationError("O percentual de contribuição deve estar entre 0,00% e 100,00%.")
         if type(dto.effective_from) is not date:
@@ -565,7 +565,8 @@ class ContributionService:
                 ).quantize(Decimal("0.01"))
                 if remaining < amount:
                     raise ValidationError(
-                        f"O saldo do acerto (R$ {remaining:.2f}) é menor que a contribuição (R$ {amount:.2f})."
+                        f"O saldo do acerto ({format_currency(remaining)}) é menor que a contribuição "
+                        f"({format_currency(amount)})."
                     )
 
                 receivable = s.get(FinancialTitleModel, row.title_id) if row.title_id else None
@@ -576,7 +577,7 @@ class ContributionService:
                             "O título desta contribuição já tem recebimento ou foi cancelado; não é possível reter."
                         )
 
-                reason = f"{RETENTION_REASON_PREFIX} ({row.policy_name or 'Política'}) — R$ {amount:.2f}"
+                reason = self._retention_reasons(row)[0]
                 self.title_service.settle_title(
                     FinancialTitleSettlementCreateDTO(
                         title_id=payable.id, command_id=payable_cmd, settlement_date=retention_date,
@@ -644,9 +645,17 @@ class ContributionService:
                     found.append(self._to_assessment_dto(row))
             return found
 
-    def _retention_reason(self, row: ContributionAssessmentModel) -> str:
+    @staticmethod
+    def _retention_reasons(row: ContributionAssessmentModel) -> tuple[str, str]:
+        """Motivo gravado na baixa da retenção: o texto atual e o anterior a 22/12/2026.
+
+        A baixa é reencontrada por este texto (``_active_retention_settlement``). Até 22/12/2026 o valor
+        era gravado com ponto ("R$ 5.00"); as retenções daquela época continuam estornáveis porque a
+        busca aceita os dois. Grava-se sempre o primeiro.
+        """
         amount = Decimal(str(row.computed_amount)).quantize(Decimal("0.01"))
-        return f"{RETENTION_REASON_PREFIX} ({row.policy_name or 'Política'}) — R$ {amount:.2f}"
+        prefix = f"{RETENTION_REASON_PREFIX} ({row.policy_name or 'Política'}) — "
+        return prefix + format_currency(amount), f"{prefix}R$ {amount:.2f}"
 
     def _assessment_audit_details(self, s: Session, assessment_id: str) -> list[dict]:
         out = []
@@ -688,7 +697,7 @@ class ContributionService:
                 FinancialTitleSettlementModel.is_reversal.is_(False),
                 FinancialTitleSettlementModel.financial_transaction_id.is_(None),
                 # O texto da baixa já traz a política e o valor retido (ver retain_in_settlement).
-                FinancialTitleSettlementModel.reason == self._retention_reason(row),
+                FinancialTitleSettlementModel.reason.in_(self._retention_reasons(row)),
             ).order_by(FinancialTitleSettlementModel.created_at.desc())
         ).scalars().all()
         return next((st for st in candidates if st.id not in reversed_ids), None)

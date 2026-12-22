@@ -42,6 +42,7 @@ from coopera.infrastructure.database.models import (
 )
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
 from coopera.infrastructure.repositories.inventory_repo import InventoryRepository
+from coopera.utils.formatting import format_quantity
 from coopera.utils.validators import parse_quantity
 
 ZERO_QTY = Decimal("0.000")
@@ -211,8 +212,8 @@ class CustodyAuthorizationService:
                 )
                 if custody_bal < qty:
                     raise ValidationError(
-                        f"Saldo em custódia insuficiente para liberar {qty:.3f} {unit} "
-                        f"(disponível em custódia: {custody_bal:.3f} {unit})."
+                        f"Saldo em custódia insuficiente para liberar {format_quantity(qty, unit)} "
+                        f"(disponível em custódia: {format_quantity(custody_bal, unit)})."
                     )
 
                 now = utc_now()

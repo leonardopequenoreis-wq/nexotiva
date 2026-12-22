@@ -51,7 +51,7 @@ from coopera.presentation.components.table_utils import (
     finalize_table_display,
 )
 from coopera.presentation.styles.palette import palette
-from coopera.utils.formatting import format_currency, format_member_display, plural
+from coopera.utils.formatting import format_currency, format_member_display, format_quantity, plural
 from coopera.utils.validators import parse_decimal, parse_quantity
 
 
@@ -387,7 +387,7 @@ class CustodyAuthorizationsPanel(QWidget):
                 d_it.setData(Qt.ItemDataRole.UserRole, a)
                 m_it = QTableWidgetItem(self._member_labels.get(a.member_id, a.member_id))
                 p_it = QTableWidgetItem(self._product_labels.get(a.product_id, a.product_id))
-                q_it = QTableWidgetItem(f"{a.quantity:.3f} {a.unit}".replace(".", ","))
+                q_it = QTableWidgetItem(format_quantity(a.quantity, a.unit))
                 q_it.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 doc_it = QTableWidgetItem(a.document_reference)
                 st_it = QTableWidgetItem(

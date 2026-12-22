@@ -56,7 +56,7 @@ from coopera.presentation.components.table_utils import (
 )
 from coopera.presentation.styles.palette import palette
 from coopera.utils.formatting import format_currency, format_member_display
-from coopera.utils.validators import parse_decimal
+from coopera.utils.validators import parse_percent
 
 MODALITY_OPTIONS: list[tuple[str, str]] = [
     ("Todas as modalidades", "ALL"),
@@ -190,7 +190,7 @@ class ContributionPolicyDialog(QDialog):
 
     def _on_save(self) -> None:
         try:
-            rate = Decimal("0.00") if self.exempt_check.isChecked() else parse_decimal(self.rate_input.text().strip())
+            rate = Decimal("0.00") if self.exempt_check.isChecked() else parse_percent(self.rate_input.text().strip())
             fq = self.from_date.date()
             eff_from = date(fq.year(), fq.month(), fq.day())
             eff_to = None
