@@ -99,13 +99,14 @@ A CI verifica esses pontos a cada pull request:
 
 ## 6. Revisão de Segurança
 
-> *English summary: the last security review took place in December 2026 (several rounds, 12–20 Dec 2026). It covered the security requirements and the security boundary described below. Confirmed findings were fixed or are tracked privately until fixed.*
+> *English summary: the last security review took place in December 2026 (several rounds, 12–21 Dec 2026). It covered the security requirements and the security boundary described below. Confirmed findings were fixed or are tracked privately until fixed.*
 
-**Quando e como.** A revisão mais recente foi feita entre 12 e 20 de dezembro de 2026, em várias rodadas sobre o código-fonte, os testes e os workflows de CI:
+**Quando e como.** A revisão mais recente foi feita entre 12 e 21 de dezembro de 2026, em várias rodadas sobre o código-fonte, os testes e os workflows de CI:
 
-- **Quem participou:** o mantenedor, com o apoio de ferramentas de revisão assistida por IA e de análise estática e dinâmica.
+- **Quem participou:** o mantenedor, com o apoio de ferramentas de revisão assistida por IA e de análise estática e dinâmica. O mantenedor avaliou pessoalmente os requisitos e a fronteira de segurança descritos abaixo.
 - **Como cada rodada terminou:** com um relatório de achados classificados por severidade, conferidos no código e com reprodução em dados sintéticos.
 - **Depois da rodada:** cada achado confirmado virou um incremento de correção, com teste de regressão.
+- **Rodada de 21 de dezembro:** as correções estão nos pull requests [#16](https://github.com/leonardopequenoreis-wq/nexotiva/pull/16), [#17](https://github.com/leonardopequenoreis-wq/nexotiva/pull/17) e [#18](https://github.com/leonardopequenoreis-wq/nexotiva/pull/18). O #18 traz também as decisões de projeto tomadas pelo mantenedor, como recusar o cancelamento de venda já recebida, compensar o estorno duplicado entre estações e o que o log técnico pode gravar.
 
 **Requisitos de segurança considerados:**
 
