@@ -139,7 +139,7 @@ FORMS = {
         w.s.stock_reservation_service.list_reservations()), "btn_save", [
         ({}, "Informe a quantidade da entrega ou devolução"), ({"qty_input": "abc"}, "Informe uma quantidade numérica válida maior que zero"), ({"qty_input": "0"}, "Informe uma quantidade numérica válida maior que zero"), ({"qty_input": "5", "accepted_input": "x"}, "Informe uma quantidade aceita válida maior ou igual a zero o"),
         ({"accepted_input": "-1"}, "Informe uma quantidade aceita válida maior ou igual a zero o"), ({"accepted_input": "9"}, "A quantidade aceita"), ({"accepted_input": "5"}, None)]),
-    "devolução da venda": (lambda w: SaleDeliveryEventDialog(
+    "devolução da venda": (lambda w: w.s.sale_delivery_service.register_acceptance(w.delivery.id, 15) and SaleDeliveryEventDialog(
         w.s.sale_delivery_service, w.sale, SaleDeliveryType.RETURN), "btn_save", [
         ({"qty_input": "9999"}, "Quantidade devolvida"), ({"qty_input": "1"}, None)]),
     "aceite da entrega": (lambda w: DeliveryAcceptanceDialog(w.s.sale_delivery_service, w.delivery), "btn_save", [

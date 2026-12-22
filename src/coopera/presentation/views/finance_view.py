@@ -35,6 +35,7 @@ from coopera.domain.device_identity import domain_error_title
 from coopera.domain.exceptions import CooperaDomainError
 from coopera.domain.value_objects import Permission, TransactionType
 from coopera.presentation.components.action_state import set_action_state
+from coopera.presentation.components.correction import ask_annul_reason
 from coopera.presentation.components.responsive_layout import (
     install_responsive_dialog_fit,
     keep_rows_visible,
@@ -286,6 +287,20 @@ class FinanceView(QWidget):
         self.btn_link_member.clicked.connect(self.open_link_member_dialog)
         action_bar.addWidget(self.btn_link_member)
 
+        self.btn_correct = QPushButton("Corrigir")
+        self.btn_correct.setObjectName("secondaryBtn")
+        self.btn_correct.setAccessibleName("Corrigir o lançamento selecionado")
+        self.btn_correct.setEnabled(False)
+        self.btn_correct.clicked.connect(self.correct_selected)
+        action_bar.addWidget(self.btn_correct)
+
+        self.btn_annul = QPushButton("Anular")
+        self.btn_annul.setObjectName("secondaryBtn")
+        self.btn_annul.setAccessibleName("Anular o lançamento selecionado")
+        self.btn_annul.setEnabled(False)
+        self.btn_annul.clicked.connect(self.annul_selected)
+        action_bar.addWidget(self.btn_annul)
+
         action_bar.addStretch(1)
 
         self.btn_refresh = QPushButton("Atualizar")
@@ -454,6 +469,12 @@ class FinanceView(QWidget):
         else:
             link_reason = ""
         set_action_state(self.btn_link_member, can_write and has_valid_row, link_reason)
+        change_reason = (
+            "Seu perfil não tem permissão para alterar lançamentos." if not can_write
+            else "" if has_valid_row else "Selecione um lançamento na tabela."
+        )
+        for button in (self.btn_correct, self.btn_annul):
+            set_action_state(button, not change_reason, change_reason)
 
     def reset_session(self) -> None:
         """Limpa filtros, abas internas, tabela e subpainéis ao encerrar ou trocar sessão."""
@@ -578,6 +599,56 @@ class FinanceView(QWidget):
                 QMessageBox.warning(self, domain_error_title(e, "Erro ao Registrar"), str(e))
             except Exception as e:
                 QMessageBox.critical(self, "Erro ao Registrar", str(e))
+
+    def _selected_transaction(self) -> TransactionDTO | None:
+        row = self.table.currentRow()
+        if not SessionContext.has_permission(Permission.FINANCE_WRITE):
+            return None
+        return self.current_transactions[row] if 0 <= row < len(self.current_transactions) else None
+
+    def correct_selected(self) -> None:
+        """Abre o lançamento selecionado para corrigir, com motivo (C7)."""
+        tx = self._selected_transaction()
+        if tx is None:
+            return
+        try:
+            self.finance_service.ensure_can_correct(tx.id)
+        except CooperaDomainError as e:
+            QMessageBox.information(self, "Corrija na origem", str(e))
+            return
+        members = [m for m in self.member_service.list_members(include_inactive=True)
+                   if m.is_active or m.id == tx.member_id]
+        dialog = TransactionDialog(
+            categories=self.finance_service.list_categories(), members=members, parent=self, transaction=tx
+        )
+        while dialog.exec():
+            try:
+                self.finance_service.correct_transaction(tx.id, dialog.get_dto(), reason=dialog.reason_input.text())
+                self.refresh()
+                break
+            except CooperaDomainError as e:
+                QMessageBox.warning(self, domain_error_title(e, "Erro ao Corrigir"), str(e))
+            except Exception as e:
+                QMessageBox.critical(self, "Erro ao Corrigir", str(e))
+
+    def annul_selected(self) -> None:
+        """Tira do caixa o lançamento selecionado, com motivo (C7)."""
+        tx = self._selected_transaction()
+        if tx is None:
+            return
+        try:
+            self.finance_service.ensure_can_correct(tx.id)
+            reason = ask_annul_reason(
+                self,
+                "Anular Lançamento",
+                f"{tx.type_label} de {tx.formatted_amount} em {tx.formatted_date}: {tx.description}.",
+            )
+            if reason is None:
+                return
+            self.finance_service.annul_transaction(tx.id, reason=reason)
+            self.refresh()
+        except CooperaDomainError as e:
+            QMessageBox.warning(self, domain_error_title(e, "Erro ao Anular"), str(e))
 
     def open_link_member_dialog(self) -> None:
         """Abre modal para vincular ou desvincular um cooperado do lançamento selecionado."""

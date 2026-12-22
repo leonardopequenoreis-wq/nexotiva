@@ -61,6 +61,7 @@ Anota a colheita de cada cooperado, para os relatórios e indicadores.
 
 - **+ Registrar Colheita** pede o cooperado, o produto, a data, a quantidade e a unidade (kg, lata, saca). Use **vírgula** nos decimais, por exemplo `45,500`.
 - **Catálogo de Produtos** cadastra os produtos e as unidades usadas pela cooperativa.
+- **Corrigir** e **Anular** consertam a colheita selecionada e pedem o motivo. A anulada sai dos totais e dos relatórios, mas continua guardada, e a **Auditoria** mostra o valor anterior.
 - A colheita **não entra no estoque**. Quando o produto chegar ao armazém, selecione a colheita na tabela e clique em **Registrar entrega**, ali mesmo na Produção: o sistema abre Recebimentos com o cooperado, o produto, a data e a origem já preenchidos. Falta só pesar. Se a origem da colheita ainda não estiver cadastrada para esse cooperado, o campo fica em branco com um aviso: escolha uma da lista ou use **Nova origem**. Depois siga a seção 5.
 
 ### Recebimentos
@@ -87,6 +88,7 @@ Entradas e saídas de dinheiro.
 
 - **+ Novo Lançamento** registra uma movimentação: tipo (entrada ou saída), data, valor, categoria e descrição.
 - **Vincular Cooperado** liga um lançamento a um cooperado.
+- **Corrigir** e **Anular** consertam o lançamento selecionado e pedem o motivo. O anulado sai do caixa e dos relatórios, mas continua guardado, e a **Auditoria** mostra o valor anterior. Se o lançamento veio de uma venda, de um título ou de um custo, ou já foi conferido com o banco, a tela diz onde corrigir.
 - As abas são **Fluxo de Caixa**, **Títulos** (contas a pagar e a receber), **Contribuição** e **Conciliação** (comparar com o extrato do banco).
 
 ### Vendas
@@ -98,8 +100,8 @@ Vendas da cooperativa e os recebimentos de cada venda.
   - **Pago Integralmente**: o sistema já grava uma baixa do total em **Baixas**. Essa baixa não entra no caixa sozinha: se o dinheiro entrou, faça também o lançamento no **Financeiro**.
 - **Pagamento** registra um recebimento total ou parcial de uma venda em aberto. Para quem tem acesso ao Financeiro, a opção **Lançar entrada automaticamente no Financeiro** já vem marcada.
 - **Baixas** mostra todos os recebimentos da venda. É ali que um recebimento lançado por engano é **estornado**.
-- **Entregas** registra entregas parciais e devoluções.
-- **Cancelar Venda** devolve o produto ao estoque. Se a venda já tem recebimento registrado (inclusive a baixa do total de uma venda **Pago Integralmente**), o cancelamento fica bloqueado: peça a um Gestor ou Administrador para estornar as baixas em **Baixas** e depois cancele.
+- **Entregas** registra entregas parciais, o aceite do comprador e devoluções. Registre o aceite antes da devolução: a parte recusada volta ao estoque em **Destinar recusa**.
+- **Cancelar Venda** devolve ao estoque o que ainda está com o comprador; o que já voltou por devolução ou recusa não entra de novo. Se a venda já tem recebimento registrado (inclusive a baixa do total de uma venda **Pago Integralmente**), o cancelamento fica bloqueado: peça a um Gestor ou Administrador para estornar as baixas em **Baixas** e depois cancele.
 - Quando a coluna de pagamento mostra **Conferir** em vermelho, pare o mouse sobre ela para ver o motivo, por exemplo "Recebido a mais" ou "Venda cancelada com recebimento registrado". Resolva em **Baixas**.
 - Se aparecer "Baixa estornada mais de uma vez" (a mesma baixa estornada em duas estações, com saída no caixa nas duas), um Gestor ou Administrador seleciona a baixa em **Baixas** e usa **Compensar estorno duplicado**, informando o motivo. O sistema lança no caixa uma entrada "Compensação de estorno duplicado" de mesmo valor, e o caixa fica com uma saída só. Faça a compensação em uma estação só.
 
@@ -109,25 +111,26 @@ Saldo de cada produto.
 
 - **Entradas** soma o que chegou ao armazém e **Saídas**, o que saiu. A liberação de custódia não entra nessas contas: o produto só muda de dono, sem sair do armazém.
 - **Com saldo disponível** conta os produtos que podem ser vendidos agora: o que é da cooperativa e não está reservado. Produto só em custódia ou todo reservado aparece em **Estoque zerado ou crítico**.
-- **Contagem Física** confere o saldo com o que existe de fato no armazém.
+- **Contagem Física** confere o saldo com o que existe de fato no armazém. Se a contagem foi feita em outro dia, escolha essa data: o sistema compara com o saldo daquele dia e aplica só a diferença.
 - **+ Apontar Perda / Ajuste** registra perdas e acertos.
 - As abas **Custódia** e **Reservas** mostram o produto de terceiros guardado e o produto reservado para contratos.
-- Na aba **Custódia**, **+ Autorizar Liberação** passa o produto guardado em nome do cooperado para o estoque da cooperativa, que pode ser vendido.
+- Na aba **Custódia**, **+ Autorizar Liberação** passa o produto guardado em nome do cooperado para o estoque da cooperativa, que pode ser vendido. Se já houver preço fixado com pagamento em aberto, a liberação só pode ser revogada depois de cancelar o título em **Financeiro → Títulos**.
+- Produto inativo que ainda tem saldo continua na lista, marcado como inativo.
 
 ### Custos de Produção
 
-**+ Lançar Custo** registra os gastos (insumos, mão de obra, transporte). Esses valores alimentam os **Indicadores**.
+**+ Lançar Custo** registra os gastos (insumos, mão de obra, transporte). Esses valores alimentam os **Indicadores**. Os quadros do topo somam todo o histórico.
 
 ### Indicadores
 
-Mostra receita, custo total, margem bruta e ponto de equilíbrio, também por produto, calculados a partir de vendas e custos. **Atualizar** recalcula.
+Mostra receita, custo total, margem bruta e ponto de equilíbrio, também por produto, calculados a partir de vendas e custos de todo o histórico. Para um mês ou um ano, use o boletim econômico em **Relatórios**. "Sem venda" ou "Sem colheita" quer dizer que falta esse registro para fazer a conta. **Atualizar** recalcula.
 
 ### Relatórios
 
 Primeiro escolha o período no topo. Depois use um dos cartões:
 
 - relatório financeiro, de produção e boletim econômico, em PDF ou em planilha;
-- **extrato individual do cooperado**, em PDF;
+- **extrato individual do cooperado**, em PDF, com as colheitas, as entregas, o que foi liberado, o que segue em custódia e a posição no último dia do período;
 - prestação de contas das contribuições;
 - bases para pesquisa **pseudonimizadas**, sem nome nem CPF (LGPD).
 
@@ -147,7 +150,7 @@ Veja a seção 8.
 
 ### Auditoria
 
-Lista tudo o que foi criado, alterado ou inativado, com quem fez e quando. **Filtrar** procura por período ou por operador. **Ver Detalhes do Evento** mostra o antes e o depois. **Exportar CSV** e **Exportar Excel (XLSX)** geram planilhas.
+Lista tudo o que foi criado, alterado ou inativado, com quem fez e quando. **Filtrar** procura por período ou por operador. **Ver Detalhes do Evento** mostra o antes e o depois; de CPF, telefone, endereço e outros dados pessoais aparece só que mudaram. **Exportar CSV** e **Exportar Excel (XLSX)** geram planilhas.
 
 ### Operadores
 
@@ -182,7 +185,7 @@ O **+ Registrar Colheita** (em Produção) só anota a colheita para os relatór
 
 ## 7. Dúvidas comuns
 
-- **Errei um valor.** Quase tudo tem **Editar** ou **Estornar**. Nada some de verdade: a correção fica registrada na **Auditoria**.
+- **Errei um valor.** Conforme a tela, use **Editar**, **Corrigir**, **Anular** ou **Estornar**. Nada some de verdade: a correção fica registrada na **Auditoria**.
 - **A venda diz "Estoque insuficiente".** O produto ainda não foi liberado para a cooperativa. A mensagem mostra quanto há em custódia; siga a seção 5.
 - **O botão está apagado.** Pare o mouse sobre ele: a dica diz o que falta, por exemplo selecionar uma linha da tabela ou um perfil com permissão.
 - **Esqueci minha senha.** Peça ao Administrador que use **Redefinir Senha** na tela **Operadores**.

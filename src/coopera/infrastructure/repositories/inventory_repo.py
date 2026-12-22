@@ -19,6 +19,9 @@ from coopera.infrastructure.database.models import (
 )
 from coopera.infrastructure.repositories.base_repo import BaseRepository
 
+_ENTRY_TYPES = frozenset(t.value for t in MovementType if t.is_entry)
+_EXIT_TYPES = frozenset(t.value for t in MovementType if t.is_exit)
+
 
 class InventoryRepository(BaseRepository):
     """Repositório para registro e consulta do livro razão Kardex de estoque físico."""
@@ -195,26 +198,12 @@ class InventoryRepository(BaseRepository):
         *,
         unit: str | None = None,
         custody_regime: str | None = None,
+        until: date | None = None,
     ) -> Decimal:
-        """Calcula o saldo de estoque de um produto (entradas – saídas)."""
+        """Calcula o saldo de estoque de um produto (entradas – saídas), hoje ou no fim do dia ``until``."""
         sess = self._get_session(session)
         if unit is None:
             self._assert_scalar_units(sess, product_id)
-        _ENTRY_TYPES = {
-            MovementType.ENTRY_PRODUCTION.value,
-            MovementType.ENTRY_RECEIVING_CUSTODY.value,
-            MovementType.ENTRY_CUSTODY_RELEASE.value,
-            MovementType.ENTRY_INVENTORY_ADJUSTMENT.value,
-            MovementType.ENTRY_SALE_REVERSAL.value,
-            MovementType.ENTRY_SALE_RETURN.value,
-        }
-        _EXIT_TYPES = {
-            MovementType.EXIT_SALE.value,
-            MovementType.EXIT_CUSTODY_RELEASE.value,
-            MovementType.EXIT_RECEIVING_REVERSAL.value,
-            MovementType.EXIT_LOSS.value,
-            MovementType.EXIT_INVENTORY_ADJUSTMENT.value,
-        }
 
         stmt_entries = select(func.sum(InventoryMovementModel.quantity)).where(
             and_(
@@ -233,6 +222,9 @@ class InventoryRepository(BaseRepository):
         if custody_regime is not None:
             stmt_entries = stmt_entries.where(InventoryMovementModel.custody_regime == custody_regime)
             stmt_exits = stmt_exits.where(InventoryMovementModel.custody_regime == custody_regime)
+        if until is not None:
+            stmt_entries = stmt_entries.where(InventoryMovementModel.movement_date <= until)
+            stmt_exits = stmt_exits.where(InventoryMovementModel.movement_date <= until)
 
         if unit is not None:
             unknown_exit = sess.scalar(select(InventoryMovementModel.id).where(
@@ -265,14 +257,6 @@ class InventoryRepository(BaseRepository):
         sess = self._get_session(session)
         if not match_catalog_unit:
             self._assert_scalar_units(sess, product_id)
-        _ENTRY_TYPES = {
-            MovementType.ENTRY_PRODUCTION.value,
-            MovementType.ENTRY_RECEIVING_CUSTODY.value,
-            MovementType.ENTRY_CUSTODY_RELEASE.value,
-            MovementType.ENTRY_INVENTORY_ADJUSTMENT.value,
-            MovementType.ENTRY_SALE_REVERSAL.value,
-            MovementType.ENTRY_SALE_RETURN.value,
-        }
 
         stmt = (
             select(
@@ -341,7 +325,8 @@ class InventoryRepository(BaseRepository):
         """Totais por regime e baixas de custódia, numa única consulta SQL (sem N+1).
 
         Primeiro item: {product_id: {'OWN': (ent, sai), 'CUSTODY': (ent, sai)}}, como sempre.
-        Segundo item: {product_id: (entrada, saída)} só das baixas de custódia para próprio.
+        Segundo item: {product_id: (entrada, saída)} do que não é chegada nem saída de produto:
+        baixas de custódia para próprio e movimentos desfeitos (venda cancelada, entrega estornada).
 
         U5 (Inc 225): a baixa de custódia é uma troca interna de regime (sai da custódia e entra
         no próprio), não um produto que chegou ou saiu da cooperativa. A tela desconta estes
@@ -352,17 +337,14 @@ class InventoryRepository(BaseRepository):
         sess = self._get_session(session)
         if not match_catalog_unit:
             self._assert_scalar_units(sess, product_id)
-        _ENTRY_TYPES = {
-            MovementType.ENTRY_PRODUCTION.value,
-            MovementType.ENTRY_RECEIVING_CUSTODY.value,
-            MovementType.ENTRY_CUSTODY_RELEASE.value,
-            MovementType.ENTRY_INVENTORY_ADJUSTMENT.value,
-            MovementType.ENTRY_SALE_REVERSAL.value,
-            MovementType.ENTRY_SALE_RETURN.value,
-        }
+        # O que descontar de (entradas, saídas) para cada tipo de movimento interno.
         _RELEASE_TYPES = {
-            MovementType.ENTRY_CUSTODY_RELEASE.value: 0,
-            MovementType.EXIT_CUSTODY_RELEASE.value: 1,
+            MovementType.ENTRY_CUSTODY_RELEASE.value: (0,),
+            MovementType.EXIT_CUSTODY_RELEASE.value: (1,),
+            # C10 (22/12/2026): cancelar a venda ou estornar a entrega desfaz o movimento original.
+            # O par sai das duas somas, como se nada tivesse chegado ou saído.
+            MovementType.ENTRY_SALE_REVERSAL.value: (0, 1),
+            MovementType.EXIT_RECEIVING_REVERSAL.value: (0, 1),
         }
         stmt = (
             select(
@@ -403,8 +385,7 @@ class InventoryRepository(BaseRepository):
                 bucket[regime][0] += qty
             else:
                 bucket[regime][1] += qty
-            side = _RELEASE_TYPES.get(row.movement_type)
-            if side is not None:
+            for side in _RELEASE_TYPES.get(row.movement_type, ()):
                 releases.setdefault(row.product_id, [Decimal("0.000"), Decimal("0.000")])[side] += qty
         by_regime = {
             pid: {

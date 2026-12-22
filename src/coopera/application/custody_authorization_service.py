@@ -20,16 +20,19 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from coopera.application.dtos import CustodyAuthorizationCreateDTO, CustodyAuthorizationDTO
+from coopera.application.fixation_rules import fixations_of_authorization
 from coopera.application.session_context import SessionContext
 from coopera.application.sync.local_mutation_coordinator import LocalSyncMutationCoordinator
 from coopera.domain.custody import custody_key, releasable
 from coopera.domain.entities import InventoryMovement, utc_now
 from coopera.domain.exceptions import EntityNotFoundError, ValidationError
+from coopera.domain.money_dates import check_money_date
 from coopera.domain.value_objects import (
     AuditAction,
     CustodyAuthorizationStatus,
     MovementType,
     Permission,
+    PriceFixationStatus,
     QualityVerdict,
     SyncStatus,
 )
@@ -44,7 +47,7 @@ from coopera.infrastructure.database.models import (
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
 from coopera.infrastructure.repositories.inventory_repo import InventoryRepository
 from coopera.infrastructure.repositories.receiving_repo import ReceivingRepository
-from coopera.utils.formatting import format_quantity
+from coopera.utils.formatting import format_currency, format_quantity
 from coopera.utils.validators import parse_quantity
 
 ZERO_QTY = Decimal("0.000")
@@ -179,8 +182,7 @@ class CustodyAuthorizationService:
         doc_ref = (dto.document_reference or "").strip()
         if not doc_ref:
             raise ValidationError("Informe o documento de referência da autorização comercial de custódia.")
-        if type(dto.authorization_date) is not date:
-            raise ValidationError("Informe uma data válida para a autorização.")
+        check_money_date(dto.authorization_date, date.today(), what="da liberação")
         qty = parse_quantity(dto.quantity)
         if qty <= ZERO_QTY:
             raise ValidationError("A quantidade autorizada deve ser maior que zero.")
@@ -224,6 +226,12 @@ class CustodyAuthorizationService:
                     rec = s.get(ReceivingModel, dto.receiving_id)
                     if rec is None or rec.deleted_at is not None or rec.member_id != member.id or rec.product_id != product.id:
                         raise ValidationError("Recebimento informado não pertence ao cooperado/produto da autorização.")
+                    # A entrega pode vir datada de amanhã (folga de relógio entre estações); a
+                    # liberação de hoje continua valendo para ela.
+                    check_money_date(
+                        dto.authorization_date, date.today(), what="da liberação",
+                        not_before=min(rec.occurred_on, date.today()), not_before_label="da entrega",
+                    )
 
                 self.ensure_lot_quality_not_rejected(
                     s, member_id=member.id, product_id=product.id, receiving_id=dto.receiving_id
@@ -332,7 +340,7 @@ class CustodyAuthorizationService:
         clean_reason = (reason or "").strip()
         if not clean_reason:
             raise ValidationError("Informe o motivo da revogação da autorização de custódia.")
-        rev_date = revocation_date or date.today()
+        rev_date = check_money_date(revocation_date or date.today(), date.today(), what="da revogação")
         operator_name = SessionContext.get_current_username()
         operator_id = SessionContext.get_current_user_id()
 
@@ -351,6 +359,7 @@ class CustodyAuthorizationService:
                     raise EntityNotFoundError("Autorização comercial de custódia não encontrada.")
                 if row.status != CustodyAuthorizationStatus.ACTIVE.value:
                     raise ValidationError("Esta autorização comercial de custódia já foi revogada.")
+                self._end_fixations(s, row, clean_reason, operator_name, operator_id)
 
                 qty = Decimal(str(row.quantity)).quantize(Decimal("0.001"))
                 own_bal = self.inventory_repo.get_balance_by_product(
@@ -413,6 +422,35 @@ class CustodyAuthorizationService:
             except Exception:
                 s.rollback()
                 raise
+
+    def _end_fixations(
+        self, s: Session, row: CustodyAuthorizationModel, reason: str, user: str, user_id: str | None
+    ) -> None:
+        """Preço fixado sobre a liberação (E3): com dívida, recusa a revogação; sem dívida, cai junto."""
+        fixations = fixations_of_authorization(s, row.id)
+        owed = [f for f in fixations if f.payable_title_id is not None]
+        if owed:
+            quantity = sum((Decimal(str(f.fixed_quantity)) for f in owed), ZERO_QTY)
+            amount = sum((Decimal(str(f.gross_amount)) for f in owed), Decimal("0.00"))
+            raise ValidationError(
+                f"Esta liberação já tem preço fixado em {format_quantity(quantity, row.unit)}, que gerou "
+                f"{format_currency(amount)} a pagar ao cooperado. Cancele antes o título em Financeiro, na aba "
+                "Títulos, e depois revogue."
+            )
+        for fixation in fixations:
+            fixation.status = PriceFixationStatus.CANCELLED.value
+            fixation.notes = f"Liberação revogada: {reason}"
+            fixation.updated_at = utc_now()
+            fixation.version += 1
+            self.audit_repo.log(
+                action=AuditAction.UPDATE,
+                entity_name="PriceFixation",
+                entity_id=fixation.id,
+                user=user,
+                user_id=user_id,
+                details={"status": fixation.status, "reason": fixation.notes},
+                session=s,
+            )
 
     def list_authorizations(
         self,

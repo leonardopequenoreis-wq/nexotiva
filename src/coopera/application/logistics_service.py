@@ -301,6 +301,7 @@ class LogisticsService:
                     raise EntityNotFoundError("Programação de coleta/expedição não encontrada.")
                 if row.status == LogisticsScheduleStatus.CANCELLED.value:
                     raise ValidationError("Não é possível concluir uma programação cancelada.")
+                self._refuse_if_received(s, row)
 
                 now = utc_now()
                 row.actual_quantity = qty
@@ -324,6 +325,14 @@ class LogisticsService:
             except Exception:
                 s.rollback()
                 raise
+
+    @classmethod
+    def _refuse_if_received(cls, s: Session, row: CollectionScheduleModel) -> None:
+        """E16: depois de virar recebimento, a coleta não muda; a correção é feita no recebimento."""
+        if row.receiving_id is not None or s.get(ReceivingModel, cls._collection_receiving_ids(row.id)[0]):
+            raise ValidationError(
+                "Esta coleta já gerou um recebimento. Corrija ou recuse o recebimento em Recebimentos."
+            )
 
     @staticmethod
     def _collection_receiving_ids(schedule_id: str) -> tuple[str, str]:
@@ -463,6 +472,7 @@ class LogisticsService:
                 ).scalar_one_or_none()
                 if row is None:
                     raise EntityNotFoundError("Programação de coleta/expedição não encontrada.")
+                self._refuse_if_received(s, row)
 
                 now = utc_now()
                 row.status = LogisticsScheduleStatus.CANCELLED.value

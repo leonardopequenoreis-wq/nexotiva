@@ -34,6 +34,7 @@ from coopera.application.session_context import SessionContext
 from coopera.application.sync.local_mutation_coordinator import LocalSyncMutationCoordinator
 from coopera.domain.entities import InventoryMovement, utc_now
 from coopera.domain.exceptions import EntityNotFoundError, ValidationError
+from coopera.domain.money_dates import check_money_date
 from coopera.domain.value_objects import (
     AuditAction,
     MovementType,
@@ -190,8 +191,7 @@ class SaleDeliveryService:
         cmd_id = (dto.command_id or "").strip()
         if not cmd_id:
             raise ValidationError("O identificador do comando de entrega/devolução é obrigatório.")
-        if type(dto.delivery_date) is not date:
-            raise ValidationError("Informe uma data válida para a entrega ou devolução.")
+        check_money_date(dto.delivery_date, date.today(), what="da entrega ou devolução")
         qty = parse_quantity(dto.quantity)
         if qty <= ZERO_QTY:
             raise ValidationError("A quantidade deve ser maior que zero.")
@@ -308,6 +308,22 @@ class SaleDeliveryService:
                         res_row.version += 1
 
                 else:  # RETURN
+                    # E2 (22/12/2026): devolução e recusa são dois caminhos para a mesma mercadoria.
+                    # Sem o aceite antes, a mesma quantidade voltava ao estoque pelos dois.
+                    waiting = s.execute(
+                        select(SaleDeliveryModel.quantity).where(
+                            SaleDeliveryModel.sale_item_id == item.id,
+                            SaleDeliveryModel.delivery_type == SaleDeliveryType.DELIVERY.value,
+                            SaleDeliveryModel.accepted_quantity.is_(None),
+                            SaleDeliveryModel.deleted_at.is_(None),
+                        )
+                    ).scalars().first()
+                    if waiting is not None:
+                        raise ValidationError(
+                            f"Este item tem uma entrega de {format_quantity(Decimal(str(waiting)), item.unit)} sem o "
+                            "aceite do comprador. Registre primeiro o aceite: a parte que ele não aceitou volta "
+                            "ao estoque em \"Destinar recusa\"."
+                        )
                     if active_link_for_sale_item(s, item.id) is not None:
                         # DECISÃO (11/12/2026, responsável pelo produto: "Manter bloqueado"): devolução
                         # depois do aceite em item vinculado a contrato fica bloqueada, para não mexer no
@@ -437,6 +453,21 @@ class SaleDeliveryService:
                     raise ValidationError(
                         f"A quantidade aceita ({format_quantity(accepted)}) não pode ser maior que a entregue ({format_quantity(qty)})."
                     )
+                returned_later = s.execute(
+                    select(SaleDeliveryModel.id).where(
+                        SaleDeliveryModel.sale_item_id == row.sale_item_id,
+                        SaleDeliveryModel.delivery_type == SaleDeliveryType.RETURN.value,
+                        SaleDeliveryModel.created_at >= row.created_at,
+                        SaleDeliveryModel.deleted_at.is_(None),
+                    ).limit(1)
+                ).scalar_one_or_none()
+                if returned_later is not None and accepted < qty:
+                    # E2: registros antigos em que a devolução veio antes do aceite.
+                    raise ValidationError(
+                        "Este item já teve devolução registrada depois desta entrega, e ela já voltou ao "
+                        f"estoque. Registre o aceite da entrega inteira ({format_quantity(qty, row.unit)}) para a "
+                        "mesma mercadoria não voltar duas vezes."
+                    )
                 now = utc_now()
                 row.accepted_quantity = accepted
                 row.rejected_quantity = (qty - accepted).quantize(Decimal("0.001"))
@@ -504,8 +535,7 @@ class SaleDeliveryService:
             raise ValidationError("O identificador do comando de destinação é obrigatório.")
         if destination not in (RejectionDestination.RETURNED_TO_STOCK, RejectionDestination.LOSS_OR_DISCARD):
             raise ValidationError("Escolha um destino: devolvido ao estoque, ou perda ou descarte.")
-        if type(destination_date) is not date:
-            raise ValidationError("Informe uma data válida para a destinação.")
+        check_money_date(destination_date, date.today(), what="da destinação")
         try:
             qty = parse_quantity(quantity)
         except ValueError as exc:

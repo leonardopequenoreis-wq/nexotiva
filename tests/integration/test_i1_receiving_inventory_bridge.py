@@ -422,7 +422,7 @@ def test_member_statement_pdf_includes_accepted_custody_receivings_separately(db
     report_svc.generate_member_statement_pdf(member.id, date(2026, 12, 1), date(2026, 12, 31), out)
 
     assert out.is_file()
-    assert "Entregas Físicas em Custódia" in renderer.last_html
+    assert "Entregas à Cooperativa e Saldo em Custódia" in renderer.last_html
     assert "Polpa de Cupuaçu" in renderer.last_html
     assert "Pomar Sul" in renderer.last_html
     assert "32,50 kg" in renderer.last_html or "32,500 kg" in renderer.last_html

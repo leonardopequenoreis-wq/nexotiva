@@ -197,7 +197,8 @@ def test_i3_desktop_ui_custody_reservations_and_deliveries(db_session, monkeypat
     ev_del._on_save()
     assert ev_del.created_event is not None
 
-    # Devolução parcial de 5 kg
+    # Devolução parcial de 5 kg, depois do aceite do comprador
+    svcs.sale_delivery_service.register_acceptance(ev_del.created_event.id, "25,000")
     ev_ret = SaleDeliveryEventDialog(
         svcs.sale_delivery_service,
         sale,

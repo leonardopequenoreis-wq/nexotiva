@@ -107,6 +107,7 @@ class EconomicView(QWidget):
         self.card_avg_revenue = StatCard(
             title="RECEITA MÉDIA / COOPERADO",
             value="R$ 0,00",
+            subtitle="Por cooperado ativo hoje",
             icon="members",
             border_color=palette.info_blue,
         )
@@ -232,11 +233,13 @@ class EconomicView(QWidget):
         leg_layout.setSpacing(3)
 
         formulas = [
+            "Os números somam todo o histórico. Para um mês ou um ano, use o Boletim em Relatórios.",
             "CUP = Custo Total ÷ Quantidade Produzida",
             "Margem Bruta = Receita − Custo Total",
             "MB% = (Margem Bruta ÷ Receita) × 100",
             "PE = Custo Fixo ÷ (Preço Médio − CUP Variável)",
             describe_break_even_split(),
+            "\"Sem venda\" ou \"Sem colheita\": falta esse registro para fazer a conta.",
         ]
         for f in formulas:
             lbl = QLabel(f"• {f}")

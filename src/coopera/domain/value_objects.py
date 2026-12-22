@@ -304,6 +304,15 @@ class MovementType(str, Enum):
     EXIT_LOSS = "EXIT_LOSS"                                  # Perda, quebra, deterioração pós-colheita
     EXIT_INVENTORY_ADJUSTMENT = "EXIT_INVENTORY_ADJUSTMENT"  # Ajuste de inventário negativo (falta)
 
+    @property
+    def is_exit(self) -> bool:
+        """Sentido do movimento. Toda conta de saldo lê daqui; listas repetidas já divergiram antes."""
+        return self.value.startswith("EXIT_")
+
+    @property
+    def is_entry(self) -> bool:
+        return not self.is_exit
+
 
 class CostCategory(str, Enum):
     """Categorias de custo de produção da cooperativa.

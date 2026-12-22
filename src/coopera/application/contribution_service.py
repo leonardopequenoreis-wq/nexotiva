@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from hashlib import sha256
@@ -111,6 +112,51 @@ class ContributionService:
             is_active=bool(row.is_active),
             notes=row.notes,
         )
+
+    @staticmethod
+    def _received_by_title(session: Session, rows: list[ContributionAssessmentModel]) -> dict[str, Decimal]:
+        """Quanto de cada contribuição reconhecida já foi recebido pelo título dela.
+
+        A baixa muda o título e não a contribuição; o recebido é sempre lido do título, para que a baixa
+        parcial e o estorno apareçam sem uma segunda gravação que possa ficar para trás (C1, 22/12/2026:
+        a Prestação de Contas mostrava como pendente o que já estava no caixa).
+        """
+        by_title = {
+            row.title_id: row
+            for row in rows
+            if row.title_id is not None and row.status == ContributionAssessmentStatus.RECOGNIZED.value
+        }
+        if not by_title:
+            return {}
+        titles = session.execute(
+            select(FinancialTitleModel.id, FinancialTitleModel.settled_amount).where(
+                FinancialTitleModel.origin_type == TitleOriginType.CONTRIBUTION.value,
+                FinancialTitleModel.deleted_at.is_(None),
+                FinancialTitleModel.status != TitleStatus.CANCELLED.value,
+            )
+        )
+        return {
+            by_title[title_id].id: min(
+                Decimal(str(settled)).quantize(Decimal("0.01")),
+                Decimal(str(by_title[title_id].computed_amount)).quantize(Decimal("0.01")),
+            )
+            for title_id, settled in titles
+            if title_id in by_title and settled
+        }
+
+    @classmethod
+    def assessment_dtos(
+        cls, session: Session, rows: list[ContributionAssessmentModel]
+    ) -> list[ContributionAssessmentDTO]:
+        """Apurações para leitura; a que foi recebida por inteiro aparece como paga."""
+        received = cls._received_by_title(session, rows)
+        dtos = []
+        for row in rows:
+            dto = cls._to_assessment_dto(row)
+            if dto.computed_amount > ZERO and received.get(row.id, ZERO) == dto.computed_amount:
+                dto = replace(dto, status=ContributionAssessmentStatus.PAID)
+            dtos.append(dto)
+        return dtos
 
     @staticmethod
     def _to_assessment_dto(row: ContributionAssessmentModel) -> ContributionAssessmentDTO:
@@ -371,13 +417,13 @@ class ContributionService:
             ))
             if member_id:
                 stmt = stmt.where(ContributionAssessmentModel.member_id == member_id)
-            if status is not None:
-                stmt = stmt.where(ContributionAssessmentModel.status == status.value)
             stmt = stmt.order_by(
                 ContributionAssessmentModel.operation_date.desc(),
                 ContributionAssessmentModel.created_at.desc(),
             )
-            return [self._to_assessment_dto(r) for r in s.execute(stmt).scalars().all()]
+            # A situação "Paga" vem do título; por isso o filtro é aplicado depois da leitura.
+            dtos = self.assessment_dtos(s, list(s.execute(stmt).scalars()))
+            return dtos if status is None else [dto for dto in dtos if dto.status == status]
 
     def get_assessment(self, assessment_id: str) -> ContributionAssessmentDTO:
         SessionContext.require_permission(Permission.FINANCE_READ)
@@ -390,7 +436,7 @@ class ContributionService:
             ).scalar_one_or_none()
             if row is None:
                 raise EntityNotFoundError("Apuração de contribuição não encontrada.")
-            return self._to_assessment_dto(row)
+            return self.assessment_dtos(s, [row])[0]
 
     def recognize_assessment(
         self,
@@ -861,12 +907,15 @@ class ContributionService:
                 ContributionAssessmentStatus.PAID.value: ZERO,
                 ContributionAssessmentStatus.CANCELLED.value: ZERO,
             }
+            received_by_title = self._received_by_title(s, list(assessments))
             grouped: dict[tuple[str, str, Decimal | None, str | None], dict] = {}
             for a in assessments:
                 amt = Decimal(str(a.computed_amount)).quantize(Decimal("0.01"))
                 base = Decimal(str(a.base_amount)).quantize(Decimal("0.01"))
+                received = received_by_title.get(a.id, ZERO)
                 if a.status in totals_by_status:
-                    totals_by_status[a.status] = (totals_by_status[a.status] + amt).quantize(Decimal("0.01"))
+                    totals_by_status[a.status] = (totals_by_status[a.status] + amt - received).quantize(Decimal("0.01"))
+                totals_by_status[ContributionAssessmentStatus.PAID.value] += received
                 rate = (
                     Decimal(str(a.applied_rate_percent)).quantize(Decimal("0.01"))
                     if a.applied_rate_percent is not None
@@ -899,7 +948,8 @@ class ContributionService:
                     ContributionAssessmentStatus.CALCULATED.value,
                     ContributionAssessmentStatus.RECOGNIZED.value,
                 }:
-                    bucket["pending"] = (bucket["pending"] + amt).quantize(Decimal("0.01"))
+                    bucket["pending"] = (bucket["pending"] + amt - received).quantize(Decimal("0.01"))
+                    bucket["collected"] = (bucket["collected"] + received).quantize(Decimal("0.01"))
 
             by_policy = [
                 ContributionPolicyBreakdownDTO(
@@ -948,8 +998,8 @@ class ContributionService:
 
             if not active_policies:
                 policy_note = (
-                    "Nenhuma política de contribuição ativa configurada (estado NULL — "
-                    "percentual livre conforme diretriz D07, sem taxa obrigatória)."
+                    "Nenhuma política de contribuição ativa configurada. A cooperativa escolhe o "
+                    "percentual livremente; não há taxa obrigatória."
                 )
             elif all(Decimal(str(p.rate_percent)) == ZERO for p in active_policies):
                 policy_note = (

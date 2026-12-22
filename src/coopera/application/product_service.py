@@ -3,6 +3,7 @@
 
 """Serviço de aplicação para o Catálogo de Produtos da Cooperativa."""
 
+from coopera.application.corrections import changed_fields, snapshot
 from coopera.application.dtos import ProductCreateDTO, ProductDTO, ProductUpdateDTO
 from coopera.application.session_context import SessionContext
 from coopera.domain.entities import Product
@@ -10,6 +11,15 @@ from coopera.domain.exceptions import DuplicateEntityError, EntityNotFoundError,
 from coopera.domain.value_objects import AuditAction, Permission
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
 from coopera.infrastructure.repositories.product_repo import ProductRepository
+
+_AUDITED = {
+    "name": "name",
+    "code": "code",
+    "category": "category",
+    "default_unit": "default_unit",
+    "notes": "notes",
+    "is_active": "is_active",
+}
 
 
 class ProductService:
@@ -99,6 +109,7 @@ class ProductService:
                 "Cadastre um novo produto para trabalhar com outra unidade."
             )
 
+        before = snapshot(product, _AUDITED)
         product.name = dto.name.strip()
         product.code = dto.code.strip() if dto.code else None
         product.category = dto.category.strip() if dto.category else "Agroflorestal"
@@ -117,7 +128,11 @@ class ProductService:
                 entity_id=updated.id,
                 user=operator_name,
                 user_id=operator_id,
-                details={"name": updated.name, "is_active": updated.is_active},
+                details={
+                    "name": updated.name,
+                    "is_active": updated.is_active,
+                    "changes": changed_fields(before, snapshot(updated, _AUDITED)),
+                },
                 session=session,
             )
             session.commit()

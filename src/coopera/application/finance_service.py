@@ -6,6 +6,7 @@
 import calendar
 from datetime import UTC, date, datetime
 
+from coopera.application.corrections import changed_fields, required_reason, snapshot
 from coopera.application.dtos import (
     CategoryDTO,
     PeriodSummaryDTO,
@@ -22,6 +23,23 @@ from coopera.infrastructure.repositories.audit_repo import AuditRepository
 from coopera.infrastructure.repositories.finance_repo import FinanceRepository
 from coopera.infrastructure.repositories.member_repo import MemberRepository
 from coopera.utils.validators import parse_decimal
+
+_CORRECTABLE_LABELS = {
+    "transaction_date": "transaction_date",
+    "transaction_type": "type",
+    "amount": "amount",
+    "description": "description",
+    "payment_method": "payment_method",
+    "notes": "notes",
+}
+_CORRECTABLE = ("category_id", "member_id", *_CORRECTABLE_LABELS)
+
+_ORIGIN_HELP = {
+    "SALE": "Este lançamento veio do pagamento de uma venda. Corrija em Vendas, no botão Baixas.",
+    "TITLE": "Este lançamento veio da baixa de um título. Estorne a baixa na aba Títulos.",
+    "BANK": "Este lançamento já foi conferido com o banco. Desfaça a conciliação antes, na aba Conciliação.",
+    "COST": "Este lançamento está ligado a um custo de produção. Corrija o custo antes.",
+}
 
 
 class FinanceService:
@@ -105,15 +123,10 @@ class FinanceService:
             )
         return dtos
 
-    def record_transaction(
-        self, dto: TransactionCreateDTO, user: str = "administrador"
-    ) -> TransactionDTO:
-        """Registra uma nova receita (entrada) ou despesa (saída)."""
-        SessionContext.require_permission(Permission.FINANCE_WRITE)
-
-        operator_name = SessionContext.get_current_username() if SessionContext.is_authenticated() else user
-        operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
-
+    def _validated_transaction(
+        self, dto: TransactionCreateDTO, operator_name: str, current: FinancialTransaction | None = None
+    ) -> FinancialTransaction:
+        """Confere os dados do lançamento; ``current`` é o lançamento em correção."""
         dec_amount = parse_decimal(dto.amount)
 
         # Se houver cooperado vinculado, verifica existência e situação ativa
@@ -121,7 +134,7 @@ class FinanceService:
             member = self.member_repo.get_by_id(dto.member_id)
             if not member:
                 raise EntityNotFoundError(f"Cooperado com ID {dto.member_id} não encontrado.")
-            if not member.is_active:
+            if not member.is_active and (current is None or current.member_id != member.id):
                 raise ValidationError(
                     f"O cooperado '{member.name}' está inativo e não pode ser vinculado a novos lançamentos financeiros."
                 )
@@ -140,6 +153,18 @@ class FinanceService:
         )
         transaction.validate()
         check_money_date(dto.transaction_date, date.today(), what="do lançamento")  # R5-06
+        return transaction
+
+    def record_transaction(
+        self, dto: TransactionCreateDTO, user: str = "administrador"
+    ) -> TransactionDTO:
+        """Registra uma nova receita (entrada) ou despesa (saída)."""
+        SessionContext.require_permission(Permission.FINANCE_WRITE)
+
+        operator_name = SessionContext.get_current_username() if SessionContext.is_authenticated() else user
+        operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
+
+        transaction = self._validated_transaction(dto, operator_name)
 
         session = self.finance_repo.session
         try:
@@ -155,6 +180,81 @@ class FinanceService:
                     "amount": str(saved.amount),
                     "description": saved.description,
                 },
+                session=session,
+            )
+            session.commit()
+        except Exception:
+            session.rollback()
+            raise
+        return self._to_dto(saved)
+
+    def _editable(self, tx_id: str) -> FinancialTransaction:
+        """Lançamento avulso, que pode ser corrigido aqui (C7).
+
+        O que nasceu de uma baixa, estorno ou conciliação se corrige na origem: mudar só o caixa
+        deixaria os dois lados com valores diferentes.
+        """
+        tx = self.finance_repo.get_transaction_by_id(tx_id)
+        if tx is None:
+            raise EntityNotFoundError("Lançamento não encontrado. Atualize a tela.")
+        origin = self.finance_repo.origin_of_transaction(tx.id)
+        if origin is not None:
+            raise ValidationError(_ORIGIN_HELP[origin])
+        return tx
+
+    def ensure_can_correct(self, tx_id: str) -> None:
+        """Avisa antes de abrir o formulário quando a correção é feita em outra tela."""
+        SessionContext.require_permission(Permission.FINANCE_WRITE)
+        self._editable(tx_id)
+
+    def correct_transaction(self, tx_id: str, dto: TransactionCreateDTO, *, reason: str) -> TransactionDTO:
+        """Corrige um lançamento avulso. O motivo e o valor anterior ficam na auditoria."""
+        SessionContext.require_permission(Permission.FINANCE_WRITE)
+        why = required_reason(reason, what="da correção")
+        tx = self._editable(tx_id)
+        fixed = self._validated_transaction(dto, tx.responsible_user or "", current=tx)
+        before = self._audit_snapshot(tx)
+        for field in _CORRECTABLE:
+            setattr(tx, field, getattr(fixed, field))
+        changes = changed_fields(before, self._audit_snapshot(tx))
+        if not changes:
+            raise ValidationError("Nada foi alterado. Mude algum campo ou cancele.")
+        return self._save_correction(
+            tx, AuditAction.UPDATE, {"description": tx.description, "reason": why, "changes": changes}
+        )
+
+    def annul_transaction(self, tx_id: str, *, reason: str) -> None:
+        """Tira do caixa um lançamento avulso que não existiu. O registro continua no banco."""
+        SessionContext.require_permission(Permission.FINANCE_WRITE)
+        why = required_reason(reason, what="da anulação")
+        tx = self._editable(tx_id)
+        details = {"operation": "Anulação", "reason": why, **self._audit_snapshot(tx)}
+        tx.deleted_at = datetime.now(UTC)
+        self._save_correction(tx, AuditAction.DELETE, details)
+
+    def _audit_snapshot(self, tx: FinancialTransaction) -> dict[str, object]:
+        member = self.member_repo.get_by_id(tx.member_id) if tx.member_id else None
+        category = self.finance_repo.get_category_by_id(tx.category_id) if tx.category_id else None
+        return {
+            **snapshot(tx, _CORRECTABLE_LABELS),
+            "category": category.name if category else None,
+            "member": member.name if member else None,
+        }
+
+    def _save_correction(
+        self, tx: FinancialTransaction, action: AuditAction, details: dict[str, object]
+    ) -> TransactionDTO:
+        tx.updated_at = datetime.now(UTC)
+        session = self.finance_repo.session
+        try:
+            saved = self.finance_repo.update_transaction(tx, commit=False)
+            self.audit_repo.log(
+                action=action,
+                entity_name="FinancialTransaction",
+                entity_id=tx.id,
+                user=SessionContext.get_current_username(),
+                user_id=SessionContext.get_current_user_id(),
+                details=details,
                 session=session,
             )
             session.commit()

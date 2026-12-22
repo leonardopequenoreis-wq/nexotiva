@@ -42,6 +42,7 @@ from coopera.utils.formatting import (
     format_phone,
     format_quantity,
     format_utc_datetime,
+    plural,
 )
 
 
@@ -372,10 +373,22 @@ class ProductionSummaryDTO:
     total_records: int
     volume_by_unit: dict[str, Decimal]
     total_economic_value: Decimal | None  # None quando não há permissão financeira
+    unvalued_records: int = 0  # colheitas sem preço: o total é parcial
 
     @property
     def formatted_total_value(self) -> str:
-        return format_currency(self.total_economic_value) if self.total_economic_value is not None else "-"
+        if self.total_economic_value is None:
+            return "-"
+        if self.unvalued_records and self.unvalued_records == self.total_records:
+            return "Não informado"
+        return format_currency(self.total_economic_value)
+
+    @property
+    def total_value_note(self) -> str:
+        if not self.unvalued_records:
+            return "Estimativa calculada"
+        noun = plural(self.unvalued_records, "colheita sem preço", "colheitas sem preço")
+        return f"Parcial: {self.unvalued_records} {noun}"
 
     @property
     def volume_summary_str(self) -> str:
@@ -658,7 +671,7 @@ class InventoryMovementDTO:
     @property
     def is_exit(self) -> bool:
         """Sentido pelo tipo do movimento, nunca pelo texto do rótulo ("Estorno de Recebimento" é saída)."""
-        return self.movement_type.value.startswith("EXIT_")
+        return self.movement_type.is_exit
 
     @property
     def formatted_date(self) -> str:
@@ -714,6 +727,7 @@ class StockBalanceDTO:
     own_balance: Decimal = Decimal("0.000")
     custody_balance: Decimal = Decimal("0.000")
     reserved_balance: Decimal = Decimal("0.000")
+    is_active: bool = True
 
     @property
     def available_balance(self) -> Decimal:
@@ -889,6 +903,9 @@ class EconomicIndicatorsDTO:
     break_even: Decimal | None                 # PE em unidades físicas (None = inviável)
     is_active: bool = True                     # Indica se o produto está ativo ou inativo no catálogo
     break_even_unit_pending: bool = False
+    # Por que não há CUP ou PE quando falta um dado (vazio = o valor existe ou é inviável)
+    unit_cost_note: str = ""
+    break_even_note: str = ""
 
     @property
     def display_name(self) -> str:
@@ -916,12 +933,14 @@ class EconomicIndicatorsDTO:
 
     @property
     def formatted_gross_margin_pct(self) -> str:
+        if self.revenue == 0:
+            return "—"  # sem receita não existe percentual; "0,00%" pareceria equilíbrio
         return f"{_format_ptbr_decimal(self.gross_margin_pct, 2)}%"
 
     @property
     def formatted_cup(self) -> str:
         if self.unit_production_cost is None:
-            return "Revisar unidade"
+            return self.unit_cost_note or "Revisar unidade"
         return f"R$ {_format_ptbr_decimal(self.unit_production_cost, 4)}/{self.product_unit}"
 
     @property
@@ -929,8 +948,8 @@ class EconomicIndicatorsDTO:
         if self.break_even_unit_pending:
             return "Revisar unidade"
         if self.break_even is None:
-            return "Inviável"
-        return f"{_format_ptbr_decimal(self.break_even, 3)} {self.product_unit}"
+            return self.break_even_note or "Inviável"
+        return format_quantity(self.break_even, self.product_unit)
 
     @property
     def is_profitable(self) -> bool:
@@ -995,6 +1014,8 @@ class EconomicReportSummaryDTO:
 
     @property
     def formatted_global_margin_pct(self) -> str:
+        if self.total_revenue == 0:
+            return "—"  # sem receita não existe percentual
         return f"{self.global_margin_pct:.2f}%".replace(".", ",")
 
 

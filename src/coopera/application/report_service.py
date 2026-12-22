@@ -13,8 +13,6 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
-from sqlalchemy import select
-
 from coopera.application import code_labels
 from coopera.application.dtos import classify_economic_status
 from coopera.application.economic_indicators_service import EconomicIndicatorsService
@@ -22,14 +20,13 @@ from coopera.application.export_service import ExportService, validate_safe_expo
 from coopera.application.member_account_service import MemberAccountService
 from coopera.application.ports.pdf_renderer import PdfRendererProtocol
 from coopera.application.pseudonymization_service import PseudonymizationService, community_key
+from coopera.application.receiving_service import ReceivingService
 from coopera.application.session_context import SessionContext
 from coopera.application.title_service import mask_private_cash
 from coopera.config import config
 from coopera.domain.calculations import _cents_to_decimal, validate_exact_cent_amount
 from coopera.domain.exceptions import ValidationError
-from coopera.domain.receiving import ReceivingStatus
 from coopera.domain.value_objects import Permission, TransactionType
-from coopera.infrastructure.database.models import ReceivingModel
 from coopera.infrastructure.repositories.buyer_repo import BuyerRepository
 from coopera.infrastructure.repositories.cooperative_repo import CooperativeRepository
 from coopera.infrastructure.repositories.cost_repo import ProductionCostRepository
@@ -276,17 +273,20 @@ class ReportService:
         )
         return f"""
         <div style="margin-top: 43px; page-break-inside: avoid;">
+            <br/><br/>
             <table width="100%" cellpadding="0" cellspacing="0" style="font-family: sans-serif; font-size: 9pt; color: #334155;">
                 <tr>
                     <td width="45%" align="center">
-                        <div style="border-top: 1px solid #64748B; width: 80%; padding-top: 5px;">
+                        <div style="color: #64748B; letter-spacing: 0px;">______________________________</div>
+                        <div style="padding-top: 4px;">
                             <b>Diretoria Executiva / Presidente</b><br>
                             Assinatura do Representante Legal
                         </div>
                     </td>
                     <td width="10%"></td>
                     <td width="45%" align="center">
-                        <div style="border-top: 1px solid #64748B; width: 80%; padding-top: 5px;">
+                        <div style="color: #64748B; letter-spacing: 0px;">______________________________</div>
+                        <div style="padding-top: 4px;">
                             <b>Conselho Fiscal / Administrativo</b><br>
                             Membro do Conselho Fiscal
                         </div>
@@ -404,7 +404,7 @@ class ReportService:
         return self.render_html_to_pdf(full_html, output_path)
 
     # ------------------------------------------------------------------
-    # 2. Relatório de Produção e Entregas em PDF
+    # 2. Relatório de Colheitas em PDF
     # ------------------------------------------------------------------
 
     def generate_production_report_pdf(
@@ -430,7 +430,7 @@ class ReportService:
                 if m:
                     member_name = format_member_display(m.name, m.internal_code, m.cpf, m.community)
 
-        title = "Relatório de Produção e Entregas Agroextrativistas"
+        title = "Relatório de Colheitas por Cooperado"
         sub = f"Produtor: {member_name} • " if member_name else "Todos os Cooperados • "
         sub += (
             f"Período: {format_date(start_date)} até {format_date(end_date)}"
@@ -518,7 +518,7 @@ class ReportService:
             <tr>
                 <td width="33%" style="background-color: #E6F4EE; border-left: 4px solid #075E3B; padding: 10px;">
                     <div style="font-size: 8pt; color: #16472C; font-weight: bold;">TOTAL DE REGISTROS</div>
-                    <div style="font-size: 13pt; color: #10331F; font-weight: bold; margin-top: 4px;">{total_records} {plural(total_records, 'entrega', 'entregas')}</div>
+                    <div style="font-size: 13pt; color: #10331F; font-weight: bold; margin-top: 4px;">{total_records} {plural(total_records, 'colheita', 'colheitas')}</div>
                 </td>
                 <td width="33%" style="background-color: #E6F4EE; border-left: 4px solid #075E3B; padding: 10px;">
                     <div style="font-size: 8pt; color: #16472C; font-weight: bold;" data-title="{vol_card_data_title}">{vol_card_title}</div>
@@ -622,7 +622,7 @@ class ReportService:
                     <div style="font-size: 11pt; color: #78350F; font-weight: bold; margin-top: 2px;">{format_currency(total_margin)} ({_format_ptbr_decimal(margin_pct, 2)}%)</div>
                 </td>
                 <td width="25%" style="background-color: #DBEAFE; border-left: 4px solid #1D4ED8; padding: 8px;">
-                    <div style="font-size: 7.5pt; color: #1E40AF; font-weight: bold;">RECEITA MÉDIA/COOP.</div>
+                    <div style="font-size: 7.5pt; color: #1E40AF; font-weight: bold;">MÉDIA/COOP. ATIVO HOJE</div>
                     <div style="font-size: 11pt; color: #1E3A8A; font-weight: bold; margin-top: 2px;">{format_currency(avg_revenue)}</div>
                 </td>
             </tr>
@@ -640,16 +640,9 @@ class ReportService:
         for ind in indicators:
             lucro_cor = status_colors[ind.status_code]
             lucro_label = ind.status_label
-            unit_display = html.escape(ind.product_unit) if ind.product_unit else "un."
-            pe_str = (
-                f"{_format_ptbr_decimal(ind.break_even, 1)} {unit_display}"
-                if ind.break_even is not None
-                else html.escape(ind.formatted_break_even, quote=True)
-            )
-            cup = (
-                f"{format_currency(ind.unit_production_cost)}/{unit_display}"
-                if ind.unit_production_cost is not None else "Revisar unidade"
-            )
+            # Os mesmos textos da tela Indicadores: o papel e a tela não podem mostrar casas diferentes.
+            pe_str = html.escape(ind.formatted_break_even, quote=True)
+            cup = html.escape(ind.formatted_cup, quote=True)
             product_label = html.escape(ind.display_name, quote=True)
 
             rows_html += f"""
@@ -659,7 +652,7 @@ class ReportService:
                 <td align="right" style="padding: 5px 4px; border-bottom: 1px solid #E2E8F0; font-size: 7.5pt; white-space: nowrap;">{format_currency(ind.total_cost)}</td>
                 <td align="right" style="padding: 5px 4px; border-bottom: 1px solid #E2E8F0; font-size: 7.5pt;">{cup}</td>
                 <td align="right" style="padding: 5px 4px; border-bottom: 1px solid #E2E8F0; font-size: 7.5pt; font-weight: bold; white-space: nowrap;">{format_currency(ind.gross_margin)}</td>
-                <td align="right" style="padding: 5px 4px; border-bottom: 1px solid #E2E8F0; font-size: 7.5pt; white-space: nowrap;">{_format_ptbr_decimal(ind.gross_margin_pct, 1)}%</td>
+                <td align="right" style="padding: 5px 4px; border-bottom: 1px solid #E2E8F0; font-size: 7.5pt; white-space: nowrap;">{ind.formatted_gross_margin_pct}</td>
                 <td align="right" style="padding: 5px 4px; border-bottom: 1px solid #E2E8F0; font-size: 7.5pt;">{pe_str}</td>
                 <td align="center" style="padding: 5px 4px; border-bottom: 1px solid #E2E8F0; font-size: 7.5pt; color: {lucro_cor}; font-weight: bold;">{lucro_label}</td>
             </tr>
@@ -734,8 +727,75 @@ class ReportService:
             </table>
             <div style="text-align: center; font-size: 8.5pt; color: #475569; margin-top: 18px; font-family: sans-serif;">
                 {safe_brand_footer}<br>
-                Comprovante individual de entregas de produção e movimentações financeiras vinculadas ao cooperado.
+                Comprovante individual de colheitas, entregas e movimentações financeiras vinculadas ao cooperado.
             </div>
+        </div>
+        """
+
+    def _member_custody_section_html(self, member_id: str, start_date: date | None, end_date: date | None) -> str:
+        """Entregas do período com aceito, liberado e saldo, e o saldo de hoje por produto.
+
+        C6 (22/12/2026): o extrato mostrava só o aceito, e o cooperado não via o que já tinha sido
+        liberado para venda. Os números vêm da conta única de ``domain/custody.py``.
+        """
+        lots = ReceivingService.accepted_lots_of_member(self._member_repo.session, member_id)
+        cell = "padding: 5px; border-bottom: 1px solid #E2E8F0; font-size: 8.5pt;"
+        rows_html = ""
+        for lot in lots:
+            if (start_date and lot.occurred_on < start_date) or (end_date and lot.occurred_on > end_date):
+                continue
+            unit = html.escape(str(lot.unit or "un."), quote=True)
+            balance = "Em conciliação" if lot.requires_review else f"{_format_quantity(lot.custody_balance)} {unit}"
+            rows_html += f"""
+            <tr>
+                <td style="{cell}">{format_date(lot.occurred_on)}</td>
+                <td style="{cell} font-weight: bold;">{html.escape(str(lot.product_name), quote=True)}</td>
+                <td style="{cell}">{html.escape(str(lot.origin_description or "—"), quote=True)}</td>
+                <td style="{cell}">{html.escape(lot.id[:8].upper(), quote=True)}</td>
+                <td align="right" style="{cell}">{_format_quantity(lot.accepted_quantity)} {unit}</td>
+                <td align="right" style="{cell}">{_format_quantity(lot.released_quantity)} {unit}</td>
+                <td align="right" style="{cell} font-weight: bold;">{balance}</td>
+            </tr>
+            """
+        rows_html = rows_html or (
+            '<tr><td colspan="7" align="center" style="padding: 10px; color: #475569; font-size: 8.5pt;">'
+            "Nenhuma entrega aceita neste período.</td></tr>"
+        )
+        # Chave sem diferenciar maiúsculas na unidade; o nome exibido é o da entrega mais recente.
+        totals: dict[tuple[str, str], tuple[str, str, Decimal]] = {}
+        for lot in lots:
+            if lot.requires_review:
+                continue
+            key = (lot.product_id, lot.unit.strip().casefold())
+            name, unit, total = totals.get(key, (lot.product_name, lot.unit, Decimal("0.000")))
+            totals[key] = (name, unit, total + lot.custody_balance)
+        balances = "; ".join(
+            f"{html.escape(name, quote=True)}: <b>{_format_quantity(total)} {html.escape(unit, quote=True)}</b>"
+            for name, unit, total in sorted(totals.values(), key=lambda item: (item[0].casefold(), item[1]))
+            if total
+        )
+        header_style = "padding: 6px; font-size: 8.5pt;"
+        return f"""
+        <div style="font-family: sans-serif; font-size: 10pt; font-weight: bold; color: #075E3B; margin: 14px 0 6px 0;">
+            3. Entregas à Cooperativa e Saldo em Custódia
+        </div>
+        <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse: collapse; font-family: sans-serif; margin-bottom: 6px;">
+            <thead>
+                <tr style="background-color: #075E3B; color: #FFFFFF;">
+                    <th align="left" style="{header_style}">Data</th>
+                    <th align="left" style="{header_style}">Produto</th>
+                    <th align="left" style="{header_style}">Origem</th>
+                    <th align="left" style="{header_style}">Lote</th>
+                    <th align="right" style="{header_style}">Aceito</th>
+                    <th align="right" style="{header_style}">Liberado</th>
+                    <th align="right" style="{header_style}">Em Custódia</th>
+                </tr>
+            </thead>
+            <tbody>{rows_html}</tbody>
+        </table>
+        <div style="font-family: sans-serif; font-size: 8.5pt; color: #334155; margin-bottom: 10px;">
+            Guardado em nome do cooperado em {date.today():%d/%m/%Y}, somando todas as entregas: {balances or "nenhum produto"}.
+            "Liberado" é o que já passou para o estoque da cooperativa, para venda.
         </div>
         """
 
@@ -746,7 +806,7 @@ class ReportService:
         end_date: date | None,
         output_path: str | Path,
     ) -> Path:
-        """Gera comprovante/extrato individual em PDF com entregas e lançamentos do cooperado."""
+        """Gera comprovante/extrato individual em PDF com colheitas, entregas e lançamentos do cooperado."""
         SessionContext.require_permission(Permission.REPORT_VIEW)
 
         normalized_member_id = (member_id or "").strip()
@@ -823,7 +883,7 @@ class ReportService:
                 for u, scaled in sorted(volumes_by_unit.items(), key=lambda x: x[0])
             )
 
-        unvalued_label = plural(unvalued_count, "entrega", "entregas")
+        unvalued_label = plural(unvalued_count, "colheita", "colheitas")
         if unvalued_count > 0 and len(known_cents) == 0:
             prod_value_display = "Não informado"
             prod_value_note = (
@@ -862,7 +922,7 @@ class ReportService:
         <table width="100%" cellpadding="6" cellspacing="0" style="margin-bottom: 14px; font-family: sans-serif;">
             <tr>
                 <td width="25%" valign="top" style="background-color: #E6F4EE; border-left: 4px solid #075E3B; padding: 8px;">
-                    <div style="font-size: 7.5pt; color: #16472C; font-weight: bold;">ENTREGAS ({len(records)})</div>
+                    <div style="font-size: 7.5pt; color: #16472C; font-weight: bold;">COLHEITAS ({len(records)})</div>
                     <div style="font-size: 9.5pt; color: #10331F; font-weight: bold; margin-top: 4px; line-height: 1.3;">{volume_summary}</div>
                 </td>
                 <td width="25%" valign="top" style="background-color: #E6F4EE; border-left: 4px solid #075E3B; padding: 8px;">
@@ -903,12 +963,12 @@ class ReportService:
         if not prod_rows_html:
             prod_rows_html = (
                 '<tr><td colspan="6" align="center" style="padding: 10px; color: #475569; font-size: 8.5pt;">'
-                "Nenhuma entrega de produção registrada neste período.</td></tr>"
+                "Nenhuma colheita registrada neste período.</td></tr>"
             )
 
         prod_section_html = f"""
         <div style="font-family: sans-serif; font-size: 10pt; font-weight: bold; color: #075E3B; margin: 10px 0 6px 0;">
-            1. Entregas de Produção
+            1. Colheitas Registradas
         </div>
         <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse: collapse; font-family: sans-serif; margin-bottom: 14px;">
             <thead>
@@ -980,62 +1040,7 @@ class ReportService:
             </div>
             """
 
-        custody_stmt = (
-            select(ReceivingModel)
-            .where(
-                ReceivingModel.member_id == member.id,
-                ReceivingModel.deleted_at.is_(None),
-                ReceivingModel.status.in_(
-                    [ReceivingStatus.ACCEPTED.value, ReceivingStatus.PARTIALLY_ACCEPTED.value]
-                ),
-            )
-            .order_by(ReceivingModel.occurred_on.desc(), ReceivingModel.created_at.desc())
-        )
-        if start_date is not None:
-            custody_stmt = custody_stmt.where(ReceivingModel.occurred_on >= start_date)
-        if end_date is not None:
-            custody_stmt = custody_stmt.where(ReceivingModel.occurred_on <= end_date)
-        custody_rows = self._member_repo.session.execute(custody_stmt).scalars().all()
-
-        custody_rows_html = ""
-        for rec in custody_rows:
-            c_prod = html.escape(str(rec.product_name), quote=True)
-            c_orig = html.escape(str(rec.origin_description or "—"), quote=True)
-            c_unit = html.escape(str(rec.unit or "un."), quote=True)
-            c_qty = _format_quantity(rec.accepted_quantity or Decimal("0.000"))
-            c_lot = html.escape(rec.id[:8].upper(), quote=True)
-            custody_rows_html += f"""
-            <tr>
-                <td style="padding: 5px; border-bottom: 1px solid #E2E8F0; font-size: 8.5pt;">{format_date(rec.occurred_on)}</td>
-                <td style="padding: 5px; border-bottom: 1px solid #E2E8F0; font-size: 8.5pt; font-weight: bold;">{c_prod}</td>
-                <td style="padding: 5px; border-bottom: 1px solid #E2E8F0; font-size: 8.5pt;">{c_orig}</td>
-                <td style="padding: 5px; border-bottom: 1px solid #E2E8F0; font-size: 8.5pt;">{c_lot}</td>
-                <td align="right" style="padding: 5px; border-bottom: 1px solid #E2E8F0; font-size: 8.5pt; font-weight: bold;">{c_qty} {c_unit}</td>
-            </tr>
-            """
-        if not custody_rows_html:
-            custody_rows_html = (
-                '<tr><td colspan="5" align="center" style="padding: 10px; color: #475569; font-size: 8.5pt;">'
-                "Nenhuma entrega física em custódia aceita neste período.</td></tr>"
-            )
-
-        custody_section_html = f"""
-        <div style="font-family: sans-serif; font-size: 10pt; font-weight: bold; color: #075E3B; margin: 14px 0 6px 0;">
-            3. Entregas Físicas em Custódia
-        </div>
-        <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse: collapse; font-family: sans-serif; margin-bottom: 10px;">
-            <thead>
-                <tr style="background-color: #075E3B; color: #FFFFFF;">
-                    <th align="left" style="padding: 6px; font-size: 8.5pt;">Data</th>
-                    <th align="left" style="padding: 6px; font-size: 8.5pt;">Produto</th>
-                    <th align="left" style="padding: 6px; font-size: 8.5pt;">Origem</th>
-                    <th align="left" style="padding: 6px; font-size: 8.5pt;">Lote</th>
-                    <th align="right" style="padding: 6px; font-size: 8.5pt;">Qtd. Aceita</th>
-                </tr>
-            </thead>
-            <tbody>{custody_rows_html}</tbody>
-        </table>
-        """
+        custody_section_html = self._member_custody_section_html(member.id, start_date, end_date)
 
         account_section_html = ""
         acct = MemberAccountService().get_member_account_statement(
@@ -1117,11 +1122,20 @@ class ReportService:
                 if fix_rows_html
                 else ""
             )
+            # C3: a posição é a do fim do período, e inclui o que já estava em aberto antes dele.
+            position_label = (
+                f"Posição em {format_date(end_date)}, com os títulos anteriores ainda em aberto."
+                if end_date is not None and end_date < date.today()
+                else f"Posição em {date.today():%d/%m/%Y}, com os títulos anteriores ainda em aberto."
+            )
             account_section_html = f"""
             <div style="font-family: sans-serif; font-size: 10pt; font-weight: bold; color: #075E3B; margin: 14px 0 6px 0;">
                 4. Conta Operacional Individual (Obrigações e Contribuições)
             </div>
             <table width="100%" cellpadding="6" cellspacing="0" style="border: 1px solid #CBD5E1; background-color: #F8FAFC; font-family: sans-serif; font-size: 8.5pt;">
+                <tr>
+                    <td colspan="3">{position_label}</td>
+                </tr>
                 <tr>
                     <td><b>A Pagar (Original):</b> {format_currency(acct.total_payable_original)}</td>
                     <td><b>Já Adiantado/Baixado:</b> {format_currency(acct.total_payable_settled)}</td>
@@ -1346,7 +1360,7 @@ class ReportService:
         output_path: str | Path,
         member_id: str | None = None,
     ) -> Path:
-        """Exporta entregas de produção em XLSX exigindo REPORT_EXPORT e PRODUCTION_READ."""
+        """Exporta colheitas em XLSX exigindo REPORT_EXPORT e PRODUCTION_READ."""
         SessionContext.require_permission(Permission.REPORT_EXPORT)
         SessionContext.require_permission(Permission.PRODUCTION_READ)
         path = self._validate_safe_output_path(output_path)
@@ -1407,10 +1421,10 @@ class ReportService:
             headers,
             rows,
             path,
-            title=f"Entregas de Produção — {config.app_name}",
+            title=f"Colheitas Registradas — {config.app_name}",
             institutional_header=(
                 f"{config.app_name} — {config.app_subtitle} | "
-                f"Entregas de Produção · v{config.version}"
+                f"Colheitas Registradas · v{config.version}"
             ),
             summary_rows=summary_rows,
         )
@@ -1451,9 +1465,9 @@ class ReportService:
                 i.product_unit,
                 i.revenue,
                 i.total_cost,
-                i.unit_production_cost if i.unit_production_cost is not None else "Revisar unidade",
+                i.unit_production_cost if i.unit_production_cost is not None else i.formatted_cup,
                 i.gross_margin,
-                i.gross_margin_pct,
+                i.gross_margin_pct if i.revenue else "—",
                 i.break_even if i.break_even is not None else i.formatted_break_even,
                 i.status_label,
             ]
@@ -1464,6 +1478,16 @@ class ReportService:
             summary.total_economic_costs,
             summary.global_margin,
         )
+        # O total inclui o que não pertence a nenhuma linha; sem dizer isso, a soma "não fecha" (M9).
+        outside_revenue = summary.total_revenue - sum((i.revenue for i in inds), Decimal("0.00"))
+        outside_costs = summary.total_economic_costs - sum((i.total_cost for i in inds), Decimal("0.00"))
+        if outside_revenue or outside_costs:
+            rows.append(
+                [
+                    "Fora das linhas acima (custo indireto não rateado ou produto excluído)",
+                    "", outside_revenue, outside_costs, "", outside_revenue - outside_costs, "", "", "",
+                ]
+            )
         summary_rows = [
             [
                 "Total Consolidado",
@@ -1509,7 +1533,7 @@ class ReportService:
         path = self._validate_safe_output_path(output_path)
 
         d_start = start_date or date(2000, 1, 1)
-        d_end = end_date or date.today()
+        d_end = end_date or date.max  # sem período, até o último lançamento, como no Financeiro
         svc = contribution_service or ContributionService()
         report = svc.build_accountability_report(d_start, d_end)
 
@@ -1532,7 +1556,7 @@ class ReportService:
         summary_html = f"""
         <div style="background-color: #F0FDF4; border-left: 4px solid #075E3B; padding: 8px 10px;
                     margin-bottom: 12px; font-family: sans-serif; font-size: 8.5pt; color: #16472C;">
-            <b>Configuração de políticas (D07):</b> {html.escape(report.policy_configuration_note, quote=True)}
+            <b>Configuração de políticas:</b> {html.escape(report.policy_configuration_note, quote=True)}
         </div>
         <table width="100%" cellpadding="6" cellspacing="0" style="margin-bottom: 14px; font-family: sans-serif;">
             <tr>

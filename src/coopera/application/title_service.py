@@ -33,6 +33,7 @@ from coopera.domain.value_objects import (
     PaymentMethod,
     PaymentStatus,
     Permission,
+    PriceFixationStatus,
     SaleStatus,
     SyncStatus,
     TitleOriginType,
@@ -47,6 +48,7 @@ from coopera.infrastructure.database.models import (
     ContributionAssessmentModel,
     FinancialTitleModel,
     FinancialTitleSettlementModel,
+    PriceFixationModel,
     SaleModel,
 )
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
@@ -233,6 +235,25 @@ class TitleService:
         cats = [c for c in self.finance_repo.list_categories(session=session) if c.category_type == tx_type]
         if not cats:
             return None
+        suggested = self._category_by_origin(cats, tx_type, origin_type)
+        if suggested is not None:
+            return suggested.id
+        if origin_type == TitleOriginType.MEMBER_SETTLEMENT.value and tx_type == TransactionType.SAIDA:
+            created = FinanceRepository(session=session).add_category(
+                FinancialCategory(
+                    name="Repasse / Pagamento a Cooperados",
+                    category_type=TransactionType.SAIDA,
+                ),
+                commit=False,
+            )
+            return created.id
+        return self._other_category(cats).id
+
+    @staticmethod
+    def _category_by_origin(
+        cats: list[FinancialCategory], tx_type: TransactionType, origin_type: str | None
+    ) -> FinancialCategory | None:
+        """Categoria que a origem do título indica pelo nome; None quando a origem não diz qual é."""
         keywords: tuple[str, ...] = ()
         if origin_type == TitleOriginType.MEMBER_SETTLEMENT.value and tx_type == TransactionType.SAIDA:
             keywords = ("repasse", "cooperad", "pagamento a produtor")
@@ -243,17 +264,32 @@ class TitleService:
         for kw in keywords:
             for cat in cats:
                 if kw in (cat.name or "").casefold():
-                    return cat.id
-        if origin_type == TitleOriginType.MEMBER_SETTLEMENT.value and tx_type == TransactionType.SAIDA:
-            created = FinanceRepository(session=session).add_category(
-                FinancialCategory(
-                    name="Repasse / Pagamento a Cooperados",
-                    category_type=TransactionType.SAIDA,
-                ),
-                commit=False,
-            )
-            return created.id
-        return cats[0].id
+                    return cat
+        return None
+
+    @staticmethod
+    def _other_category(cats: list[FinancialCategory]) -> FinancialCategory:
+        """"Outras Receitas" ou "Outras Despesas"; só sem ela, a primeira da lista.
+
+        A3 (22/12/2026): a primeira em ordem alfabética transformava energia e frete em "Aquisição de
+        Insumos" e aluguel recebido em "Fomento / Doação" na Prestação de Contas.
+        """
+        return next((c for c in cats if (c.name or "").casefold().startswith("outras")), cats[0])
+
+    def settlement_categories(self, title: FinancialTitleDTO) -> tuple[list[tuple[str, str]], str | None]:
+        """Categorias do caixa para a baixa deste título e a sugerida; só leitura, não cria nenhuma."""
+        SessionContext.require_permission(Permission.FINANCE_READ)
+        tx_type = (
+            TransactionType.ENTRADA if title.title_type == TitleType.RECEIVABLE else TransactionType.SAIDA
+        )
+        with self._create_session() as s:
+            cats = [c for c in self.finance_repo.list_categories(session=s) if c.category_type == tx_type]
+        if not cats:
+            return [], None
+        suggested = self._category_by_origin(cats, tx_type, title.origin_type.value)
+        if suggested is None and title.origin_type != TitleOriginType.MEMBER_SETTLEMENT:
+            suggested = self._other_category(cats)
+        return [(c.id, c.name) for c in cats], suggested.id if suggested else None
 
     def create_title(
         self,
@@ -818,6 +854,27 @@ class TitleService:
                     },
                     session=s,
                 )
+                # E3 (22/12/2026): sem a dívida, o preço fixado que a gerou também deixa de valer.
+                for fixation in s.execute(
+                    select(PriceFixationModel).where(
+                        PriceFixationModel.payable_title_id == title.id,
+                        PriceFixationModel.status == PriceFixationStatus.CONFIRMED.value,
+                        PriceFixationModel.deleted_at.is_(None),
+                    )
+                ).scalars():
+                    fixation.status = PriceFixationStatus.CANCELLED.value
+                    fixation.notes = f"Título cancelado: {clean_reason}"
+                    fixation.updated_at = title.updated_at
+                    fixation.version += 1
+                    self.audit_repo.log(
+                        action=AuditAction.UPDATE,
+                        entity_name="PriceFixation",
+                        entity_id=fixation.id,
+                        user=operator_name,
+                        user_id=operator_id,
+                        details={"status": fixation.status, "reason": fixation.notes},
+                        session=s,
+                    )
                 result = self._to_title_dto(title)
                 s.commit()
                 return result

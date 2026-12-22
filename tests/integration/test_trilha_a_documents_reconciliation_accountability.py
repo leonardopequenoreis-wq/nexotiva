@@ -287,7 +287,7 @@ def test_cnd12_contribution_accountability_pdf_and_ui_980x620(db_session, tmp_pa
     # Sem política configurada (D07)
     empty_rep = svcs.contribution_service.build_accountability_report(start_d, today)
     assert empty_rep.active_policies_count == 0
-    assert "D07" in empty_rep.policy_configuration_note
+    assert "não há taxa obrigatória" in empty_rep.policy_configuration_note
 
     # Cria política livre (5%) e apura contribuição + despesa operacional
     member = svcs.member_service.create_member(MemberCreateDTO(name="Ana Transparência"))

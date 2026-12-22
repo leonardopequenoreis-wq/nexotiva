@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QStyledItemDelegate,
     QTableWidget,
+    QTableWidgetItem,
     QToolTip,
 )
 from shiboken6 import isValid
@@ -172,6 +173,23 @@ def configure_responsive_table(
     table._responsive_col_filter = filt  # type: ignore[attr-defined]
     table.viewport().installEventFilter(filt)
     filt.rebalance()
+
+
+class SortableTableItem(QTableWidgetItem):
+    """Célula que mostra um texto em pt-BR e ordena pelo valor (data, dinheiro, quantidade).
+
+    A4 (22/12/2026): ordenar pelo texto punha R$ 90,00 acima de R$ 1.000,00 e 31/01 depois de 01/12.
+    """
+
+    def __init__(self, text: str, sort_key: object) -> None:
+        super().__init__(text)
+        self._sort_key = sort_key
+
+    def __lt__(self, other: QTableWidgetItem) -> bool:
+        other_key = getattr(other, "_sort_key", None)
+        if self._sort_key is not None and other_key is not None:
+            return self._sort_key < other_key
+        return super().__lt__(other)
 
 
 def finalize_table_display(table: QTableWidget) -> None:

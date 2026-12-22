@@ -6,6 +6,7 @@
 from datetime import date
 from decimal import Decimal
 
+from coopera.application.corrections import changed_fields, snapshot
 from coopera.application.dtos import (
     ProductionCostCreateDTO,
     ProductionCostDTO,
@@ -14,11 +15,21 @@ from coopera.application.dtos import (
 from coopera.application.session_context import SessionContext
 from coopera.domain.entities import ProductionCost
 from coopera.domain.exceptions import EntityNotFoundError, ValidationError
+from coopera.domain.money_dates import check_money_date
 from coopera.domain.value_objects import AllocationMethod, AuditAction, CostCategory, Permission
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
 from coopera.infrastructure.repositories.cost_repo import ProductionCostRepository
 from coopera.infrastructure.repositories.product_repo import ProductRepository
 from coopera.utils.validators import parse_decimal
+
+_AUDITED = {
+    "cost_date": "cost_date",
+    "category": "category",
+    "description": "description",
+    "amount": "amount",
+    "allocation_method": "allocation_method",
+    "notes": "notes",
+}
 
 
 class CostService:
@@ -78,6 +89,7 @@ class CostService:
                     f"O produto '{product.name}' está inativo e não pode receber novos lançamentos de custo."
                 )
 
+        check_money_date(dto.cost_date, date.today(), what="do custo")
         cost = ProductionCost(
             product_id=dto.product_id,
             cost_date=dto.cost_date,
@@ -111,6 +123,10 @@ class CostService:
             raise
         return self._to_dto(saved)
 
+    def _audit_snapshot(self, cost: ProductionCost) -> dict[str, object]:
+        product = self.product_repo.get_by_id(cost.product_id) if cost.product_id else None
+        return {"product": product.name if product else None, **snapshot(cost, _AUDITED)}
+
     def update_cost(
         self,
         dto: ProductionCostUpdateDTO,
@@ -125,13 +141,15 @@ class CostService:
         existing = self.cost_repo.get_by_id(dto.id)
         if not existing:
             raise EntityNotFoundError(f"Custo {dto.id} não encontrado.")
+        before = self._audit_snapshot(existing)
         existing.product_id = dto.product_id
-        existing.cost_date = dto.cost_date
+        existing.cost_date = check_money_date(dto.cost_date, date.today(), what="do custo")
         existing.category = dto.category
         existing.description = dto.description.strip()
         existing.amount = parse_decimal(dto.amount)
         existing.allocation_method = dto.allocation_method
-        existing.financial_transaction_id = dto.financial_transaction_id
+        # O formulário não mostra o vínculo com o caixa: sem valor novo, o vínculo atual fica.
+        existing.financial_transaction_id = dto.financial_transaction_id or existing.financial_transaction_id
         existing.notes = dto.notes
         existing.validate()
         existing.mark_updated()
@@ -144,7 +162,11 @@ class CostService:
                 entity_id=saved.id,
                 user=operator_name,
                 user_id=operator_id,
-                details={"description": saved.description, "amount": str(saved.amount)},
+                details={
+                    "description": saved.description,
+                    "amount": str(saved.amount),
+                    "changes": changed_fields(before, self._audit_snapshot(saved)),
+                },
                 session=session,
             )
             session.commit()
@@ -173,7 +195,7 @@ class CostService:
                 entity_id=cost_id,
                 user=operator_name,
                 user_id=operator_id,
-                details={"description": existing.description},
+                details={"description": existing.description, "amount": str(existing.amount)},
                 session=session,
             )
             session.commit()

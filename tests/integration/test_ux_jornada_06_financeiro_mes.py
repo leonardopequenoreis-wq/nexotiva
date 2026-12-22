@@ -323,7 +323,7 @@ def test_j6_happy_path_lancamentos_conciliacao_csv_custos_e_indicadores(
     assert costs_view.table.rowCount() == 1
     assert costs_view.card_count.value_label.text() == "1"
     assert "450,00" in costs_view.card_total.value_label.text()
-    assert "período" in costs_view.card_total.toolTip().lower()
+    assert "todos os custos já lançados" in costs_view.card_total.toolTip().lower()
     assert "filtro" in costs_view.card_count.toolTip().lower()
 
     # 4. Produção + Venda + Indicadores Econômicos na EconomicView

@@ -31,6 +31,7 @@ from coopera.presentation.components.responsive_layout import (
 )
 from coopera.presentation.components.stat_card import StatCard
 from coopera.presentation.components.table_utils import (
+    SortableTableItem,
     configure_responsive_table,
     finalize_table_display,
 )
@@ -131,32 +132,32 @@ class CostsView(QWidget):
         self.card_total = StatCard(
             title="CUSTO TOTAL",
             value="R$ 0,00",
-            subtitle="Total do período (sem filtros)",
+            subtitle="Todo o histórico (sem filtros)",
             icon="costs",
             border_color="#075E3B",
         )
         self.card_total.setToolTip(
-            "Soma de todos os custos do período,\nindependente dos filtros de categoria e alocação."
+            "Soma de todos os custos já lançados,\nindependente dos filtros de categoria e alocação."
         )
         self.card_direct = StatCard(
-            title="CUSTOS DIRETOS",
+            title="LIGADOS A UM PRODUTO",
             value="R$ 0,00",
-            subtitle="Diretos do período",
+            subtitle="Diretos, em todo o histórico",
             icon="production",
             border_color="#15803D",
         )
         self.card_direct.setToolTip(
-            "Total de custos diretos do período,\nindependente dos filtros de categoria e alocação."
+            "Custos ligados a um produto, em todo o histórico,\nindependente dos filtros de categoria e alocação."
         )
         self.card_indirect = StatCard(
-            title="CUSTOS INDIRETOS",
+            title="RATEADOS ENTRE PRODUTOS",
             value="R$ 0,00",
-            subtitle="Indiretos do período",
+            subtitle="Indiretos, em todo o histórico",
             icon="economic",
             border_color="#92400E",
         )
         self.card_indirect.setToolTip(
-            "Total de custos indiretos do período,\nindependente dos filtros de categoria e alocação."
+            "Custos rateados pela receita, em todo o histórico,\nindependente dos filtros de categoria e alocação."
         )
         self.card_count = StatCard(
             title="LANÇAMENTOS",
@@ -260,17 +261,17 @@ class CostsView(QWidget):
         self.card_total.update_value(total_txt)
         self.card_total.setToolTip(
             f"CUSTO TOTAL: {total_txt}\n"
-            "Soma de todos os custos do período,\nindependente dos filtros de categoria e alocação."
+            "Soma de todos os custos já lançados,\nindependente dos filtros de categoria e alocação."
         )
         self.card_direct.update_value(direct_txt)
         self.card_direct.setToolTip(
-            f"CUSTOS DIRETOS: {direct_txt}\n"
-            "Total de custos diretos do período,\nindependente dos filtros de categoria e alocação."
+            f"LIGADOS A UM PRODUTO: {direct_txt}\n"
+            "Custos ligados a um produto, em todo o histórico,\nindependente dos filtros de categoria e alocação."
         )
         self.card_indirect.update_value(indirect_txt)
         self.card_indirect.setToolTip(
-            f"CUSTOS INDIRETOS: {indirect_txt}\n"
-            "Total de custos indiretos do período,\nindependente dos filtros de categoria e alocação."
+            f"RATEADOS ENTRE PRODUTOS: {indirect_txt}\n"
+            "Custos rateados pela receita, em todo o histórico,\nindependente dos filtros de categoria e alocação."
         )
         self.card_count.update_value(count_txt)
         self.card_count.setToolTip(
@@ -293,8 +294,12 @@ class CostsView(QWidget):
                     cost.description,
                     cost.formatted_amount,
                 ]
+                sort_keys = {0: cost.cost_date, 5: cost.amount}
                 for col, text in enumerate(items):
-                    item = QTableWidgetItem(text)
+                    if col in sort_keys:
+                        item = SortableTableItem(text, sort_keys[col])
+                    else:
+                        item = QTableWidgetItem(text)
                     if col == 0:
                         item.setData(Qt.ItemDataRole.UserRole, cost)
                     if col == 5:

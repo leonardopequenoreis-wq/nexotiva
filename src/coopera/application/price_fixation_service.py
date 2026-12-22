@@ -12,6 +12,7 @@ preservando memória de cálculo e gerando opcionalmente o título a pagar
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from uuid import uuid4
 
@@ -24,22 +25,29 @@ from coopera.application.dtos import (
     PriceFixationCreateDTO,
     PriceFixationDTO,
 )
+from coopera.application.fixation_rules import (
+    fixations_of_authorization,
+    fixed_quantity_of_receiving,
+)
 from coopera.application.session_context import SessionContext
 from coopera.application.sync.local_mutation_coordinator import LocalSyncMutationCoordinator
 from coopera.application.title_service import TitleService
 from coopera.domain.entities import utc_now
 from coopera.domain.exceptions import EntityNotFoundError, ValidationError
+from coopera.domain.money_dates import check_money_date
 from coopera.domain.value_objects import (
     AuditAction,
     Permission,
     PriceFixationStatus,
     SyncStatus,
     TitleOriginType,
+    TitleStatus,
     TitleType,
 )
 from coopera.infrastructure.database.connection import get_session_factory
 from coopera.infrastructure.database.models import (
     CustodyAuthorizationModel,
+    FinancialTitleModel,
     MemberModel,
     PriceFixationModel,
     ProductModel,
@@ -106,6 +114,7 @@ class PriceFixationService:
         cmd_id = (dto.command_id or "").strip()
         if not cmd_id:
             raise ValidationError("O identificador do comando de fixação é obrigatório.")
+        check_money_date(dto.fixation_date, date.today(), what="da fixação")
         qty = parse_quantity(dto.fixed_quantity)
         if qty <= ZERO_QTY:
             raise ValidationError("A quantidade fixada deve ser maior que zero.")
@@ -151,6 +160,12 @@ class PriceFixationService:
                         raise ValidationError(
                             "Recebimento informado não pertence ao cooperado/produto da fixação."
                         )
+                    left = Decimal(str(rec.accepted_quantity or 0)) - fixed_quantity_of_receiving(s, rec.id)
+                    if qty > left:
+                        raise ValidationError(
+                            f"A quantidade fixada ({format_quantity(qty, rec.unit)}) passa do que falta fixar "
+                            f"nesta entrega ({format_quantity(max(ZERO_QTY, left), rec.unit)})."
+                        )
 
                 # Se vinculado a uma autorização de custódia, impede fixar além da quantidade autorizada
                 auth = None
@@ -166,14 +181,7 @@ class PriceFixationService:
                         )
                     existing_fixed = sum(
                         (
-                            Decimal(str(r.fixed_quantity))
-                            for r in s.execute(
-                                select(PriceFixationModel).where(
-                                    PriceFixationModel.deleted_at.is_(None),
-                                    PriceFixationModel.custody_authorization_id == auth.id,
-                                    PriceFixationModel.status == PriceFixationStatus.CONFIRMED.value,
-                                )
-                            ).scalars().all()
+                            Decimal(str(r.fixed_quantity)) for r in fixations_of_authorization(s, auth.id)
                         ),
                         ZERO_QTY,
                     )
@@ -310,6 +318,13 @@ class PriceFixationService:
                 ).scalar_one_or_none()
                 if row is None:
                     raise EntityNotFoundError("Fixação de preço não encontrada.")
+                title = s.get(FinancialTitleModel, row.payable_title_id) if row.payable_title_id else None
+                if title is not None and title.status != TitleStatus.CANCELLED.value:
+                    # E3: sem isto a dívida continuava de pé depois de cancelado o preço.
+                    raise ValidationError(
+                        f"Esta fixação gerou {format_currency(Decimal(str(title.original_amount)))} a pagar ao cooperado. "
+                        "Cancele o título em Financeiro, na aba Títulos: a fixação é cancelada junto."
+                    )
 
                 now = utc_now()
                 row.status = PriceFixationStatus.CANCELLED.value

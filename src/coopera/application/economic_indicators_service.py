@@ -387,7 +387,13 @@ class EconomicIndicatorsService:
                 ind_dec = _cents_to_decimal(ind_cents)
                 tot_cost_dec = _cents_to_decimal(d_cents + ind_cents)
 
-                cup = None if p_id in production_unit_pending else calculate_unit_production_cost(tot_cost_dec, prod_qty)
+                # Sem colheita não existe custo por unidade: dizer "R$ 0,0000/kg" esconderia o custo.
+                no_harvest = prod_qty == 0 and p_id not in production_unit_pending
+                cup = (
+                    None
+                    if no_harvest or p_id in production_unit_pending
+                    else calculate_unit_production_cost(tot_cost_dec, prod_qty)
+                )
                 margin, margin_pct = calculate_gross_margin(rev_dec, tot_cost_dec)
 
                 # Cálculo de Ponto de Equilíbrio (PE)
@@ -397,12 +403,24 @@ class EconomicIndicatorsService:
                 fixed_direct_cents = represented_fixed_direct_cents.get(p_id, 0)
                 fixed_cost_total = _cents_to_decimal(fixed_direct_cents + ind_cents)
                 qty_sold = quantity_sold_by_product.get(p_id, Decimal("0.000"))
-                avg_price = self._calc_avg_sale_price(p_id, rev_dec, qty_sold)
-                variable_cup = calculate_unit_production_cost(
-                    _cents_to_decimal(d_cents - fixed_direct_cents), prod_qty
-                )
+                # Preço e custo por unidade entram sem arredondar: arredondar no meio da conta mudava o PE
+                # (M8, 22/12/2026: 149.253,731 kg no lugar de 150.000).
+                avg_price = rev_dec / qty_sold if qty_sold > 0 else Decimal("0.00")
+                variable_cost_total = _cents_to_decimal(d_cents - fixed_direct_cents)
+                variable_cup = variable_cost_total / prod_qty if prod_qty > 0 else Decimal("0.00")
                 unit_review = p_id in sale_unit_pending or p_id in production_unit_pending
-                pe = None if unit_review else calculate_break_even(fixed_cost_total, avg_price, variable_cup)
+                # Sem preço médio ou sem custo variável por unidade não há conta a fazer, e "Inviável"
+                # acusaria um prejuízo que não foi medido.
+                pe_note = ""
+                if qty_sold == 0:
+                    pe_note = "Sem venda"
+                elif no_harvest and variable_cost_total > 0:
+                    pe_note = "Sem colheita"
+                pe = (
+                    None
+                    if unit_review or pe_note
+                    else calculate_break_even(fixed_cost_total, avg_price, variable_cup)
+                )
 
                 dto = EconomicIndicatorsDTO(
                     product_id=p_id,
@@ -418,6 +436,8 @@ class EconomicIndicatorsService:
                     gross_margin_pct=margin_pct,
                     break_even=pe,
                     break_even_unit_pending=unit_review,
+                    unit_cost_note="Sem colheita" if no_harvest else "",
+                    break_even_note=pe_note,
                     is_active=product.is_active,
                 )
                 indicators.append(dto)
@@ -578,7 +598,9 @@ class EconomicIndicatorsService:
                     allocated_indirect_cost=Decimal("0.00"),
                     total_cost=Decimal("0.00"),
                     produced_quantity=Decimal("0.000"),
-                    unit_production_cost=Decimal("0.0000"),
+                    unit_production_cost=None,
+                    unit_cost_note="Sem colheita",
+                    break_even_note="Sem venda",
                     gross_margin=Decimal("0.00"),
                     gross_margin_pct=Decimal("0.00"),
                     break_even=None,
