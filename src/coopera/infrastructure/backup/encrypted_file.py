@@ -3,8 +3,6 @@
 
 """Cifra em blocos da cópia de segurança (decisões B1 a B5, 22/12/2026).
 
-Etapa 1: módulo isolado. A criação e a restauração de cópias ainda não o usam.
-
 * **Chave do arquivo:** 32 bytes aleatórios, nova a cada chamada de ``encrypt_file``. Vai no
   cabeçalho, cifrada pela chave de recuperação.
 * **Chave de recuperação:** ``scrypt(frase-senha, salt)``. O computador da cooperativa pode guardá-la
@@ -13,6 +11,8 @@ Etapa 1: módulo isolado. A criação e a restauração de cópias ainda não o 
   ``prefixo do arquivo (7) + número do bloco (4) + marca de final (1)``, e o dado associado é o
   resumo de tudo o que vem antes dos blocos. Trocar, repetir, cortar ou acrescentar blocos, ou
   mudar qualquer byte do cabeçalho, impede a abertura.
+* **Resumo:** o conteúdo cifrado começa com um resumo curto (data, versão, contagens), que cabe no
+  primeiro bloco. A lista de cópias lê só esse bloco, sem decifrar o arquivo inteiro.
 * **Leitura:** o resultado só existe no destino depois do bloco final conferido. Em qualquer erro,
   o arquivo parcial é apagado.
 
@@ -54,7 +54,10 @@ MIN_PHRASE_LENGTH = 20
 MAX_PHRASE_LENGTH = 256
 KDF_MAX_MEMORY = 192 * 1024 * 1024  # N=2^17 com r=8 usa 128 MiB e mais uma folga interna do OpenSSL
 
+MAX_SUMMARY_BYTES = 64 * 1024
+
 _TAG_BYTES = 16
+_SUMMARY_LENGTH_BYTES = 4
 _WRAP_DOMAIN = b"NEXOTIVA-BACKUP-WRAP-V1\x00"
 
 WRONG_KEY_MESSAGE = (
@@ -142,9 +145,9 @@ def _read_prelude(source: BinaryIO) -> tuple[EncryptedBackupHeader, bytes]:
     return parse_header(raw), start + raw
 
 
-def _blocks(source: BinaryIO, size: int) -> Iterator[tuple[int, bool, bytes]]:
-    """Lê blocos de ``size`` bytes e avisa qual é o último. Arquivo vazio dá um bloco final vazio."""
-    index, current = 0, source.read(size)
+def _blocks(source: BinaryIO, size: int, prefix: bytes = b"") -> Iterator[tuple[int, bool, bytes]]:
+    """Lê ``prefix`` e o arquivo em blocos de ``size`` bytes e avisa qual é o último."""
+    index, current = 0, prefix + source.read(size - len(prefix))
     while True:
         following = source.read(size) if len(current) == size else b""
         yield index, not following, current
@@ -175,10 +178,14 @@ def _write_new_file(destination: Path, chunks: Iterator[bytes]) -> None:
             raise
 
 
-def encrypt_file(source_path: str | Path, destination_path: str | Path, recovery: RecoveryKey) -> EncryptedBackupHeader:
+def encrypt_file(
+    source_path: str | Path, destination_path: str | Path, recovery: RecoveryKey, *, summary: bytes = b""
+) -> EncryptedBackupHeader:
     """Cifra ``source_path`` em ``destination_path`` (que não pode existir) e devolve o cabeçalho."""
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
+    if len(summary) > MAX_SUMMARY_BYTES:
+        raise ValidationError("O resumo da cópia de segurança passa do tamanho máximo aceito.")
     if Path(source_path).stat().st_size > MAX_ARCHIVE_BYTES:
         raise InvalidBackupArchiveError(TOO_LARGE_MESSAGE)
     file_key = AESGCM.generate_key(bit_length=256)
@@ -192,15 +199,55 @@ def encrypt_file(source_path: str | Path, destination_path: str | Path, recovery
     prelude = MAGIC + len(raw_header).to_bytes(LENGTH_BYTES, "big") + raw_header
     associated = hashlib.sha256(prelude).digest()
     cipher = AESGCM(file_key)
+    prefix = len(summary).to_bytes(_SUMMARY_LENGTH_BYTES, "big") + summary
 
     with Path(source_path).open("rb") as source:
         def sealed() -> Iterator[bytes]:
             yield prelude
-            for index, final, block in _blocks(source, CHUNK_BYTES):
+            for index, final, block in _blocks(source, CHUNK_BYTES, prefix):
                 yield cipher.encrypt(_nonce(header.nonce_prefix, index, final), block, associated)
 
         _write_new_file(Path(destination_path), sealed())
     return header
+
+
+def _split_summary(first_block: bytes) -> tuple[bytes, bytes]:
+    size = int.from_bytes(first_block[:_SUMMARY_LENGTH_BYTES], "big")
+    end = _SUMMARY_LENGTH_BYTES + size
+    if len(first_block) < end or size > MAX_SUMMARY_BYTES:
+        raise BackupDecryptionError(DAMAGED_CONTENT_MESSAGE)
+    return first_block[_SUMMARY_LENGTH_BYTES:end], first_block[end:]
+
+
+def _open_blocks(source: BinaryIO, recovery: RecoveryKey) -> tuple[EncryptedBackupHeader, Iterator[bytes]]:
+    """Abre a chave do arquivo e devolve o cabeçalho e os blocos decifrados, um a um."""
+    from cryptography.exceptions import InvalidTag
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    header, prelude = _read_prelude(source)
+    try:
+        file_key = AESGCM(recovery.key).decrypt(header.wrap_nonce, header.wrapped_key, _wrap_associated_data(header))
+    except InvalidTag as exc:
+        raise BackupDecryptionError(WRONG_KEY_MESSAGE) from exc
+    associated = hashlib.sha256(prelude).digest()
+    cipher = AESGCM(file_key)
+
+    def opened() -> Iterator[bytes]:
+        for index, final, block in _blocks(source, CHUNK_BYTES + _TAG_BYTES):
+            try:
+                plain = cipher.decrypt(_nonce(header.nonce_prefix, index, final), block, associated)
+            except (InvalidTag, ValueError) as exc:
+                raise BackupDecryptionError(DAMAGED_CONTENT_MESSAGE) from exc
+            yield plain
+
+    return header, opened()
+
+
+def read_summary(path: str | Path, recovery: RecoveryKey) -> bytes:
+    """Decifra só o resumo. Não diz se o resto do arquivo está inteiro."""
+    with Path(path).open("rb") as source:
+        _header, blocks = _open_blocks(source, recovery)
+        return _split_summary(next(blocks))[0]
 
 
 def decrypt_file(
@@ -211,30 +258,17 @@ def decrypt_file(
     max_bytes: int = MAX_ARCHIVE_BYTES,
 ) -> EncryptedBackupHeader:
     """Decifra para ``destination_path`` (que não pode existir). O destino deve ser uma pasta privada."""
-    from cryptography.exceptions import InvalidTag
-    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-
     with Path(source_path).open("rb") as source:
-        header, prelude = _read_prelude(source)
-        try:
-            file_key = AESGCM(recovery.key).decrypt(
-                header.wrap_nonce, header.wrapped_key, _wrap_associated_data(header)
-            )
-        except InvalidTag as exc:
-            raise BackupDecryptionError(WRONG_KEY_MESSAGE) from exc
-        associated = hashlib.sha256(prelude).digest()
-        cipher = AESGCM(file_key)
+        header, blocks = _open_blocks(source, recovery)
 
-        def opened() -> Iterator[bytes]:
+        def content() -> Iterator[bytes]:
             total = 0
-            for index, final, block in _blocks(source, CHUNK_BYTES + _TAG_BYTES):
-                total += max(0, len(block) - _TAG_BYTES)
+            for index, plain in enumerate(blocks):
+                chunk = plain if index else _split_summary(plain)[1]
+                total += len(chunk)
                 if total > max_bytes:
                     raise InvalidBackupArchiveError(TOO_LARGE_MESSAGE)
-                try:
-                    yield cipher.decrypt(_nonce(header.nonce_prefix, index, final), block, associated)
-                except (InvalidTag, ValueError) as exc:
-                    raise BackupDecryptionError(DAMAGED_CONTENT_MESSAGE) from exc
+                yield chunk
 
-        _write_new_file(Path(destination_path), opened())
+        _write_new_file(Path(destination_path), content())
     return header

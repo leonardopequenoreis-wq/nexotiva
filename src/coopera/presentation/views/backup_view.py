@@ -577,12 +577,18 @@ class BackupView(QWidget):
             self.table.setItem(
                 row,
                 3,
-                QTableWidgetItem(f"{bkp.members_count} {plural(bkp.members_count, 'cooperado', 'cooperados')}"),
+                QTableWidgetItem(
+                    f"Protegida (folha {bkp.recovery_sheet_code})" if bkp.is_locked
+                    else f"{bkp.members_count} {plural(bkp.members_count, 'cooperado', 'cooperados')}"
+                ),
             )
             self.table.setItem(
                 row,
                 4,
-                QTableWidgetItem(f"{bkp.productions_count} {plural(bkp.productions_count, 'entrega', 'entregas')}"),
+                QTableWidgetItem(
+                    "—" if bkp.is_locked
+                    else f"{bkp.productions_count} {plural(bkp.productions_count, 'entrega', 'entregas')}"
+                ),
             )
 
             btn_rst = QPushButton("Restaurar")
