@@ -45,7 +45,10 @@ As decisões de arquitetura, implementação e revisão do Nexotiva são orienta
 ## 3. Limitações Conhecidas e Responsabilidade Compartilhada
 
 - **Segurança da estação local:** o Nexotiva é um aplicativo desktop local. A proteção física da máquina, conta Windows individual com senha forte, criptografia de disco (ex.: BitLocker) e guarda segura de mídias removíveis de backup permanecem sob responsabilidade da cooperativa.
-- **Confidencialidade de arquivos exportados:** os formatos .coopera-data e .coopera-backup podem conter dados cadastrais e financeiros legíveis por quem tiver acesso ao arquivo. A autenticação por HMAC verifica integridade e origem conforme o formato. Guarde e transfira esses arquivos por canais e mídias com proteção de acesso adequada.
+- **Confidencialidade dos arquivos que saem do computador:** a proteção depende do tipo de arquivo.
+  - **Pacotes de sincronização (`.coopera-data`) e de adesão (`.coopera-join`):** o conteúdo vai cifrado com AES-256-GCM (seção 5). Ficam legíveis só os dados técnicos do manifesto, como identificadores das estações, datas e, no pacote de adesão, os nomes das estações.
+  - **Cópias de segurança (`.coopera-backup`):** **não são cifradas.** Quem tiver o arquivo consegue ler o banco completo, com CPF, contatos, produção e caixa. A autenticação por HMAC mostra se a cópia foi alterada e se veio deste computador, mas não esconde o conteúdo. Guarde o pendrive em lugar trancado ou use uma mídia cifrada, como o BitLocker To Go. A cifra com frase-senha de recuperação está planejada.
+  - **Relatórios e planilhas (PDF, XLSX e CSV):** também não são cifrados. Compartilhe só com quem precisa dos dados.
 - **Assinatura de código Windows:** builds locais gerados via `scripts/build_exe.py` não possuem assinatura digital Authenticode por padrão.
 - **Exportação pseudonimizada (LGPD):** a extração analítica substitui identificadores civis diretos por pseudônimos exclusivos daquela exportação; ainda assim, combinações raras de datas/volumes podem permitir reidentificação por terceiros com conhecimento prévio, devendo o compartilhamento observar governança adequada.
 
