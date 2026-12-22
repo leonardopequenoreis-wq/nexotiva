@@ -16,6 +16,7 @@ from sqlalchemy import select
 from coopera.application.export_service import ExportService, validate_safe_export_path
 from coopera.application.ports.pdf_renderer import PdfRendererProtocol
 from coopera.application.receiving_contracts import (
+    CustodyDifferenceDTO,
     CustodyPositionDTO,
     CustodyProductTotalDTO,
     OriginDTO,
@@ -27,6 +28,7 @@ from coopera.application.receiving_contracts import (
 )
 from coopera.application.session_context import SessionContext
 from coopera.application.sync.contracts import jcs_canonical_bytes
+from coopera.domain.custody import allocate_releases, release_blocking_reversal
 from coopera.domain.entities import InventoryMovement
 from coopera.domain.exceptions import EntityNotFoundError, ValidationError
 from coopera.domain.receiving import (
@@ -48,6 +50,7 @@ from coopera.infrastructure.database.models import (
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
 from coopera.infrastructure.repositories.inventory_repo import InventoryRepository
 from coopera.infrastructure.repositories.receiving_repo import ReceivingRepository
+from coopera.utils.formatting import format_quantity
 
 
 def _today() -> date:
@@ -60,7 +63,13 @@ class ReceivingService:
         self.pdf_renderer = pdf_renderer
 
     @staticmethod
-    def _dto(row: ReceivingModel, *, has_conflict: bool = False, has_correction_conflict: bool = False) -> ReceivingDTO:
+    def _dto(
+        row: ReceivingModel,
+        *,
+        has_conflict: bool = False,
+        has_correction_conflict: bool = False,
+        released: Decimal = Decimal("0.000"),
+    ) -> ReceivingDTO:
         return ReceivingDTO(
             id=row.id,
             status=ReceivingStatus(row.status),
@@ -87,7 +96,19 @@ class ReceivingService:
             previous_receipt_id=row.previous_receipt_id,
             recorded_at=row.created_at,
             collected_by_id=row.collected_by_id,
+            released_quantity=released,
         )
+
+    @staticmethod
+    def _released_by_lot(
+        repo: ReceivingRepository, suspended: set[str], *, row: ReceivingModel | None = None
+    ) -> dict[str, Decimal]:
+        """Quanto de cada entrega já foi liberado; com ``row``, lê só o cooperado e o produto dela."""
+        scope = {} if row is None else {"member_id": row.member_id, "product_id": row.product_id}
+        releases = repo.active_releases(**scope)
+        if not releases:
+            return {}
+        return allocate_releases(repo.accepted_lots(suspended=suspended, **scope), releases).by_lot
 
     @staticmethod
     def _audit(
@@ -375,7 +396,7 @@ class ReceivingService:
                         "O identificador do estorno já foi utilizado com outro motivo."
                     )
                 return self._dto(row)
-            # Nesta etapa, lote sob custódia tem somente entrada e devolução integral.
+            # O estorno devolve a entrega inteira; o que já foi liberado precisa voltar à custódia antes.
             if row.version != expected_version or not self._dto(row).custody_balance:
                 raise ValidationError("A entrega não tem saldo integral disponível para estorno.")
             if session.scalar(
@@ -383,6 +404,7 @@ class ReceivingService:
             ):
                 raise ValidationError("O identificador já pertence a outro estorno.")
             accepted_to_reverse = row.accepted_quantity or Decimal("0.000")
+            self._ensure_reversible(repo, row, accepted_to_reverse)
             lot_id = self._dto(row).lot_id
             repo.change_receipt(
                 row,
@@ -423,6 +445,27 @@ class ReceivingService:
             session.commit()
             return result
 
+    @staticmethod
+    def _ensure_reversible(repo: ReceivingRepository, row: ReceivingModel, accepted: Decimal) -> None:
+        """C2 (22/12/2026): estornar entrega já liberada deixava a custódia negativa e o produto à venda."""
+        scope = {"member_id": row.member_id, "product_id": row.product_id}
+        blocked = release_blocking_reversal(repo.accepted_lots(**scope), repo.active_releases(**scope), row.id)
+        if blocked > 0:
+            raise ValidationError(
+                f"Esta entrega não pode ser estornada: {format_quantity(blocked, row.unit)} já liberados para "
+                "venda dependem dela. Revogue a liberação em Estoque → Custódia e tente de novo."
+            )
+        # Segunda trava: liberação feita em outra estação só aparece aqui nos movimentos do estoque.
+        in_stock = InventoryRepository(session=repo.session).get_balance_by_product(
+            row.product_id, session=repo.session, unit=row.unit, custody_regime="CUSTODY"
+        )
+        if in_stock < accepted:
+            raise ValidationError(
+                f"Esta entrega não pode ser estornada: o estoque em custódia deste produto "
+                f"({format_quantity(in_stock, row.unit)}) é menor que a entrega "
+                f"({format_quantity(accepted, row.unit)}). Confira as liberações em Estoque → Custódia."
+            )
+
     def list_receipts(self, *, pending: bool = False) -> list[ReceivingDTO]:
         SessionContext.require_permission(Permission.RECEIVING_READ)
         with get_session_factory()() as session:
@@ -435,8 +478,14 @@ class ReceivingService:
             )
             conflicts = repo.open_conflicts()
             corrections = repo.correction_conflicts()
+            released = {} if pending else self._released_by_lot(repo, conflicts | corrections)
             return [
-                self._dto(row, has_conflict=row.id in conflicts, has_correction_conflict=row.id in corrections)
+                self._dto(
+                    row,
+                    has_conflict=row.id in conflicts,
+                    has_correction_conflict=row.id in corrections,
+                    released=released.get(row.id, Decimal("0.000")),
+                )
                 for row in repo.list_receipts(collector=collector, pending=pending)
             ]
 
@@ -492,7 +541,9 @@ class ReceivingService:
             ("Quantidade líquida", row.net_quantity),
             ("Quantidade aceita", row.accepted_quantity),
             ("Quantidade recusada", row.rejected_quantity),
-            ("Saldo em custódia", row.custody_balance),
+            ("Liberado para venda", row.released_quantity or None),
+            # Com data: o saldo muda depois da entrega, e o papel fica com o cooperado.
+            (f"Saldo em custódia em {_today():%d/%m/%Y}", row.custody_balance),
         ):
             if quantity is not None:
                 # Três casas fixas no comprovante impresso, com ponto de milhar ("1.250,000 kg").
@@ -559,7 +610,16 @@ class ReceivingService:
             conflicts = repo.open_conflicts()
             corrections = repo.correction_conflicts()
             rows = repo.custody_rows(collector=collector, start=start, end=end)
-            lots = [self._dto(row, has_conflict=row.id in conflicts, has_correction_conflict=row.id in corrections) for row in rows]
+            released = self._released_by_lot(repo, conflicts | corrections)
+            lots = [
+                self._dto(
+                    row,
+                    has_conflict=row.id in conflicts,
+                    has_correction_conflict=row.id in corrections,
+                    released=released.get(row.id, Decimal("0.000")),
+                )
+                for row in rows
+            ]
             keys = {row.id: (row.product_id, row.member_id, row.origin_id) for row in rows}
             product_names = dict(session.execute(
                 select(ProductModel.id, ProductModel.name).where(
@@ -582,6 +642,8 @@ class ReceivingService:
                     "origin_description": lot.origin_description,
                     "deliveries": 0,
                     "quantity": Decimal("0.000"),
+                    "accepted": Decimal("0.000"),
+                    "released": Decimal("0.000"),
                     "first_on": lot.occurred_on,
                     "last_on": lot.occurred_on,
                     "conflicts": 0,
@@ -589,6 +651,9 @@ class ReceivingService:
             )
             group["deliveries"] += 1
             group["quantity"] += lot.custody_balance
+            if not lot.requires_review:
+                group["accepted"] += lot.accepted_quantity or Decimal("0.000")
+                group["released"] += lot.released_quantity
             group["conflicts"] += int(lot.requires_review)
             group["first_on"] = min(group["first_on"], lot.occurred_on)
             group["last_on"] = max(group["last_on"], lot.occurred_on)
@@ -602,8 +667,46 @@ class ReceivingService:
     def custody_position(
         self, *, start: date | None = None, end: date | None = None
     ) -> list[CustodyPositionDTO]:
-        """Saldo em custódia por produto e unidade, cooperado e origem, derivado das entregas."""
+        """Saldo em custódia por produto e unidade, cooperado e origem: aceito menos liberado."""
         return self._custody(start, end)[0]
+
+    def custody_differences(self) -> list[CustodyDifferenceDTO]:
+        """Produtos cuja custódia no estoque não bate com a soma dos cooperados.
+
+        Acontece em base anterior a 22/12/2026 (liberação sem entrega que a cubra) ou quando outra
+        estação liberou: a autorização não é sincronizada, só os movimentos de estoque. Entregas em
+        conciliação contam, pois o produto está no armazém. Quem só vê as próprias entregas não compara.
+        """
+        SessionContext.require_permission(Permission.RECEIVING_READ)
+        if not SessionContext.has_permission(Permission.RECEIVING_DECIDE):
+            return []
+        with get_session_factory()() as session:
+            repo = ReceivingRepository(session=session)
+            repo.begin_snapshot()
+            lots = repo.accepted_lots()
+            released = allocate_releases(lots, repo.active_releases()).by_lot
+            stock = InventoryRepository(session=session).get_entries_and_exits_by_regime(
+                session=session, match_catalog_unit=True
+            )
+            products = session.execute(
+                select(ProductModel.id, ProductModel.name, ProductModel.default_unit)
+                .where(ProductModel.deleted_at.is_(None))
+                .order_by(ProductModel.name, ProductModel.id)
+            ).all()
+        members: dict[tuple[str, str], Decimal] = {}
+        for lot in lots:
+            _member, product_id, unit = lot.key
+            members[product_id, unit] = (
+                members.get((product_id, unit), Decimal("0.000")) + lot.accepted - released[lot.id]
+            )
+        differences = []
+        for product in products:
+            entries, exits = stock.get(product.id, {}).get("CUSTODY", (Decimal("0.000"), Decimal("0.000")))
+            unit = product.default_unit.strip()
+            expected = members.get((product.id, unit.casefold()), Decimal("0.000"))
+            if entries - exits != expected:
+                differences.append(CustodyDifferenceDTO(product.name, unit, expected, entries - exits))
+        return differences
 
     def export_custody_position(
         self, output_path: str | Path, *, start: date | None = None, end: date | None = None
@@ -620,26 +723,30 @@ class ReceivingService:
         return ExportService.export_multisheet_xlsx(
             {
                 "Por produto": (
-                    ["Produto", "Unidade", "Entregas", "Saldo em custódia", "Identificador do produto"],
-                    [[p.product_name, p.unit, p.deliveries, p.quantity, p.product_id] for p in totals],
+                    ["Produto", "Unidade", "Entregas", "Aceito", "Liberado", "Saldo em custódia",
+                     "Identificador do produto"],
+                    [
+                        [p.product_name, p.unit, p.deliveries, p.accepted, p.released, p.quantity, p.product_id]
+                        for p in totals
+                    ],
                 ),
                 "Por cooperado e origem": (
                     ["Produto", "Unidade", "Cooperado", "Identificador", "Origem", "Entregas",
-                     "Saldo em custódia", "Primeira entrega", "Última entrega", "Em conciliação"],
+                     "Aceito", "Liberado", "Saldo em custódia", "Primeira entrega", "Última entrega", "Em conciliação"],
                     [
                         [p.product_name, p.unit, p.member_name, p.member_id[:8],
-                         p.origin_description, p.deliveries, p.quantity,
+                         p.origin_description, p.deliveries, p.accepted, p.released, p.quantity,
                          p.first_on.isoformat(), p.last_on.isoformat(), p.conflicts]
                         for p in positions
                     ],
                 ),
                 "Lotes": (
                     ["Recebimento", "Data", "Cooperado", "Origem", "Produto", "Unidade",
-                     "Aceito", "Saldo em custódia", "Em conciliação"],
+                     "Aceito", "Liberado", "Saldo em custódia", "Em conciliação"],
                     [
                         [lot.id, lot.occurred_on.isoformat(), lot.member_name,
                          lot.origin_description, lot.product_name, lot.unit,
-                         lot.accepted_quantity, lot.custody_balance,
+                         lot.accepted_quantity, lot.released_quantity, lot.custody_balance,
                          "Sim" if lot.requires_review else "Não"]
                         for lot in lots
                     ],
@@ -664,6 +771,8 @@ class ReceivingService:
                 product_id=p.product_id, product_name=p.product_name, unit=p.unit.strip(),
                 deliveries=p.deliveries + (previous.deliveries if previous else 0),
                 quantity=p.quantity + (previous.quantity if previous else Decimal("0.000")),
+                accepted=p.accepted + (previous.accepted if previous else Decimal("0.000")),
+                released=p.released + (previous.released if previous else Decimal("0.000")),
             )
         return sorted(totals.values(), key=lambda p: (p.product_name.casefold(), p.unit, p.product_id))
 
@@ -678,4 +787,11 @@ class ReceivingService:
                 and row.collected_by_id != SessionContext.get_current_user_id()
             ):
                 raise EntityNotFoundError("Recebimento não encontrado.")
-            return self._dto(row, has_conflict=bool(repo.open_conflicts(row.id)), has_correction_conflict=row.id in repo.correction_conflicts())
+            conflicts, corrections = repo.open_conflicts(), repo.correction_conflicts()
+            released = self._released_by_lot(repo, conflicts | corrections, row=row)
+            return self._dto(
+                row,
+                has_conflict=row.id in conflicts,
+                has_correction_conflict=row.id in corrections,
+                released=released.get(row.id, Decimal("0.000")),
+            )

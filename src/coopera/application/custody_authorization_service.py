@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 from coopera.application.dtos import CustodyAuthorizationCreateDTO, CustodyAuthorizationDTO
 from coopera.application.session_context import SessionContext
 from coopera.application.sync.local_mutation_coordinator import LocalSyncMutationCoordinator
+from coopera.domain.custody import custody_key, releasable
 from coopera.domain.entities import InventoryMovement, utc_now
 from coopera.domain.exceptions import EntityNotFoundError, ValidationError
 from coopera.domain.value_objects import (
@@ -42,6 +43,7 @@ from coopera.infrastructure.database.models import (
 )
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
 from coopera.infrastructure.repositories.inventory_repo import InventoryRepository
+from coopera.infrastructure.repositories.receiving_repo import ReceivingRepository
 from coopera.utils.formatting import format_quantity
 from coopera.utils.validators import parse_quantity
 
@@ -146,6 +148,26 @@ class CustodyAuthorizationService:
                 )
             )
 
+    @staticmethod
+    def _ensure_member_balance(
+        s: Session, member: MemberModel, product: ProductModel, unit: str, qty: Decimal, receiving_id: str | None
+    ) -> None:
+        """C1 (22/12/2026): só sai da custódia o que está guardado em nome do próprio cooperado."""
+        repo = ReceivingRepository(session=s)
+        scope = {"member_id": member.id, "product_id": product.id}
+        free = releasable(
+            repo.accepted_lots(suspended=repo.open_conflicts() | repo.correction_conflicts(), **scope),
+            repo.active_releases(**scope),
+            custody_key(member.id, product.id, unit),
+            receiving_id,
+        )
+        if qty > free:
+            where = " nesta entrega" if receiving_id is not None else ""
+            raise ValidationError(
+                f"Saldo em custódia insuficiente para liberar {format_quantity(qty, unit)}: {member.name} "
+                f"tem {format_quantity(free, unit)} de {product.name} em custódia{where}."
+            )
+
     def authorize_release(self, dto: CustodyAuthorizationCreateDTO) -> CustodyAuthorizationDTO:
         """Libera quantidade explícita de `CUSTODY` → `OWN` com idempotência e atomicidade."""
         SessionContext.require_permission(Permission.INVENTORY_WRITE)
@@ -207,6 +229,9 @@ class CustodyAuthorizationService:
                     s, member_id=member.id, product_id=product.id, receiving_id=dto.receiving_id
                 )
 
+                self._ensure_member_balance(s, member, product, unit, qty, dto.receiving_id)
+
+                # Segunda trava: liberação feita em outra estação só aparece aqui nos movimentos.
                 custody_bal = self.inventory_repo.get_balance_by_product(
                     product.id, session=s, unit=unit, custody_regime="CUSTODY"
                 )

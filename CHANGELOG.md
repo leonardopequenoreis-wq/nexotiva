@@ -35,6 +35,11 @@ Este arquivo resume, para quem usa o Nexotiva, o que muda em cada versão e o qu
 - Correção: em janelas pequenas, os botões passam para a linha de baixo e a página rola, em vez de cortar ou sobrepor controles.
 - As barras de rolagem ficaram visíveis, inclusive a horizontal e a do menu lateral, e as caixas de seleção perderam a borda dupla.
 - Correção: o histórico de **Entradas e saídas** do estoque segue a data mostrada na tela, e não a hora em que o registro foi feito.
+- Correção: a liberação de custódia não passa mais do saldo do próprio cooperado. Antes, era possível liberar em nome de uma pessoa o produto guardado para outra.
+- Correção: uma entrega com produto já liberado para venda só pode ser estornada depois de revogar a liberação. Antes, a custódia ficava negativa e o produto continuava à venda. Se a sua base já tem esse caso, revogue a liberação em **Estoque → Custódia**.
+- Correção: **Recebimentos**, a **Posição em custódia**, a planilha e o comprovante passam a descontar o que já foi liberado. A posição avisa quando a soma dos cooperados não bate com o estoque.
+- Correção: ao registrar a entrega a partir da **Produção**, uma origem ainda não cadastrada fica em branco, com aviso. Antes, o sistema escolhia outra origem do cooperado sem avisar.
+- Correção: em **Entradas e saídas**, o estorno de recebimento aparece como saída, em vermelho.
 
 ## [0.9.4] — dezembro de 2026
 

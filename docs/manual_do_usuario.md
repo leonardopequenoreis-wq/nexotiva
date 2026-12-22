@@ -61,7 +61,7 @@ Anota a colheita de cada cooperado, para os relatórios e indicadores.
 
 - **+ Registrar Colheita** pede o cooperado, o produto, a data, a quantidade e a unidade (kg, lata, saca). Use **vírgula** nos decimais, por exemplo `45,500`.
 - **Catálogo de Produtos** cadastra os produtos e as unidades usadas pela cooperativa.
-- A colheita **não entra no estoque**. Quando o produto chegar ao armazém, selecione a colheita na tabela e clique em **Registrar entrega**, ali mesmo na Produção: o sistema abre Recebimentos com o cooperado, o produto, a data e a origem já preenchidos. Falta só pesar. Depois siga a seção 5.
+- A colheita **não entra no estoque**. Quando o produto chegar ao armazém, selecione a colheita na tabela e clique em **Registrar entrega**, ali mesmo na Produção: o sistema abre Recebimentos com o cooperado, o produto, a data e a origem já preenchidos. Falta só pesar. Se a origem da colheita ainda não estiver cadastrada para esse cooperado, o campo fica em branco com um aviso: escolha uma da lista ou use **Nova origem**. Depois siga a seção 5.
 
 ### Recebimentos
 
@@ -70,7 +70,8 @@ Controla o produto que chega para a cooperativa guardar, conferir ou vender.
 - A aba **Entregas** tem **Registrar entrega**, **Conferir**, **Corrigir**, **Recusar** e **Estornar**. Os campos com asterisco (*) são obrigatórios. Se o cooperado ainda não tem origem, use **Nova origem**.
 - A aba **Coleta & Expedição** cuida dos pontos de coleta e do transporte.
 - A aba **Qualidade** guarda as análises de qualidade.
-- A aba **Posição em custódia** mostra quanto de cada produto está guardado e de quem é.
+- A aba **Posição em custódia** mostra quanto de cada produto está guardado e de quem é. O que já foi liberado para venda sai desse número; pare o mouse sobre o saldo para ver quanto foi aceito e quanto foi liberado. Se aparecer o aviso **Confira a custódia**, a soma dos cooperados não bate com o estoque: veja as liberações em **Estoque → Custódia**.
+- **Estornar** devolve a entrega inteira. Se parte dela já foi liberada para venda, o sistema pede para revogar a liberação antes, em **Estoque → Custódia**.
 
 ### Análise Gerencial
 
@@ -167,7 +168,7 @@ O produto só pode ser vendido depois de entrar no estoque da cooperativa. O cam
 3. **Estoque → Custódia → + Autorizar Liberação**: informe quanto passa para a cooperativa e o documento que autoriza (por exemplo, o termo assinado com o cooperado).
 4. **Vendas → + Nova Venda**: agora o produto aparece como disponível.
 
-O **+ Registrar Colheita** (em Produção) só anota a colheita para os relatórios e indicadores. Ele não coloca produto no estoque. Para não digitar tudo de novo, selecione a colheita em Produção e clique em **Registrar entrega**: o passo 1 abre já preenchido.
+O **+ Registrar Colheita** (em Produção) só anota a colheita para os relatórios e indicadores. Ele não coloca produto no estoque. Para não digitar tudo de novo, selecione a colheita em Produção e clique em **Registrar entrega**: o passo 1 abre já preenchido (a origem fica em branco quando ainda não está cadastrada).
 
 ## 6. Rotina sugerida
 

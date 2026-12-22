@@ -112,6 +112,10 @@ class _ReceivingStub:
         return self.positions
 
     @staticmethod
+    def custody_differences():
+        return []
+
+    @staticmethod
     def summarize_custody(positions):
         from coopera.application.receiving_service import ReceivingService
 
