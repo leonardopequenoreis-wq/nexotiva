@@ -17,7 +17,7 @@ O Nexotiva guarda tudo no próprio computador: cadastro dos cooperados (com CPF)
 2. **Deixe a pasta de dados no disco do computador.** O lugar padrão (`%LOCALAPPDATA%\COOPERA`) já é protegido pelo Windows. Não aponte a pasta de dados para pen drive, cartão ou pasta de rede. Pen drive é para levar **cópias de segurança**, não para guardar a base em uso.
 3. **Ative o BitLocker** (Configurações do Windows → Privacidade e segurança → Criptografia do dispositivo, ou Painel de Controle → Criptografia de Unidade de Disco BitLocker). Com ele, se o notebook for perdido ou roubado, ninguém consegue ler o disco sem a sua senha. Guarde a chave de recuperação do BitLocker num lugar seguro, fora do computador.
 4. **Bloqueie a tela ao sair de perto** (tecla Windows + L).
-5. **Guarde as cópias de segurança com cuidado.** Um arquivo `.coopera-backup` contém os dados da cooperativa: deixe o pen drive guardado, como se fosse um documento importante.
+5. **Guarde as cópias de segurança com cuidado.** Um arquivo `.coopera-backup` contém os dados da cooperativa. Ligue a proteção em **Cópias de Segurança → Proteger com Frase-senha...** e guarde a folha de recuperação longe do pen drive. Mesmo protegido, deixe o pen drive guardado, como se fosse um documento importante.
 
 ## Se aparecer o aviso "Proteção da pasta de dados"
 

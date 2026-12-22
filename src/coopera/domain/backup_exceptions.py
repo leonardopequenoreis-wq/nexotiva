@@ -42,6 +42,10 @@ class BackupDecryptionError(BackupError):
     """A cópia cifrada não abriu: chave de recuperação errada, conteúdo alterado ou arquivo incompleto."""
 
 
+class WrongRecoveryPhraseError(BackupDecryptionError):
+    """A chave do arquivo não abriu: frase-senha de outra folha ou cabeçalho alterado."""
+
+
 class BackupKeyUnavailableError(BackupError):
     """A proteção está ligada, mas a chave guardada no computador não pôde ser usada."""
 

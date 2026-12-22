@@ -294,6 +294,11 @@ class BackupService:
         self._db_path = Path(db_path) if db_path else None
         self.encryption = encryption or BackupEncryptionService(audit_repo=self.audit_repo)
 
+    def cooperative_display_name(self) -> str:
+        """Nome da cooperativa como aparece na cópia e na folha de recuperação."""
+        coop = self.coop_repo.get_current()
+        return (coop.trade_name or coop.legal_name) if coop else config.default_cooperative_name
+
     def create_backup(
         self,
         destination_dir: str | Path | None = None,
@@ -346,7 +351,7 @@ class BackupService:
 
             # 5. Obtém dados da cooperativa
             coop = self.coop_repo.get_current()
-            coop_name = coop.trade_name or coop.legal_name if coop else config.default_cooperative_name
+            coop_name = self.cooperative_display_name()
 
             metadata_dict = {
                 "backup_format_version": CURRENT_BACKUP_FORMAT_VERSION,

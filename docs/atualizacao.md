@@ -134,6 +134,8 @@ Se o computador trabalha sozinho, não é preciso ativar a sincronização.
 
 Uma cópia `.coopera-backup` feita numa versão antiga pode ser restaurada na versão nova pelo menu **Cópias de Segurança → Selecionar Arquivo .coopera-backup...**: o programa confere a cópia e a atualiza numa área separada antes de substituir a base. Depois da restauração as unidades do histórico precisam ser conferidas de novo (etapa 4).
 
+O contrário não vale para as cópias protegidas: uma cópia feita com **Proteger com Frase-senha** só abre nas versões que têm esse recurso. Atualize todos os computadores antes de ligar a proteção.
+
 ## Como este roteiro foi ensaiado
 
 Em 4 de dezembro de 2026, numa cópia de uma base real no esquema `004_production_costs`, em pasta descartável e sem tocar na base original:

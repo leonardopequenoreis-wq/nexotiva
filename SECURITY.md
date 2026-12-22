@@ -47,7 +47,7 @@ As decisões de arquitetura, implementação e revisão do Nexotiva são orienta
 - **Segurança da estação local:** o Nexotiva é um aplicativo desktop local. A proteção física da máquina, conta Windows individual com senha forte, criptografia de disco (ex.: BitLocker) e guarda segura de mídias removíveis de backup permanecem sob responsabilidade da cooperativa.
 - **Confidencialidade dos arquivos que saem do computador:** a proteção depende do tipo de arquivo.
   - **Pacotes de sincronização (`.coopera-data`) e de adesão (`.coopera-join`):** o conteúdo vai cifrado com AES-256-GCM (seção 5). Ficam legíveis só os dados técnicos do manifesto, como identificadores das estações, datas e, no pacote de adesão, os nomes das estações.
-  - **Cópias de segurança (`.coopera-backup`):** **não são cifradas.** Quem tiver o arquivo consegue ler o banco completo, com CPF, contatos, produção e caixa. A autenticação por HMAC mostra se a cópia foi alterada e se veio deste computador, mas não esconde o conteúdo. Guarde o pendrive em lugar trancado ou use uma mídia cifrada, como o BitLocker To Go. A cifra com frase-senha de recuperação está planejada.
+  - **Cópias de segurança (`.coopera-backup`):** a proteção é opcional e **vem desligada**. Desligada, quem tiver o arquivo consegue ler o banco completo, com CPF, contatos, produção e caixa; a autenticação por HMAC mostra se a cópia foi alterada e se veio deste computador, mas não esconde o conteúdo. Ligada, a cópia inteira sai cifrada (seção 5) e só o cabeçalho técnico fica legível. Trocar a frase-senha não tira o acesso às cópias antigas de quem conhece a frase antiga. Perder a folha de recuperação e o computador original torna a cópia irrecuperável.
   - **Relatórios e planilhas (PDF, XLSX e CSV):** também não são cifrados. Compartilhe só com quem precisa dos dados.
 - **Assinatura de código Windows:** builds locais gerados via `scripts/build_exe.py` não possuem assinatura digital Authenticode por padrão.
 - **Exportação pseudonimizada (LGPD):** a extração analítica substitui identificadores civis diretos por pseudônimos exclusivos daquela exportação; ainda assim, combinações raras de datas/volumes podem permitir reidentificação por terceiros com conhecimento prévio, devendo o compartilhamento observar governança adequada.
@@ -81,6 +81,7 @@ O Nexotiva é escrito em Python, que gerencia a memória sozinho. Isso já elimi
 | Limites estruturais de ZIP (quantidade de entradas, tamanho do diretório e leitura em fluxo) | *Zip bomb* e arquivos malformados em cópias e pacotes | `src/coopera/infrastructure/zip_layout.py` |
 | Autenticação HMAC de cópias de segurança e pacotes de sincronização | Aceitar arquivo alterado ou de origem desconhecida | `src/coopera/application/backup_service.py`, `src/coopera/application/sync/` |
 | Conteúdo dos pacotes de sincronização cifrado com AES-256-GCM, com chave separada da chave de autenticação | Leitura dos dados por quem intercepta o arquivo | `src/coopera/application/sync/payload_crypto.py` |
+| Cópia de segurança cifrada, quando o Administrador liga a proteção: AES-256-GCM em blocos (construção STREAM), chave por arquivo protegida por `scrypt` da frase-senha sorteada pelo programa | Leitura dos dados por quem encontra o pendrive; troca, corte ou repetição de partes do arquivo | `src/coopera/infrastructure/backup/encrypted_file.py`, `src/coopera/application/backup_encryption_service.py` |
 | Chaves guardadas com DPAPI do Windows | Chaves legíveis em texto puro no disco | `src/coopera/application/sync/keystore.py` |
 | Comparações em tempo constante (`hmac.compare_digest`) | Descoberta de valores secretos pelo tempo de resposta | autenticação, restauração e pacotes |
 | `scrypt` com parâmetros limitados, senha mínima de 10 caracteres e bloqueio após 5 tentativas | Quebra de senha por força bruta e consumo abusivo de memória | `src/coopera/infrastructure/security/password_hasher.py`, `src/coopera/application/auth_service.py` |
@@ -95,7 +96,7 @@ O Nexotiva é escrito em Python, que gerencia a memória sozinho. Isso já elimi
 A CI verifica esses pontos a cada pull request:
 
 - **Análise estática:** Ruff com regras de segurança, Bandit, Semgrep e CodeQL proíbem `eval`, `exec`, `pickle`, `shell=True` e SQL montado com texto externo.
-- **Fuzzing:** o Atheris exercita a validação de documentos, valores e caminhos e a leitura de extratos bancários OFX e CSV.
+- **Fuzzing:** o Atheris exercita a validação de documentos, valores e caminhos, a leitura de extratos bancários OFX e CSV e o cabeçalho da cópia de segurança cifrada.
 - **Dependências:** ficam fixadas com hash no `requirements.lock`.
 
 ---

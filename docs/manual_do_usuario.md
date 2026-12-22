@@ -196,10 +196,25 @@ Os dados ficam só neste computador. Se o computador quebrar ou for roubado, só
 - **Escolher Destino / Pendrive...** grava a cópia (arquivo `.coopera-backup`) onde você escolher. Use esta opção toda semana e guarde o pendrive **fora** do computador.
 - Não copie os arquivos da pasta de dados à mão. Use sempre as opções acima: elas gravam a cópia completa e conferida.
 
-Para **restaurar**:
+### Proteger as cópias com frase-senha
+
+Sem proteção, quem encontrar o pendrive consegue ler os dados da cooperativa. O Administrador pode ligar a proteção em **Cópias de Segurança**:
+
+1. Clique em **Proteger com Frase-senha...** e leia o aviso.
+2. O programa sorteia 7 palavras. Use **Imprimir as Duas Folhas...** ou copie à mão, em duas folhas, o código da folha e as palavras.
+3. Digite as palavras a partir do papel e clique em **Ligar Proteção**.
+4. Faça uma cópia nova no pendrive. As cópias antigas não mudam: recolha os pendrives que ainda as têm.
+
+Guarde as duas folhas em lugares diferentes, longe do computador e do pendrive. **Sem a folha e sem o computador original, ninguém recupera a cópia**, nem quem fez o programa.
+
+- Neste computador, nada muda no dia a dia: as cópias saem protegidas e abrem sem pedir a frase.
+- Em outro computador, o programa pede a frase e mostra o código da folha certa. Depois de restaurar, as próximas cópias dali seguem protegidas pela mesma folha, se ele ainda não tiver outra.
+- Use **Trocar Frase-senha...** quando alguém que conhece a frase deixar a diretoria ou se uma folha sumir. A troca vale só para as cópias novas; as antigas continuam abrindo com a frase antiga.
+
+### Restaurar uma cópia
 
 1. Escolha uma cópia na lista ou use **Selecionar Arquivo .coopera-backup...**.
-2. Clique em **Restaurar Cópia Selecionada**.
+2. Clique em **Restaurar Cópia Selecionada**. Se a cópia for protegida e este computador não tiver a chave, digite as 7 palavras da folha indicada.
 3. Digite **RESTAURAR** para confirmar. Se a cópia veio de outra instalação, digite também a sua senha.
 
 Antes de substituir os dados, o sistema confere o arquivo e cria uma **cópia de emergência** dos dados atuais. Assim, uma restauração errada também tem volta.

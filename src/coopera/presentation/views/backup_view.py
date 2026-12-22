@@ -26,6 +26,7 @@ from coopera.application.backup_service import BackupService
 from coopera.application.dtos import BackupMetadataDTO, UserDTO
 from coopera.application.restore_coordinator import RestoreCoordinator
 from coopera.application.session_context import SessionContext
+from coopera.domain.backup_exceptions import BackupKeyUnavailableError, RecoveryPhraseRequiredError
 from coopera.domain.exceptions import (
     AccountLockedError,
     CooperaDomainError,
@@ -40,7 +41,9 @@ from coopera.presentation.components.table_utils import (
     configure_responsive_table,
     finalize_table_display,
 )
+from coopera.presentation.dialogs.backup_protection_dialog import BackupProtectionDialog
 from coopera.presentation.dialogs.confirm_restore_dialog import ConfirmRestoreDialog
+from coopera.presentation.dialogs.recovery_phrase_dialog import RecoveryPhraseDialog
 from coopera.presentation.styles.palette import palette
 from coopera.utils.formatting import format_date, plural
 
@@ -58,6 +61,7 @@ def format_backup_success_message(dto: BackupMetadataDTO, *, quick: bool = False
         f"Tamanho: {dto.formatted_size}\n"
         f"Local: {dto.file_path}\n"
         f"Conteúdo: {dto.members_count} {members_noun}"
+        + (f"\nProtegida pela folha de recuperação {dto.recovery_sheet_code}" if dto.recovery_sheet_code else "")
     )
 
 
@@ -145,9 +149,11 @@ class RestoreWorker(QThread):
         expected_db_sha256: str | None = None,
         expected_archive_sha256: str | None = None,
         operator_password: str | None = None,
+        recovery_phrase: str | None = None,
     ):
         super().__init__()
         self.operator_password = operator_password
+        self.recovery_phrase = recovery_phrase
         self.restore_coordinator = restore_coordinator
         self.backup_file_path = backup_file_path
         self.user = user
@@ -177,6 +183,7 @@ class RestoreWorker(QThread):
                         expected_db_sha256=self.expected_db_sha256,
                         expected_archive_sha256=self.expected_archive_sha256,
                         operator_password=self.operator_password,
+                        recovery_phrase=self.recovery_phrase,
                     )
                 except AccountLockedError as exc:
                     self.last_error_is_domain = True
@@ -382,6 +389,8 @@ class BackupView(QWidget):
         actions_box.addWidget(card_restore, 1)
         main_layout.addLayout(actions_box)
 
+        main_layout.addWidget(self._build_protection_bar())
+
         # Barra de Progresso
         self.progress_bar = QProgressBar()
         self.progress_bar.setVisible(False)
@@ -449,6 +458,132 @@ class BackupView(QWidget):
         main_layout.addWidget(list_group)
         self._apply_permission_states(busy=False)
 
+    # ------------------------------------------------------------------
+    # Proteção por frase-senha (etapa 3, 22/12/2026)
+    # ------------------------------------------------------------------
+    def _build_protection_bar(self) -> QFrame:
+        bar = QFrame()
+        bar.setObjectName("backupProtectionBar")
+        self.protection_bar = bar
+        row = QHBoxLayout(bar)
+        row.setContentsMargins(12, 8, 12, 8)
+        row.setSpacing(10)
+        self.protection_label = QLabel("")
+        self.protection_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.protection_label.setWordWrap(True)
+        row.addWidget(self.protection_label, 1)
+        self.btn_protect = QPushButton("Proteger com Frase-senha...")
+        self.btn_protect.setObjectName("secondaryBtn")
+        self.btn_protect.clicked.connect(self._open_protection_dialog)
+        row.addWidget(self.btn_protect)
+        self.btn_unprotect = QPushButton("Desligar")
+        self.btn_unprotect.setObjectName("secondaryBtn")
+        self.btn_unprotect.setAccessibleName("Desligar a proteção das cópias de segurança")
+        self.btn_unprotect.clicked.connect(self._disable_protection)
+        row.addWidget(self.btn_unprotect)
+        self._protection_on = False
+        self._protection_broken = False
+        return bar
+
+    def _update_protection_bar(self) -> None:
+        """Mostra se as cópias novas saem protegidas e por qual folha."""
+        self._protection_on = self._protection_broken = False
+        if not SessionContext.has_any_permission(Permission.BACKUP_CREATE, Permission.BACKUP_RESTORE):
+            self.protection_bar.setVisible(False)
+            return
+        self.protection_bar.setVisible(True)
+        try:
+            status = self.backup_service.encryption.get_status()
+            self._protection_on = status.is_enabled
+            text = (
+                f"Cópias protegidas pela folha de recuperação {status.sheet_code}. "
+                "Em outro computador, só abrem com a frase-senha dessa folha."
+                if status.is_enabled
+                else "Cópias sem proteção: quem encontrar o pendrive consegue ler os dados da cooperativa."
+            )
+        except BackupKeyUnavailableError as exc:
+            self._protection_broken = True
+            text = str(exc)
+        good = self._protection_on
+        background, border, color = (
+            (palette.primary_light, palette.primary, palette.primary_dark)
+            if good else (palette.warning_bg, palette.warning_amber, "#78350F")
+        )
+        self.protection_bar.setStyleSheet(
+            f"QFrame#backupProtectionBar {{ background-color: {background}; "
+            f"border-left: 4px solid {border}; border-radius: 6px; }}"
+        )
+        self.protection_label.setText(text)
+        self.protection_label.setStyleSheet(
+            f"font-size: 12px; font-weight: 600; color: {color}; background: transparent; border: none;"
+        )
+        change = self._protection_on or self._protection_broken
+        self.btn_protect.setText("Trocar Frase-senha..." if change else "Proteger com Frase-senha...")
+        self.btn_protect.setAccessibleName(
+            "Trocar a frase-senha das cópias de segurança" if change
+            else "Proteger as cópias de segurança com frase-senha"
+        )
+        self.btn_unprotect.setVisible(change)
+
+    def _open_protection_dialog(self) -> bool:
+        """Abre o assistente. Devolve ``True`` se a proteção ficou ligada com a folha nova."""
+        dialog = BackupProtectionDialog(
+            self.backup_service.encryption, self.backup_service.cooperative_display_name(), self,
+            changing=self._protection_on or self._protection_broken,
+        )
+        accepted = dialog.exec() == BackupProtectionDialog.DialogCode.Accepted
+        sheet_code = dialog.sheet_code
+        dialog.deleteLater()
+        self.refresh()
+        if accepted:
+            QMessageBox.information(
+                self,
+                "Cópias Protegidas",
+                f"As próximas cópias ficam protegidas pela folha {sheet_code}.\n\n"
+                "Agora faça uma cópia nova no pendrive. As cópias antigas não mudaram: recolha os pendrives "
+                "que ainda as têm.",
+            )
+        return accepted
+
+    def _disable_protection(self) -> None:
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setWindowTitle("Desligar a Proteção")
+        box.setText("As próximas cópias poderão ser lidas por quem encontrar o pendrive. Desligar mesmo assim?")
+        box.setInformativeText("As cópias já protegidas continuam pedindo a frase-senha. Guarde as folhas.")
+        confirm = box.addButton("Desligar Proteção", QMessageBox.ButtonRole.DestructiveRole)
+        keep = box.addButton("Manter Ligada", QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(keep)
+        box.setEscapeButton(keep)
+        box.exec()
+        if box.clickedButton() is not confirm:
+            return
+        try:
+            self.backup_service.encryption.disable()
+        except (CooperaDomainError, OSError) as exc:
+            QMessageBox.warning(self, "Proteção Não Alterada", str(exc))
+        self.refresh()
+
+    def _confirm_readable_copy(self) -> bool:
+        """Antes de gravar fora do computador sem proteção, avisa e oferece ligar (decisão B2)."""
+        self._update_protection_bar()
+        if self._protection_on or self._protection_broken:
+            return True  # com a chave ilegível, a própria criação recusa e explica
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setWindowTitle("Cópia Sem Proteção")
+        box.setText("Esta cópia pode ser lida por quem encontrar o pendrive.")
+        box.setInformativeText("Ela leva CPF, contatos, produção e caixa da cooperativa. Quer protegê-la antes?")
+        protect = box.addButton("Proteger Antes...", QMessageBox.ButtonRole.ActionRole)
+        proceed = box.addButton("Gravar Sem Proteção", QMessageBox.ButtonRole.DestructiveRole)
+        cancel = box.addButton("Cancelar", QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(protect)
+        box.setEscapeButton(cancel)
+        box.exec()
+        if box.clickedButton() is proceed:
+            return True
+        return box.clickedButton() is protect and self._open_protection_dialog()
+
     def _selected_backup_path(self) -> Path | None:
         selected_rows = self.table.selectionModel().selectedRows() if self.table.selectionModel() else []
         if not selected_rows:
@@ -512,6 +647,8 @@ class BackupView(QWidget):
             set_action_state(self.btn_quick_backup, False, reason=busy_reason)
             set_action_state(self.btn_select_restore, False, reason=busy_reason)
             set_action_state(self.btn_restore_selected, False, reason=busy_reason)
+            set_action_state(self.btn_protect, False, reason=busy_reason)
+            set_action_state(self.btn_unprotect, False, reason=busy_reason)
             for row in range(self.table.rowCount()):
                 widget = self.table.cellWidget(row, 5)
                 if isinstance(widget, QPushButton):
@@ -523,6 +660,9 @@ class BackupView(QWidget):
         create_reason = "Apenas perfis com permissão para criar cópias de segurança podem usar esta ação."
         restore_reason = "Apenas perfis com permissão para restaurar cópias de segurança podem usar esta ação."
 
+        protect_reason = "Apenas o Administrador pode mudar a proteção das cópias de segurança."
+        set_action_state(self.btn_protect, can_create and can_restore, reason=protect_reason)
+        set_action_state(self.btn_unprotect, can_create and can_restore, reason=protect_reason)
         set_action_state(self.btn_create_local, can_create, reason=create_reason)
         if can_create:
             self.btn_create_local.setToolTip(
@@ -547,6 +687,7 @@ class BackupView(QWidget):
 
     def refresh(self) -> None:
         """Recarrega a listagem de arquivos de backup da pasta padrão."""
+        self._update_protection_bar()
         can_access = SessionContext.has_any_permission(
             Permission.BACKUP_CREATE,
             Permission.BACKUP_RESTORE,
@@ -690,7 +831,7 @@ class BackupView(QWidget):
         selected_dir = QFileDialog.getExistingDirectory(
             self, "Selecione a Pasta ou Pendrive para Gravar a Cópia de Segurança"
         )
-        if not selected_dir:
+        if not selected_dir or not self._confirm_readable_copy():
             return
         self._start_backup_process(Path(selected_dir))
 
@@ -775,8 +916,15 @@ class BackupView(QWidget):
         self._pending_restore_context = None
 
     def _prompt_and_restore(self, file_path: Path) -> None:
+        recovery_phrase: str | None = None
         try:
-            candidate = self.restore_coordinator.inspect_restore_candidate(file_path)
+            try:
+                candidate = self.restore_coordinator.inspect_restore_candidate(file_path)
+            except RecoveryPhraseRequiredError as locked:
+                opened = self._ask_recovery_phrase(locked.sheet_code, file_path)
+                if opened is None:
+                    return
+                candidate, recovery_phrase = opened
             metadata, expected_archive_sha256 = candidate.metadata, candidate.archive_sha256
         except PermissionDeniedError as exc:
             QMessageBox.warning(self, "Acesso Negado", str(exc))
@@ -807,8 +955,24 @@ class BackupView(QWidget):
             "file_path": file_path,
             "expected_db_sha256": expected_db_sha256,
             "expected_archive_sha256": expected_archive_sha256,
+            "recovery_phrase": recovery_phrase,
         }
         self._run_confirm_dialog_and_start()
+
+    def _ask_recovery_phrase(self, sheet_code: str, file_path: Path) -> tuple | None:
+        """Pede a frase da folha até a cópia abrir. ``None`` se a pessoa desistir."""
+        dialog = RecoveryPhraseDialog(
+            sheet_code,
+            file_path.name,
+            lambda phrase: self.restore_coordinator.inspect_restore_candidate(file_path, recovery_phrase=phrase),
+            self,
+        )
+        accepted = dialog.exec() == RecoveryPhraseDialog.DialogCode.Accepted
+        opened, phrase, failure = dialog.opened, dialog.phrase, dialog.failure
+        dialog.deleteLater()
+        if failure is not None:
+            raise failure
+        return (opened, phrase) if accepted else None
 
     def _run_confirm_dialog_and_start(self) -> None:
         dialog = self._active_restore_dialog
@@ -822,6 +986,7 @@ class BackupView(QWidget):
                 expected_db_sha256=ctx["expected_db_sha256"],
                 expected_archive_sha256=ctx["expected_archive_sha256"],
                 operator_password=dialog.operator_password,
+                recovery_phrase=ctx["recovery_phrase"],
             )
         else:
             self._clear_pending_restore()
@@ -846,6 +1011,7 @@ class BackupView(QWidget):
         expected_db_sha256: str | None = None,
         expected_archive_sha256: str | None = None,
         operator_password: str | None = None,
+        recovery_phrase: str | None = None,
     ) -> None:
         current_user = SessionContext.get_current_user()
         self._set_buttons_enabled(False)
@@ -877,6 +1043,7 @@ class BackupView(QWidget):
             expected_db_sha256=expected_db_sha256,
             expected_archive_sha256=expected_archive_sha256,
             operator_password=operator_password,
+            recovery_phrase=recovery_phrase,
         )
         self.worker.finished_success.connect(self._on_restore_success)
         self.worker.finished_error.connect(self._on_restore_error)
