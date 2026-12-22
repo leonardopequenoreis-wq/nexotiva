@@ -40,3 +40,18 @@ class RestoreFailedError(BackupError):
 
 class BackupDecryptionError(BackupError):
     """A cópia cifrada não abriu: chave de recuperação errada, conteúdo alterado ou arquivo incompleto."""
+
+
+class BackupKeyUnavailableError(BackupError):
+    """A proteção está ligada, mas a chave guardada no computador não pôde ser usada."""
+
+
+class RecoveryPhraseRequiredError(BackupError):
+    """A cópia está cifrada e este computador não tem a chave: é preciso a frase-senha da folha."""
+
+    def __init__(self, sheet_code: str):
+        self.sheet_code = sheet_code
+        super().__init__(
+            f"Esta cópia está protegida. Para abri-la neste computador, é preciso a frase-senha "
+            f"da folha de recuperação {sheet_code}."
+        )

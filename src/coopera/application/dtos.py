@@ -1034,6 +1034,10 @@ class BackupMetadataDTO:
     sales_count: int
     transactions_count: int
     costs_count: int
+    # Cópia cifrada: código da folha de recuperação que a abre (``None``: cópia sem proteção).
+    recovery_sheet_code: str | None = None
+    # ``True`` quando este computador não tem a chave: data e contagens não podem ser lidas.
+    is_locked: bool = False
 
     @property
     def formatted_size(self) -> str:
@@ -1041,6 +1045,13 @@ class BackupMetadataDTO:
         if self.file_size_bytes >= 1024 * 1024:
             return f"{self.file_size_bytes / (1024 * 1024):.2f} MB".replace(".", ",")
         return f"{self.file_size_bytes / 1024:.1f} KB".replace(".", ",")
+
+
+@dataclass(frozen=True)
+class BackupEncryptionStatusDTO:
+    """Situação da proteção das cópias de segurança por frase-senha."""
+    is_enabled: bool
+    sheet_code: str | None
 
 
 @dataclass
@@ -1066,6 +1077,8 @@ class RestoreResultDTO:
     # Cópias guardadas da quarentena de recuperação no backup e quantas foram recolocadas.
     quarantine_copies_in_backup: int = 0
     quarantine_copies_restored: int = 0
+    # Folha cuja chave passou a proteger as cópias novas deste computador (cópia aberta com a frase).
+    adopted_recovery_sheet: str | None = None
 
 
 # ===========================================================================

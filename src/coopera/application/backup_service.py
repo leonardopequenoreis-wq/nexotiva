@@ -8,6 +8,7 @@ atômicos e íntegros sem bloqueio de leituras e sem riscos de corrupção em mo
 """
 
 import hashlib
+import json
 import os
 import re
 import secrets
@@ -19,6 +20,7 @@ from collections.abc import Callable
 from datetime import UTC, date, datetime
 from pathlib import Path
 
+from coopera.application.backup_encryption_service import BackupEncryptionService, seal_package
 from coopera.application.dtos import BackupHealthDTO, BackupMetadataDTO, format_backup_datetime
 from coopera.application.session_context import SessionContext
 from coopera.application.sync.keystore import KeyStoreUnavailableError, get_default_channel_keystore
@@ -27,6 +29,11 @@ from coopera.domain.backup_exceptions import InvalidBackupArchiveError
 from coopera.domain.exceptions import ValidationError
 from coopera.domain.value_objects import AuditAction, Permission
 from coopera.infrastructure.backup.archive import MAX_UNCOMPRESSED_BYTES, BackupArchive
+from coopera.infrastructure.backup.encrypted_file import (
+    is_encrypted_backup,
+    read_encrypted_header,
+    read_summary,
+)
 from coopera.infrastructure.backup.validator import (
     BACKUP_HMAC_KEY_REF,
     CURRENT_BACKUP_FORMAT_VERSION,
@@ -129,6 +136,29 @@ def place_quarantine_copies(extracted: dict[str, Path]) -> dict[str, int]:
     return summary
 
 
+def _summary_bytes(metadata: dict) -> bytes:
+    """Resumo da cópia cifrada: o manifesto sem a lista da quarentena, que pode ser longa."""
+    summary = {k: v for k, v in metadata.items() if k not in {"recovery_quarantine", "integrity"}}
+    return json.dumps(summary, ensure_ascii=False).encode("utf-8")
+
+
+def read_copy_summary(path: Path, encryption: BackupEncryptionService) -> tuple[dict | None, str | None]:
+    """Metadados para a lista de cópias e o código da folha, se a cópia for cifrada.
+
+    Metadados ``None``: cópia cifrada cuja chave não está neste computador.
+    """
+    if not is_encrypted_backup(path):
+        return BackupArchive.read_metadata(path), None
+    header = read_encrypted_header(path)
+    key = encryption.stored_key_for(header)
+    if key is None:
+        return None, header.key_label
+    summary = json.loads(read_summary(path, key).decode("utf-8"))
+    if not isinstance(summary, dict):
+        raise InvalidBackupArchiveError("O resumo da cópia de segurança cifrada é inválido.")
+    return summary, header.key_label
+
+
 class BackupService:
     """Orquestra a criação segura de arquivos .coopera-backup."""
 
@@ -151,13 +181,16 @@ class BackupService:
         ref = reference_date or date.today()
         backup_files: list[Path] = []
         invalid_count = 0
+        encryption = BackupEncryptionService()
         if target_dir.is_dir():
             for entry in target_dir.iterdir():
                 if entry.is_symlink() or not entry.is_file():
                     continue
                 if entry.name.endswith(".coopera-backup"):
                     try:
-                        meta = BackupArchive.read_metadata(entry)
+                        meta, _sheet = read_copy_summary(entry, encryption)
+                        if meta is None:
+                            continue  # cifrada por outra instalação: não conta como cópia em dia
                         BackupValidator.validate_metadata(meta, allow_previous_schema=True)
                         backup_files.append(entry)
                     except Exception:
@@ -254,10 +287,12 @@ class BackupService:
         audit_repo: AuditRepository | None = None,
         coop_repo: CooperativeRepository | None = None,
         db_path: str | Path | None = None,
+        encryption: BackupEncryptionService | None = None,
     ):
         self.coop_repo = coop_repo or CooperativeRepository()
         self.audit_repo = audit_repo or AuditRepository(session=self.coop_repo.session)
         self._db_path = Path(db_path) if db_path else None
+        self.encryption = encryption or BackupEncryptionService(audit_repo=self.audit_repo)
 
     def create_backup(
         self,
@@ -271,6 +306,9 @@ class BackupService:
 
         operator_name = SessionContext.get_current_username() if SessionContext.is_authenticated() else user
         operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
+
+        # Antes de qualquer trabalho: com a proteção ligada, sem a chave não há cópia.
+        recovery_key = self.encryption.active_key()
 
         dest_dir = Path(destination_dir) if destination_dir else config.backups_dir
         dest_dir.mkdir(parents=True, exist_ok=True)
@@ -350,6 +388,13 @@ class BackupService:
             # 6. Empacota e valida localmente (garantindo o mesmo teto aceito na restauração)
             BackupArchive.create_package(temp_db, metadata_dict, local_package, quarantine_files)
             BackupArchive.validate_structure(local_package)
+            if recovery_key is not None:
+                sealed_package = Path(temp_dir) / "cifrada.tmp"
+                seal_package(
+                    local_package, sealed_package, recovery_key, _summary_bytes(metadata_dict),
+                    work_dir=Path(temp_dir),
+                )
+                local_package = sealed_package
             package_size = local_package.stat().st_size
             if package_size > self.MAX_BACKUP_ARCHIVE_BYTES:
                 raise InvalidBackupArchiveError(
@@ -390,6 +435,7 @@ class BackupService:
             sales_count=counts.get("sales", 0),
             transactions_count=counts.get("financial_transactions", 0),
             costs_count=counts.get("production_costs", 0),
+            recovery_sheet_code=recovery_key.label if recovery_key else None,
         )
 
         # 8. Registra evento na trilha de auditoria
@@ -404,6 +450,7 @@ class BackupService:
                 "file_size": dto.formatted_size,
                 "sha256": db_sha256,
                 "members": dto.members_count,
+                "recovery_sheet": dto.recovery_sheet_code,
             },
             session=self.coop_repo.session,
         )
@@ -424,7 +471,10 @@ class BackupService:
                 continue
             try:
                 # S06 (Inc 158): só os metadados; o banco é descompactado apenas na restauração.
-                meta = BackupArchive.read_metadata(file)
+                meta, sheet_code = read_copy_summary(file, self.encryption)
+                if meta is None:
+                    ranked_backups.append(self._locked_entry(file, sheet_code))
+                    continue
                 BackupValidator.validate_metadata(meta, allow_previous_schema=True)
                 db_info = meta.get("database", {})
                 counts = db_info.get("counts", {})
@@ -455,6 +505,7 @@ class BackupService:
                     sales_count=counts.get("sales", 0),
                     transactions_count=counts.get("financial_transactions", 0),
                     costs_count=counts.get("production_costs", 0),
+                    recovery_sheet_code=sheet_code,
                 )
                 ranked_backups.append((created_ts, stat_info.st_mtime_ns, file.name, dto))
             except Exception:  # noqa: S112 - arquivo ilegível fica fora da listagem
@@ -464,6 +515,22 @@ class BackupService:
         # J8-07: ordenação cronológica (cópia mais recente primeiro, independente do prefixo)
         ranked_backups.sort(key=lambda item: (item[0], item[1], item[2]), reverse=True)
         return [item[3] for item in ranked_backups]
+
+    @staticmethod
+    def _locked_entry(file: Path, sheet_code: str | None) -> tuple[float, int, str, BackupMetadataDTO]:
+        """Cópia cifrada sem chave neste computador: aparece na lista só com o que é público."""
+        stat_info = file.stat()
+        modified = datetime.fromtimestamp(stat_info.st_mtime, tz=UTC)
+        dto = BackupMetadataDTO(
+            file_path=str(file), file_name=file.name, file_size_bytes=stat_info.st_size,
+            created_at_utc=modified.isoformat(),
+            created_at_local=modified.astimezone().strftime("%d/%m/%Y %H:%M:%S"),
+            app_version="", schema_version="", backup_format_version=CURRENT_BACKUP_FORMAT_VERSION,
+            cooperative_name="", sha256_hash="",
+            members_count=0, productions_count=0, sales_count=0, transactions_count=0, costs_count=0,
+            recovery_sheet_code=sheet_code, is_locked=True,
+        )
+        return stat_info.st_mtime, stat_info.st_mtime_ns, file.name, dto
 
     def _create_online_backup_snapshot(
         self,

@@ -12,6 +12,7 @@ de sessão (SessionContext.clear) e rollback automático em caso de falha.
 import hashlib
 import hmac
 import json
+import logging
 import os
 import shutil
 import sqlite3
@@ -23,6 +24,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from coopera.application.backup_encryption_service import BackupEncryptionService
 from coopera.application.backup_service import expected_quarantine_digests, place_quarantine_copies
 from coopera.application.dtos import RestoreAccountsDTO, RestoreResultDTO, format_backup_datetime
 from coopera.application.session_context import SessionContext
@@ -35,6 +37,12 @@ from coopera.domain.backup_exceptions import (
 from coopera.domain.exceptions import InvalidCredentialsError
 from coopera.domain.value_objects import AuditAction, Permission, UserRole
 from coopera.infrastructure.backup.archive import MAX_UNCOMPRESSED_BYTES, BackupArchive
+from coopera.infrastructure.backup.encrypted_file import (
+    RecoveryKey,
+    decrypt_file,
+    is_encrypted_backup,
+    read_encrypted_header,
+)
 from coopera.infrastructure.backup.validator import (
     BACKUP_HMAC_KEY_REF,
     CURRENT_SCHEMA_VERSION,
@@ -46,6 +54,8 @@ from coopera.infrastructure.database.connection import DatabaseManager, Maintena
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
 from coopera.infrastructure.security.password_hasher import PasswordHasher
 from coopera.utils.gc_policy import collect_garbage
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -131,10 +141,34 @@ class RestoreCoordinator:
         audit_repo: AuditRepository | None = None,
         active_db_path: str | Path | None = None,
         max_safety_snapshots: int = DEFAULT_MAX_SAFETY_SNAPSHOTS,
+        encryption: BackupEncryptionService | None = None,
     ):
         self.audit_repo = audit_repo or AuditRepository()
         self._active_db_path = Path(active_db_path) if active_db_path else None
         self._max_safety_snapshots = max(1, int(max_safety_snapshots))
+        self.encryption = encryption or BackupEncryptionService(audit_repo=self.audit_repo)
+
+    def _open_private_package(
+        self, archive: Path, tmp_dir: Path, recovery_phrase: str | None
+    ) -> tuple[Path, RecoveryKey | None]:
+        """Decifra a cópia privada, se for cifrada. Devolve o pacote e a chave vinda da frase digitada."""
+        if not is_encrypted_backup(archive):
+            return archive, None
+        key, from_phrase = self.encryption.key_for_restore(read_encrypted_header(archive), recovery_phrase)
+        opened = tmp_dir / "aberta.coopera-backup"
+        decrypt_file(archive, opened, key, max_bytes=self.MAX_BACKUP_ARCHIVE_BYTES)
+        return opened, key if from_phrase else None
+
+    def _adopt_recovery_key(self, key: RecoveryKey | None) -> str | None:
+        """Depois de restaurar com a frase, a mesma folha protege as próximas cópias daqui."""
+        if key is None:
+            return None
+        try:
+            return key.label if self.encryption.adopt_after_restore(key) else None
+        except Exception:
+            # A base já foi restaurada: a falha aqui não pode desfazê-la nem parecer que ela falhou.
+            logger.exception("Não foi possível guardar a chave de recuperação depois da restauração.")
+            return None
 
     @classmethod
     def _copy_archive_bounded_and_hash(cls, src: Path, dst: Path) -> str:
@@ -156,18 +190,27 @@ class RestoreCoordinator:
             raise
         return hasher.hexdigest()
 
-    def inspect_backup_with_digest(self, backup_path: str | Path) -> tuple[dict[str, Any], str]:
+    def inspect_backup_with_digest(
+        self, backup_path: str | Path, *, recovery_phrase: str | None = None
+    ) -> tuple[dict[str, Any], str]:
         """Inspeciona o pacote via cópia privada única e retorna (metadata, archive_sha256)."""
-        candidate = self.inspect_restore_candidate(backup_path)
+        candidate = self.inspect_restore_candidate(backup_path, recovery_phrase=recovery_phrase)
         return candidate.metadata, candidate.archive_sha256
 
-    def inspect_restore_candidate(self, backup_path: str | Path) -> RestoreCandidateDTO:
-        """Inspeciona o pacote e conta os operadores da cópia e da base atual (S03, Inc 155)."""
+    def inspect_restore_candidate(
+        self, backup_path: str | Path, *, recovery_phrase: str | None = None
+    ) -> RestoreCandidateDTO:
+        """Inspeciona o pacote e conta os operadores da cópia e da base atual (S03, Inc 155).
+
+        Cópia cifrada sem chave neste computador levanta ``RecoveryPhraseRequiredError`` até
+        receber ``recovery_phrase``.
+        """
         SessionContext.require_any_permission(Permission.BACKUP_CREATE, Permission.BACKUP_RESTORE)
         with tempfile.TemporaryDirectory(prefix="coopera_insp_") as tmp_dir:
             private_archive = Path(tmp_dir) / "package.coopera-backup"
             archive_sha256 = self._copy_archive_bounded_and_hash(Path(backup_path), private_archive)
-            metadata, db_file = BackupArchive.extract_package(private_archive, tmp_dir)
+            package, _phrase_key = self._open_private_package(private_archive, Path(tmp_dir), recovery_phrase)
+            metadata, db_file = BackupArchive.extract_package(package, tmp_dir)
             BackupValidator.validate_metadata(metadata, allow_previous_schema=True)
             BackupValidator.validate_checksum(db_file, metadata["database"]["sha256"])
             self._validate_source_database(db_file, metadata)
@@ -252,11 +295,13 @@ class RestoreCoordinator:
         expected_db_sha256: str | None = None,
         expected_archive_sha256: str | None = None,
         operator_password: str | None = None,
+        recovery_phrase: str | None = None,
     ) -> RestoreResultDTO:
         """Executa a restauração atômica do backup com garantias completas de consistência.
 
         Cópia sem assinatura verificável neste computador exige ``allow_unverified_origin`` e a
         senha do operador conectado (S03, Inc 155): ela troca toda a base, inclusive os operadores.
+        Abrir a cópia com a frase-senha não dispensa essa confirmação (decisão B4, 22/12/2026).
         """
         SessionContext.require_permission(Permission.BACKUP_RESTORE)
 
@@ -294,7 +339,8 @@ class RestoreCoordinator:
                     "Selecione e confirme o arquivo novamente."
                 )
 
-            metadata, extracted_db = BackupArchive.extract_package(private_archive, tmp_dir)
+            package, phrase_key = self._open_private_package(private_archive, Path(tmp_dir), recovery_phrase)
+            metadata, extracted_db = BackupArchive.extract_package(package, tmp_dir)
             BackupValidator.validate_metadata(metadata, allow_previous_schema=True)
             manifest_db_sha256 = str(metadata["database"]["sha256"])
             BackupValidator.validate_checksum(extracted_db, manifest_db_sha256)
@@ -329,7 +375,7 @@ class RestoreCoordinator:
             self._validate_source_database(extracted_db, metadata)
 
             # Cópias guardadas da quarentena de recuperação: conferidas contra o manifesto assinado.
-            quarantine_extracted = BackupArchive.extract_quarantine(private_archive, Path(tmp_dir) / "quarentena")
+            quarantine_extracted = BackupArchive.extract_quarantine(package, Path(tmp_dir) / "quarentena")
             if set(quarantine_extracted) != expected_quarantine_digests(metadata):
                 raise InvalidBackupArchiveError(
                     "As cópias de quarentena do backup não conferem com o manifesto. Nada foi restaurado."
@@ -444,6 +490,7 @@ class RestoreCoordinator:
                                     "schema_version": CURRENT_SCHEMA_VERSION,
                                     "safety_snapshot": str(safety_snapshot_file),
                                     "origin_verified": origin_verified,
+                                    "opened_with_recovery_sheet": phrase_key.label if phrase_key else None,
                                     "recovery_quarantine": {
                                         **quarantine_summary, "in_backup": len(quarantine_extracted),
                                     },
@@ -471,15 +518,21 @@ class RestoreCoordinator:
 
                     # Invalidação compulsória da sessão do operador
                     SessionContext.clear()
+                    adopted_sheet = self._adopt_recovery_key(phrase_key)
 
                     return RestoreResultDTO(
                         success=True,
+                        adopted_recovery_sheet=adopted_sheet,
                         message=(
                             "Cópia restaurada em modo de consulta. Novos lançamentos e sincronização estão "
                             "bloqueados até recuperação coordenada com as outras estações. "
                             "Preserve a cópia de emergência criada antes da restauração."
                             if recovery_required
                             else "Cópia de segurança restaurada com sucesso e validada integralmente."
+                        ) + (
+                            f"\n\nAs próximas cópias deste computador também ficam protegidas pela folha "
+                            f"de recuperação {adopted_sheet}."
+                            if adopted_sheet else ""
                         ),
                         restored_at_local=now_local_str,
                         backup_date=format_backup_datetime(metadata.get("created_at_local", "")),

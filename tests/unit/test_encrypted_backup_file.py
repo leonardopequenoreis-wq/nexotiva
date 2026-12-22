@@ -1,7 +1,7 @@
 # Copyright 2026 Leonardo Pequeno Reis
 # SPDX-License-Identifier: Apache-2.0
 
-"""Cifra em blocos da cópia de segurança, etapa 1 (decisões B1 a B5, 22/12/2026).
+"""Cifra em blocos da cópia de segurança (decisões B1 a B5, 22/12/2026).
 
 Só dados sintéticos. O custo do ``scrypt`` cai para o mínimo aceito, exceto no teste do valor padrão.
 """
@@ -59,7 +59,7 @@ def _assert_refused(tmp_path, content, recovery, error=BackupDecryptionError, ma
     assert not out.exists()  # nada parcial fica no disco
 
 
-@pytest.mark.parametrize("size", [0, 1, CHUNK_BYTES - 1, CHUNK_BYTES, CHUNK_BYTES + 1, 2 * CHUNK_BYTES])
+@pytest.mark.parametrize("size", [0, 1, CHUNK_BYTES - 5, CHUNK_BYTES - 4, CHUNK_BYTES - 3, CHUNK_BYTES, 2 * CHUNK_BYTES - 4])
 def test_round_trip_at_block_boundaries(tmp_path, recovery, size):
     source, target, out = tmp_path / "a", tmp_path / "b", tmp_path / "c"
     source.write_bytes(secrets.token_bytes(size))
@@ -240,3 +240,27 @@ def test_header_refuses_expensive_or_ambiguous_variants(sealed):
             parse_header(variant)
     with pytest.raises(InvalidBackupArchiveError, match="versão mais nova"):
         parse_header(raw.replace(b'"version":1', b'"version":2'))
+
+
+@pytest.mark.parametrize("size", [0, 200, enc.MAX_SUMMARY_BYTES])
+def test_summary_is_read_without_opening_the_rest(tmp_path, recovery, size):
+    source, target, out = tmp_path / "a", tmp_path / "b", tmp_path / "c"
+    source.write_bytes(secrets.token_bytes(2 * CHUNK_BYTES))
+    summary = secrets.token_bytes(size)
+    enc.encrypt_file(source, target, recovery, summary=summary)
+    enc.decrypt_file(target, out, recovery)
+    assert out.read_bytes() == source.read_bytes()  # o resumo não entra no conteúdo
+
+    prelude, blocks = _split(target)
+    target.write_bytes(prelude + blocks[0] + b"".join(b"\x00" * len(b) for b in blocks[1:]))
+    assert enc.read_summary(target, recovery) == summary
+    target.write_bytes(prelude + b"\x00" * SEALED_BLOCK)
+    with pytest.raises(BackupDecryptionError):
+        enc.read_summary(target, recovery)
+
+
+def test_summary_size_is_limited(tmp_path, recovery):
+    (tmp_path / "a").write_bytes(b"x")
+    with pytest.raises(ValidationError, match="resumo"):
+        enc.encrypt_file(tmp_path / "a", tmp_path / "b", recovery, summary=b"x" * (enc.MAX_SUMMARY_BYTES + 1))
+    assert not (tmp_path / "b").exists()
