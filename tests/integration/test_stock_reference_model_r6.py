@@ -17,6 +17,7 @@ from uuid import uuid4
 
 import pytest
 
+from coopera.application.books_check_service import BooksCheckService
 from coopera.application.dtos import (
     CustodyAuthorizationCreateDTO,
     InventoryMovementCreateDTO,
@@ -340,4 +341,6 @@ def test_every_kilo_is_in_exactly_one_place(db_session, seed):
         model.history.append(f"[semente {seed}, passo {step}] {name}")
         getattr(model, name)()
         model.compare()
+    check = BooksCheckService().run()
+    assert check.problems == 0, check.as_text()
     assert model.refused >= 5  # o sorteio também tentou o que não pode

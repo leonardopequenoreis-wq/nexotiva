@@ -58,6 +58,7 @@ Este arquivo resume, para quem usa o Nexotiva, o que muda em cada versão e o qu
 - Correção: a **Auditoria** mostra valores e quantidades no formato brasileiro. Antes, 500,25 kg aparecia como 500.250.
 - Correção: o formulário de colheita não apaga mais o total digitado e pergunta quando o total não bate com quantidade × preço. O de lançamento pergunta antes de fechar com dados não gravados.
 - Correção: editar um custo não desfaz mais a ligação dele com o lançamento de caixa.
+- Auditoria ganha **Conferir Números**: o programa refaz as contas gravadas a partir dos registros e aponta o que não fecha, sem alterar nada.
 
 ## [0.9.4] — dezembro de 2026
 
