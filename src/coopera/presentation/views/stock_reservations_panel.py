@@ -45,7 +45,10 @@ from coopera.domain.exceptions import CooperaDomainError
 from coopera.domain.value_objects import Permission, StockReservationStatus
 from coopera.presentation.components.action_state import set_action_state
 from coopera.presentation.components.empty_state import EmptyState
-from coopera.presentation.components.responsive_layout import make_dialog_scrollable
+from coopera.presentation.components.responsive_layout import (
+    keep_rows_visible,
+    make_dialog_scrollable,
+)
 from coopera.presentation.components.table_utils import (
     configure_responsive_table,
     finalize_table_display,
@@ -270,6 +273,7 @@ class StockReservationsPanel(QWidget):
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.verticalHeader().setVisible(False)
         self.table.itemSelectionChanged.connect(self._update_actions)
+        keep_rows_visible(self.table, 4)
         layout.addWidget(self.table, 1)
 
         self.empty_state = EmptyState(

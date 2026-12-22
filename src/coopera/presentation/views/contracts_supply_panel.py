@@ -52,7 +52,9 @@ from coopera.domain.value_objects import ContractStatus, Permission, SaleStatus
 from coopera.presentation.components.action_state import set_action_state
 from coopera.presentation.components.responsive_layout import (
     install_responsive_dialog_fit,
+    keep_rows_visible,
     make_dialog_scrollable,
+    scrollable_page_layout,
 )
 from coopera.presentation.components.searchable_combo import (
     configure_searchable_combo,
@@ -62,6 +64,7 @@ from coopera.presentation.components.table_utils import (
     configure_responsive_table,
     finalize_table_display,
 )
+from coopera.presentation.components.wrapping_bar import WrappingBar
 from coopera.presentation.styles.palette import palette
 from coopera.utils.formatting import format_date, format_quantity
 from coopera.utils.validators import parse_decimal, parse_quantity
@@ -548,11 +551,11 @@ class ContractsSupplyPanel(QWidget):
         self._init_ui()
 
     def _init_ui(self) -> None:
-        layout = QVBoxLayout(self)
+        layout = scrollable_page_layout(self)
         layout.setContentsMargins(10, 10, 10, 10)
         layout.setSpacing(8)
 
-        bar = QHBoxLayout()
+        bar = WrappingBar()
         bar.setSpacing(8)
         bar.addWidget(QLabel("Situação:"))
         self.status_combo = QComboBox()
@@ -570,7 +573,7 @@ class ContractsSupplyPanel(QWidget):
         self.btn_new_contract.clicked.connect(self._on_new_contract)
         bar.addWidget(self.btn_new_contract)
 
-        self.btn_link_sale = QPushButton("Vincular Venda")
+        self.btn_link_sale = QPushButton("Vincular Venda", self)
         self.btn_link_sale.setObjectName("secondaryBtn")
         self.btn_link_sale.setAccessibleName("Vincular venda ao item de contrato selecionado")
         self.btn_link_sale.setToolTip(
@@ -614,6 +617,7 @@ class ContractsSupplyPanel(QWidget):
         self.table_contracts.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self.table_contracts.verticalHeader().setVisible(False)
         self.table_contracts.itemSelectionChanged.connect(self._on_contract_selected)
+        keep_rows_visible(self.table_contracts, 3)
         layout.addWidget(self.table_contracts, 2)
 
         lbl_items = QLabel("Itens do contrato selecionado: saldos pela entrega aceita")
@@ -642,6 +646,7 @@ class ContractsSupplyPanel(QWidget):
         self.table_items.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self.table_items.verticalHeader().setVisible(False)
         self.table_items.itemSelectionChanged.connect(self._update_buttons)
+        keep_rows_visible(self.table_items, 2)
         layout.addWidget(self.table_items, 1)
 
         lbl_bal = QLabel("Balanço de Oferta (próximos 90 dias): Contratado × Previsto × Recebido")
@@ -663,6 +668,7 @@ class ContractsSupplyPanel(QWidget):
         self.table_balance.setAlternatingRowColors(True)
         self.table_balance.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table_balance.verticalHeader().setVisible(False)
+        keep_rows_visible(self.table_balance, 2)
         layout.addWidget(self.table_balance, 1)
 
     def _selected_contract(self) -> CommercialContractDTO | None:

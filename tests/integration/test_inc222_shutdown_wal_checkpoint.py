@@ -12,6 +12,7 @@ from __future__ import annotations
 import shutil
 import sqlite3
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import text
@@ -110,6 +111,12 @@ class _FakeApp:
         self.exec_calls += 1
         return 7
 
+    def styleSheet(self) -> str:  # noqa: N802
+        return ""
+
+    def setStyleSheet(self, _css: str) -> None:  # noqa: N802
+        pass
+
 
 class _FakeWindow:
     authenticate_result = True
@@ -137,6 +144,7 @@ def test_run_desktop_app_always_closes_database(monkeypatch, authenticated: bool
     monkeypatch.setattr(app_module, "is_first_installation", lambda: False)
     monkeypatch.setattr(app_module, "check_schema_compatibility", lambda: None)
     monkeypatch.setattr(app_module, "build_application_services", lambda: object())
+    monkeypatch.setattr(app_module, "_show_opening_notice", lambda _app: SimpleNamespace(close=lambda: None))
     monkeypatch.setattr(app_module, "MainWindow", window_cls)
     monkeypatch.setattr(app_module, "shutdown_database", lambda: calls.append("shutdown") or True)
 
@@ -150,7 +158,7 @@ def test_run_desktop_app_closes_database_even_when_exec_raises(monkeypatch):
 
     calls: list[str] = []
 
-    class _BoomApp:
+    class _BoomApp(_FakeApp):
         def exec(self) -> int:
             raise RuntimeError("falha simulada no laço de eventos")
 
@@ -158,6 +166,7 @@ def test_run_desktop_app_closes_database_even_when_exec_raises(monkeypatch):
     monkeypatch.setattr(app_module, "is_first_installation", lambda: False)
     monkeypatch.setattr(app_module, "check_schema_compatibility", lambda: None)
     monkeypatch.setattr(app_module, "build_application_services", lambda: object())
+    monkeypatch.setattr(app_module, "_show_opening_notice", lambda _app: SimpleNamespace(close=lambda: None))
     monkeypatch.setattr(app_module, "MainWindow", _FakeWindow)
     monkeypatch.setattr(app_module, "shutdown_database", lambda: calls.append("shutdown") or True)
 

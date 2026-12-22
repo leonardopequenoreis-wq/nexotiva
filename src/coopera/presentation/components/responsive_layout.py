@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QFrame,
     QLayout,
     QScrollArea,
+    QTableWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -139,6 +140,68 @@ class DialogScrollArea(QScrollArea):
             hint = content.sizeHint()
             return QSize(hint.width() + 18, hint.height() + 4)
         return super().sizeHint()
+
+
+class _PageBody(QWidget):
+    """Conteúdo de uma tela: só pede rolagem quando nem a altura mínima dos componentes cabe."""
+
+    def heightForWidth(self, width: int) -> int:  # noqa: N802
+        layout = self.layout()
+        if layout is None:
+            return -1
+        margins = layout.contentsMargins()
+        inner = width - margins.left() - margins.right()
+        items = [layout.itemAt(i) for i in range(layout.count())]
+        # Mesma conta do QVBoxLayout ao distribuir a altura: o item que quebra linha recebe a altura
+        # inteira do texto; os demais (tabelas) podem encolher até o mínimo.
+        heights = [
+            item.heightForWidth(inner) if item.hasHeightForWidth() else item.minimumSize().height()
+            for item in items
+            if not item.isEmpty()
+        ]
+        gaps = max(layout.spacing(), 0) * max(len(heights) - 1, 0)
+        return sum(heights) + gaps + margins.top() + margins.bottom()
+
+
+class CompactTableWidget(QTableWidget):
+    """Tabela que não pede mais altura que a mínima; cresce só com o espaço que sobra na tela."""
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return QSize(super().sizeHint().width(), self.minimumHeight())
+
+
+def scrollable_page_layout(page: QWidget) -> QVBoxLayout:
+    """Cria o layout vertical de uma tela dentro de uma área rolável e o devolve para preenchimento.
+
+    Em janelas grandes nada muda; em telas baixas a página rola, em vez de espremer tabelas e botões.
+    """
+    outer = QVBoxLayout(page)
+    outer.setContentsMargins(0, 0, 0, 0)
+    scroll = QScrollArea(page)
+    scroll.setObjectName("pageScrollArea")
+    scroll.setWidgetResizable(True)
+    scroll.setFrameShape(QFrame.Shape.NoFrame)
+    # Fora da ordem do Tab: a área rola sozinha até o campo que recebe o foco.
+    scroll.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+    scroll.viewport().setObjectName("pageScrollViewport")
+    body = _PageBody(scroll)
+    body.setObjectName("pageScrollBody")
+    scroll.setStyleSheet(
+        "QScrollArea#pageScrollArea { background: transparent; border: none; }"
+        "QWidget#pageScrollViewport, QWidget#pageScrollBody { background: transparent; }"
+    )
+    layout = QVBoxLayout(body)
+    scroll.setWidget(body)
+    outer.addWidget(scroll)
+    return layout
+
+
+def keep_rows_visible(table: QTableWidget, rows: int) -> None:
+    """Reserva altura para o cabeçalho, ``rows`` linhas e a barra de rolagem horizontal."""
+    row_height = table.verticalHeader().defaultSectionSize()
+    # 44 px é o cabeçalho com o tema aplicado; na abertura a tela é montada antes do tema.
+    header_height = max(table.horizontalHeader().sizeHint().height(), 44)
+    table.setMinimumHeight(header_height + rows * row_height + 14)
 
 
 class _ScreenFitFilter(QObject):

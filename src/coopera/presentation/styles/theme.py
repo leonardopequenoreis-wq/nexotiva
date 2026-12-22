@@ -19,6 +19,7 @@ def get_application_stylesheet(theme: ThemeSpec = ACTIVE_THEME) -> str:
     t = theme.typography
     r = theme.radius
     check_icon = (get_presentation_assets_dir() / "icons" / "check_on_brand.svg").as_posix()
+    chevron_icon = (get_presentation_assets_dir() / "icons" / "chevron_down.svg").as_posix()
 
     return f"""
     /* Estilo Geral da Aplicação (piso mínimo 12 px; base 13 px) */
@@ -257,6 +258,20 @@ def get_application_stylesheet(theme: ThemeSpec = ACTIVE_THEME) -> str:
         min-width: 96px;
     }}
 
+    /* Botão da lista sem moldura própria: a do Qt deixava um traço cinza no canto da caixa. */
+    QComboBox::drop-down, QDateEdit::drop-down {{
+        subcontrol-origin: padding;
+        subcontrol-position: center right;
+        width: 22px;
+        border: none;
+        background: transparent;
+    }}
+    QComboBox::down-arrow, QDateEdit::down-arrow {{
+        image: url("{chevron_icon}");
+        width: 12px;
+        height: 12px;
+    }}
+
     QLineEdit:focus, QDateEdit:focus, QComboBox:focus, QTextEdit:focus,
     QPlainTextEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus {{
         border: 2px solid {c.border_focus};
@@ -331,16 +346,42 @@ def get_application_stylesheet(theme: ThemeSpec = ACTIVE_THEME) -> str:
     /* Scrollbars Limpas */
     QScrollBar:vertical {{
         background: {c.bg_main};
-        width: 8px;
+        width: 10px;
+        margin: 0;
         border: none;
     }}
-    QScrollBar::handle:vertical {{
-        background: {c.border};
-        min-height: 20px;
-        border-radius: 4px;
+    QScrollBar:horizontal {{
+        background: {c.bg_main};
+        height: 10px;
+        margin: 0;
+        border: none;
     }}
-    QScrollBar::handle:vertical:hover {{
-        background: {c.text_muted};
+    /* A alça usa a cor das bordas de controle (contraste >= 3:1): em cinza-claro ninguém percebia
+       que o menu e as tabelas continuavam para baixo. */
+    QScrollBar::handle:vertical {{
+        background: {c.border_control};
+        min-height: 28px;
+        margin: 1px 2px;
+        border-radius: 3px;
+    }}
+    QScrollBar::handle:horizontal {{
+        background: {c.border_control};
+        min-width: 28px;
+        margin: 2px 1px;
+        border-radius: 3px;
+    }}
+    QScrollBar::handle:hover {{
+        background: {c.text_secondary};
+    }}
+    /* Sem estas regras o Qt desenha o trilho pontilhado e os botões antigos nas pontas. */
+    QScrollBar::add-page, QScrollBar::sub-page {{
+        background: transparent;
+    }}
+    QScrollBar::add-line, QScrollBar::sub-line {{
+        width: 0;
+        height: 0;
+        border: none;
+        background: transparent;
     }}
 
     /* Abas: a selecionada em destaque (#0F7566, texto branco, linha escura embaixo); as outras

@@ -49,11 +49,16 @@ from coopera.domain.value_objects import (
     Permission,
 )
 from coopera.presentation.components.action_state import set_action_state
-from coopera.presentation.components.responsive_layout import make_dialog_scrollable
+from coopera.presentation.components.responsive_layout import (
+    keep_rows_visible,
+    make_dialog_scrollable,
+    scrollable_page_layout,
+)
 from coopera.presentation.components.table_utils import (
     configure_responsive_table,
     finalize_table_display,
 )
+from coopera.presentation.components.wrapping_bar import WrappingBar
 from coopera.presentation.styles.palette import palette
 from coopera.utils.formatting import format_currency, format_member_display
 from coopera.utils.validators import parse_percent
@@ -157,11 +162,14 @@ class ContributionPolicyDialog(QDialog):
         btn_bar = QHBoxLayout()
         btn_bar.addStretch(1)
         self.btn_cancel = QPushButton("Cancelar")
+        self.btn_cancel.setAutoDefault(False)
         self.btn_cancel.setObjectName("secondaryBtn")
         self.btn_cancel.clicked.connect(self.reject)
         btn_bar.addWidget(self.btn_cancel)
 
         self.btn_save = QPushButton("Salvar Política")
+
+        self.btn_save.setAutoDefault(False)
         self.btn_save.setObjectName("primaryBtn")
         self.btn_save.clicked.connect(self._on_save)
         btn_bar.addWidget(self.btn_save)
@@ -235,7 +243,7 @@ class ContributionPolicyPanel(QWidget):
         self._init_ui()
 
     def _init_ui(self) -> None:
-        layout = QVBoxLayout(self)
+        layout = scrollable_page_layout(self)
         layout.setContentsMargins(10, 10, 10, 10)
         layout.setSpacing(10)
 
@@ -266,7 +274,7 @@ class ContributionPolicyPanel(QWidget):
         layout.addWidget(self.status_banner)
 
         # Barra de ações de políticas
-        action_bar = QHBoxLayout()
+        action_bar = WrappingBar()
         action_bar.setSpacing(8)
 
         self.btn_new_policy = QPushButton("+ Nova Política")
@@ -324,6 +332,7 @@ class ContributionPolicyPanel(QWidget):
         self.policies_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.policies_table.verticalHeader().setVisible(False)
         self.policies_table.itemSelectionChanged.connect(self._update_action_states)
+        keep_rows_visible(self.policies_table, 3)
         layout.addWidget(self.policies_table, 1)
 
         # Tabela 2: Apurações históricas (snapshots imutáveis)
@@ -354,6 +363,7 @@ class ContributionPolicyPanel(QWidget):
         self.assessments_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.assessments_table.verticalHeader().setVisible(False)
         self.assessments_table.itemSelectionChanged.connect(self._update_action_states)
+        keep_rows_visible(self.assessments_table, 3)
         layout.addWidget(self.assessments_table, 1)
 
     def _get_selected_policy(self) -> ContributionPolicyDTO | None:

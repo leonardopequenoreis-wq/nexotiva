@@ -1,7 +1,7 @@
 # Copyright 2026 Leonardo Pequeno Reis
 # SPDX-License-Identifier: Apache-2.0
 
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 import pytest
@@ -91,3 +91,20 @@ def test_old_inventory_projection_keeps_its_hash_when_columns_are_added():
     ) == jcs_canonical_bytes(
         project_sync_payload("InventoryMovement", after),
     )
+
+
+def test_history_follows_the_date_shown_on_screen(db_session):
+    """Entrada lançada depois, com data antiga, fica no lugar da data dela; no mesmo dia vale o registro."""
+    products = ProductRepository(session=db_session)
+    seed_synthetic_products(products)
+    product = products.list_all()[0]
+    repo = InventoryRepository(session=db_session)
+    recorded = datetime(2026, 12, 20, 12, tzinfo=UTC)
+    for minute, (note, day) in enumerate(
+        [("dia 15", date(2026, 12, 15)), ("sem data", None), ("dia 1", date(2026, 12, 1)), ("dia 15, depois", date(2026, 12, 15))]
+    ):
+        repo.add_movement(InventoryMovement(
+            product_id=product.id, quantity=Decimal("1.000"), unit="kg", movement_date=day, notes=note,
+            created_at=recorded + timedelta(minutes=minute),
+        ))
+    assert [m.notes for m in repo.list_movements(product_id=product.id)] == ["sem data", "dia 15, depois", "dia 15", "dia 1"]

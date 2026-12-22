@@ -49,11 +49,16 @@ from coopera.domain.value_objects import PaymentMethod, PaymentStatus, Permissio
 from coopera.presentation.components.action_state import set_action_state
 from coopera.presentation.components.brand_logo import load_sidebar_icon
 from coopera.presentation.components.money_date import guard_money_date
+from coopera.presentation.components.responsive_layout import (
+    keep_rows_visible,
+    scrollable_page_layout,
+)
 from coopera.presentation.components.stat_card import StatCard
 from coopera.presentation.components.table_utils import (
     configure_responsive_table,
     finalize_table_display,
 )
+from coopera.presentation.components.wrapping_bar import WrappingBar
 from coopera.presentation.dialogs.buyer_dialog import BuyerDialog
 from coopera.presentation.dialogs.sale_deliveries_dialog import SaleDeliveriesDialog
 from coopera.presentation.dialogs.sale_dialog import SaleDialog
@@ -148,7 +153,7 @@ class SalesView(QWidget):
             self.tabs = QTabWidget()
             self.tabs.setAccessibleName("Abas do módulo de comercialização")
             sales_tab = QWidget()
-            layout = QVBoxLayout(sales_tab)
+            layout = scrollable_page_layout(sales_tab)
             layout.setContentsMargins(10, 10, 10, 10)
             layout.setSpacing(10)
         else:
@@ -195,7 +200,7 @@ class SalesView(QWidget):
         layout.addLayout(filter_bar)
 
         # Linha 2: Ações (evita esmagamento em 980x620)
-        action_bar = QHBoxLayout()
+        action_bar = WrappingBar()
         action_bar.setSpacing(6)
 
         self.btn_new_sale = QPushButton("+ Nova Venda")
@@ -219,7 +224,7 @@ class SalesView(QWidget):
         self.btn_register_payment.clicked.connect(self._open_register_payment_dialog)
         action_bar.addWidget(self.btn_register_payment)
 
-        self.btn_deliveries = QPushButton("Entregas")
+        self.btn_deliveries = QPushButton("Entregas", self)
         self.btn_deliveries.setObjectName("secondaryBtn")
         self.btn_deliveries.setAccessibleName("Abrir entregas parciais e devoluções da venda selecionada")
         self.btn_deliveries.setToolTip("Registrar entregas parciais e devoluções da venda selecionada")
@@ -299,6 +304,7 @@ class SalesView(QWidget):
         self.table.verticalHeader().setVisible(False)
         self.table.itemSelectionChanged.connect(self._update_action_buttons)
 
+        keep_rows_visible(self.table, 4)
         layout.addWidget(self.table)
         self.empty_sales = QLabel()
         layout.addWidget(self.empty_sales)

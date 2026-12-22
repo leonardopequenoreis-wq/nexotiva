@@ -1315,7 +1315,7 @@ def test_r4_04_r4_07_and_claude_r4_03_identity_fail_closed_cpython_license_and_m
     from PySide6.QtWidgets import QApplication
 
     from coopera.domain.exceptions import SyncCausalError
-    from coopera.presentation.views.backup_view import _NonClosableProgressDialog
+    from coopera.presentation.components.background_task import NonClosableProgressDialog
     from coopera.utils.device import get_or_create_device_id
 
     # R4-04: banco existente mas corrompido/ilegível bloqueia regeneração silenciosa do device_id
@@ -1339,7 +1339,7 @@ def test_r4_04_r4_07_and_claude_r4_03_identity_fail_closed_cpython_license_and_m
     # Claude R4-03: modal de progresso ignora reject() até allow_close=True
     os.environ["QT_QPA_PLATFORM"] = "offscreen"
     _app = QApplication.instance() or QApplication(sys.argv)
-    modal = _NonClosableProgressDialog("Restaurando...", None, 0, 0)
+    modal = NonClosableProgressDialog("Restaurando...", None, 0, 0)
     try:
         modal.show()
         modal.reject()

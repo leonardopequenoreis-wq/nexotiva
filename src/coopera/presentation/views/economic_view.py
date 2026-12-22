@@ -25,6 +25,10 @@ from coopera.application.economic_indicators_service import (
     describe_break_even_split,
 )
 from coopera.presentation.components.brand_logo import load_sidebar_icon
+from coopera.presentation.components.responsive_layout import (
+    keep_rows_visible,
+    scrollable_page_layout,
+)
 from coopera.presentation.components.stat_card import StatCard
 from coopera.presentation.components.table_utils import (
     configure_responsive_table,
@@ -72,7 +76,7 @@ class EconomicView(QWidget):
     # ------------------------------------------------------------------
 
     def _init_ui(self) -> None:
-        layout = QVBoxLayout(self)
+        layout = scrollable_page_layout(self)
         layout.setContentsMargins(16, 14, 16, 16)
         layout.setSpacing(14)
 
@@ -201,6 +205,7 @@ class EconomicView(QWidget):
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.verticalHeader().setVisible(False)
+        keep_rows_visible(self.table, 4)
         layout.addWidget(self.table)
 
         self.empty_state_label = QLabel(

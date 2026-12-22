@@ -25,6 +25,10 @@ from coopera.application.session_context import SessionContext
 from coopera.domain.value_objects import Permission
 from coopera.presentation.components.action_state import set_action_state
 from coopera.presentation.components.empty_state import EmptyState
+from coopera.presentation.components.responsive_layout import (
+    keep_rows_visible,
+    scrollable_page_layout,
+)
 from coopera.presentation.components.stat_card import StatCard
 from coopera.presentation.components.table_utils import (
     configure_responsive_table,
@@ -48,7 +52,7 @@ class DashboardView(QWidget):
         self._init_ui()
 
     def _init_ui(self) -> None:
-        main_layout = QVBoxLayout(self)
+        main_layout = scrollable_page_layout(self)
         main_layout.setContentsMargins(16, 14, 16, 16)
         main_layout.setSpacing(14)
 
@@ -177,6 +181,7 @@ class DashboardView(QWidget):
         self.tx_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.tx_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.tx_table.verticalHeader().setVisible(False)
+        keep_rows_visible(self.tx_table, 4)
         tx_box.addWidget(self.tx_table, 1)
 
         self.tx_empty_state = EmptyState(
@@ -211,6 +216,7 @@ class DashboardView(QWidget):
         self.mem_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.mem_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.mem_table.verticalHeader().setVisible(False)
+        keep_rows_visible(self.mem_table, 4)
         mem_box.addWidget(self.mem_table, 1)
 
         self.mem_empty_state = EmptyState(

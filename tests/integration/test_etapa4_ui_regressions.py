@@ -340,8 +340,12 @@ def test_e4_04_layouts_fit_980x620_and_sale_dialog_height_compact(window):
     # Relatórios: sem rolagem horizontal em 980x620
     window._on_navigate("reports")
     QApplication.processEvents()
-    rep_scroll = window.view_reports.findChild(QScrollArea)
-    assert rep_scroll is not None
+    pages = window.view_reports.findChildren(QScrollArea)
+    # A tela tem a área própria e a de cada painel embutido (pageScrollArea): nenhuma passa da largura.
+    for area in pages:
+        if area.isVisible():
+            assert area.widget().width() <= area.viewport().width() + 2, area.objectName()
+    rep_scroll = next(area for area in pages if area.objectName() != "pageScrollArea")
     assert rep_scroll.horizontalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAlwaysOff
     assert rep_scroll.widget().width() <= rep_scroll.viewport().width() + 2
 

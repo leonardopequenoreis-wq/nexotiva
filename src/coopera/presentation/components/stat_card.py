@@ -78,7 +78,9 @@ class StatCard(QFrame):
         self.setObjectName("statCard")
         self.setFrameShape(QFrame.Shape.StyledPanel)
         self.setMinimumHeight(104)
-        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        # Minimum, e não Fixed: em janela estreita o título quebra linha e o cartão precisa crescer;
+        # com Fixed o texto era cortado e os cartões da mesma linha ficavam com alturas diferentes.
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         self.setAccessibleName(f"{title}: {value}")
         self.setToolTip(f"{title}: {value}")
 

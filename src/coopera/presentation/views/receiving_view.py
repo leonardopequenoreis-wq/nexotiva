@@ -41,6 +41,7 @@ from coopera.presentation.components.action_state import set_action_state
 from coopera.presentation.components.export_paths import default_export_path
 from coopera.presentation.components.responsive_layout import make_dialog_scrollable
 from coopera.presentation.components.table_utils import configure_responsive_table
+from coopera.presentation.components.wrapping_bar import WrappingBar
 from coopera.presentation.styles.palette import palette
 from coopera.presentation.views.logistics_panel import LogisticsPanel
 from coopera.presentation.views.quality_inspection_panel import QualityInspectionPanel
@@ -501,7 +502,7 @@ class ReceivingView(QWidget):
             )
             self.tabs.addTab(self.quality_panel, "Qualidade")
         self.tabs.currentChanged.connect(self._tab_changed)
-        actions = QHBoxLayout()
+        actions = WrappingBar()
         self.register = QPushButton("Registrar entrega")
         self.correct = QPushButton("Corrigir")
         self.confirm = QPushButton("Conferir")
@@ -517,7 +518,7 @@ class ReceivingView(QWidget):
             (self.reverse, self._reverse),
         ):
             button.clicked.connect(callback)
-            actions.addWidget(button)
+            actions.addWidget(button, 1)
         layout.addLayout(actions)
         self.filter = QComboBox()
         self.filter.setAccessibleName("Filtrar recebimentos")

@@ -166,7 +166,11 @@ class InventoryRepository(BaseRepository):
             else:
                 stmt = stmt.where(creation_test)
 
-        stmt = stmt.order_by(InventoryMovementModel.created_at.desc())
+        # Pela data que a tela mostra; a hora do registro só desempata movimentos do mesmo dia.
+        shown_date = func.coalesce(
+            InventoryMovementModel.movement_date, func.date(InventoryMovementModel.created_at, "localtime")
+        )
+        stmt = stmt.order_by(shown_date.desc(), InventoryMovementModel.created_at.desc())
         models = sess.execute(stmt).scalars().all()
         return [self._to_domain(m) for m in models]
 

@@ -45,11 +45,15 @@ from coopera.domain.device_identity import domain_error_title
 from coopera.domain.exceptions import CooperaDomainError
 from coopera.domain.value_objects import CustodyAuthorizationStatus, Permission
 from coopera.presentation.components.action_state import set_action_state
-from coopera.presentation.components.responsive_layout import make_dialog_scrollable
+from coopera.presentation.components.responsive_layout import (
+    keep_rows_visible,
+    make_dialog_scrollable,
+)
 from coopera.presentation.components.table_utils import (
     configure_responsive_table,
     finalize_table_display,
 )
+from coopera.presentation.components.wrapping_bar import WrappingBar
 from coopera.presentation.styles.palette import palette
 from coopera.utils.formatting import format_currency, format_member_display, format_quantity, plural
 from coopera.utils.validators import parse_decimal, parse_quantity
@@ -130,11 +134,14 @@ class CustodyAuthorizationDialog(QDialog):
         btn_bar = QHBoxLayout()
         btn_bar.addStretch(1)
         self.btn_cancel = QPushButton("Cancelar")
+        self.btn_cancel.setAutoDefault(False)
         self.btn_cancel.setObjectName("secondaryBtn")
         self.btn_cancel.clicked.connect(self.reject)
         btn_bar.addWidget(self.btn_cancel)
 
         self.btn_save = QPushButton("Autorizar Liberação")
+
+        self.btn_save.setAutoDefault(False)
         self.btn_save.setObjectName("primaryBtn")
         self.btn_save.clicked.connect(self._on_save)
         btn_bar.addWidget(self.btn_save)
@@ -205,7 +212,7 @@ class CustodyAuthorizationsPanel(QWidget):
         layout.setContentsMargins(10, 10, 10, 10)
         layout.setSpacing(10)
 
-        action_bar = QHBoxLayout()
+        action_bar = WrappingBar()
         action_bar.setSpacing(8)
 
         self.btn_new_auth = QPushButton("+ Autorizar Liberação")
@@ -221,7 +228,7 @@ class CustodyAuthorizationsPanel(QWidget):
         self.btn_revoke.clicked.connect(self.revoke_selected)
         action_bar.addWidget(self.btn_revoke)
 
-        self.btn_fix_price = QPushButton("Fixar Preço")
+        self.btn_fix_price = QPushButton("Fixar Preço", self)
         self.btn_fix_price.setObjectName("secondaryBtn")
         self.btn_fix_price.setAccessibleName("Registrar fixação posterior de preço da autorização")
         self.btn_fix_price.setEnabled(False)
@@ -259,6 +266,7 @@ class CustodyAuthorizationsPanel(QWidget):
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.verticalHeader().setVisible(False)
         self.table.itemSelectionChanged.connect(self._update_actions)
+        keep_rows_visible(self.table, 4)
         layout.addWidget(self.table, 1)
 
         self.status_bar = QLabel("Nenhuma autorização carregada.")
