@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Aviso de operação já feita depois de uma queda (4/12/2026).
 
 Uma queda logo depois da confirmação no banco deixa o recomeço (ou a adesão/readesão) feito, mas

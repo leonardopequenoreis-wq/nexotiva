@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Descartar de uma vez o que espera um registro recusado (incremento 75, 6/12/2026).
 
 Decisão do responsável pelo produto ("Descartar todas de uma vez"), que resolve a DECISÃO PENDENTE do

@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Tokens centralizados do Design System Nexotiva (NEX-BRAND-001 v0.2 / NEX-BRAND-002 v0.1).
 
 Decisões vinculantes implementadas:

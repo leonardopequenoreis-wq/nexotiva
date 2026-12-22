@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Add price_fixations, quality_inspections, and cooperative_feature_profiles tables (Trilha C: F08 / F13 / CND13).
 
 Revision ID: 018_price_fixation_quality_and_profiles

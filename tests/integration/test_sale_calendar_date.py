@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Data da venda vale como foi escrita (incremento 67, 6/12/2026).
 
 Decisão do responsável pelo produto ("Data como escrita"): sem migração, a coluna ``sales.sale_date``

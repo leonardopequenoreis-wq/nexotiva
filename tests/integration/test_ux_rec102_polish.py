@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes do Incremento 103: correção dos 5 achados de UX da avaliação v0.9.1-rec.102.
 
 Cobre:

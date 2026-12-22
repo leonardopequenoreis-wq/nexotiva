@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 219 — decisões A1 a A4 de 20/12/2026 (Nexotiva_Decisoes_Pendentes_2026-12-20).
 
 A1 "Criar a baixa junto": venda nova "Pago Integralmente" grava uma baixa do total no livro, sem

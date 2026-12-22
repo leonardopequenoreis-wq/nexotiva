@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """A02 (Inc 123): dados dos esquemas 013-018 ficam só na estação, e adesão/readesão são travadas.
 
 Decisão do responsável pelo produto (9/12/2026, "Só na estação + trava" e "Aviso na tela"):

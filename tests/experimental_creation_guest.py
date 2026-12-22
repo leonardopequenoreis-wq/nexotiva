@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Liga prova suspensa ao token do processo lançador retido na sessão descartável.
 
 Não é CLI nem faz limpeza; o chamador deve tratar diagnóstico e contenção.

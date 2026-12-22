@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 from dataclasses import replace
 from datetime import date
 from decimal import Decimal

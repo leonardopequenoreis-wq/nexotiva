@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Fuzzing (Atheris) dos validadores e formatadores de CPF e CNPJ.
 
 Propriedades conferidas para qualquer texto de entrada:

@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Coordenador centralizado de mutações locais e transição de cabeças causais v0.9 (LocalSyncMutationCoordinator).
 
 Garante a atomicidade do conjunto:

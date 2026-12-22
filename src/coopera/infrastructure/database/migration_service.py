@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Serviço de gerenciamento e verificação do ciclo de vida de esquema do banco de dados (Alembic).
 
 Garante que o Alembic seja a autoridade exclusiva de esquema em produção.

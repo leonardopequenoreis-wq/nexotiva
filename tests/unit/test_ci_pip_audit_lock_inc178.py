@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 178 — a SCA da CI audita as versões exatas do lock (C-10 da rodada 4 de auditoria).
 
 Antes, o ``pip-audit`` recebia as faixas ``>=`` do ``pyproject.toml`` e resolvia as versões mais novas

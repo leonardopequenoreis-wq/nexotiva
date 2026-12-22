@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Decisão D3 (21/12/2026, rodada 5, R5-02): compensar o estorno duplicado no caixa.
 
 Quando a mesma baixa é estornada em duas estações antes da troca de pacotes, cada uma lança a sua

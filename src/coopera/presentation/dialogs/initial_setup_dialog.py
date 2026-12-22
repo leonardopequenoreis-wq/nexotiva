@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Diálogo de configuração inicial e cadastro do primeiro Administrador da Nexotiva.
 
 Exibido exclusivamente em instalações novas (onde nenhum usuário jamais foi cadastrado).

@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Transporte autenticado por arquivos de intercâmbio .coopera-data (Protocolo COOPERA v0.9)."""
 
 import hashlib

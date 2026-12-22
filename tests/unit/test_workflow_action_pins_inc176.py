@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 176 — ações do GitHub fixadas por hash, com a versão exata ao lado, iguais em todo workflow.
 
 Decisão do responsável (13/12/2026, "Aplicar como Inc 176"): as atualizações do Dependabot

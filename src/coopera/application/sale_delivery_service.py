@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Serviço de Entregas Parciais e Devoluções de Venda (I3 — F24).
 
 Suporta contratos com entregas fracionadas (`SaleService.create_sale(..., defer_stock_exit=True)`)

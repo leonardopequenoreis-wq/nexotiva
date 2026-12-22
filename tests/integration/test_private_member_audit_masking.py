@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """A04b (Inc 119): a trilha de auditoria não revela vendas particulares a quem não tem a permissão.
 
 O registro continua existindo (a trilha não perde eventos), mas modalidade particular,

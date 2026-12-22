@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Limites físicos e estruturais antes da leitura do pacote de sincronização."""
 
 import zipfile

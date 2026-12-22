@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 153 — achado S05 da auditoria de segurança (11/12/2026): rejeição atômica do lote.
 
 Um lote com equívoco é recusado inteiro. Só a suspensão da origem fica gravada; os eventos

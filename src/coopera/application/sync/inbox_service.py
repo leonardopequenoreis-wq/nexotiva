@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Serviço de ingestão, custódia idempotente, detecção de equívoco e ACK (Protocolo COOPERA v0.9)."""
 
 import uuid

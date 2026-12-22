@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes de integração da fachada SyncManagementService e da tela headless SyncView."""
 
 from __future__ import annotations

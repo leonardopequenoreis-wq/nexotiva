@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Add commercial_contracts, commercial_contract_items, member_supply_commitments, collection_points, and collection_schedules tables (Trilha B: CND08 / CND09).
 
 Revision ID: 017_contracts_supply_and_collection_points

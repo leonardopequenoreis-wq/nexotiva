@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Uma palavra só para a "geração" da sincronização (B6, 6/12/2026).
 
 Decisão do responsável pelo produto, "Geração em tudo": os textos da Sincronização usam "geração",

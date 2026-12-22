@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Serviço de aplicação para gestão de operadores e perfis de acesso."""
 
 from datetime import UTC, datetime

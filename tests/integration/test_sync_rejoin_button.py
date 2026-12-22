@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Botão próprio para a readesão com troca dos dados (decisão "Botão separado", 4/12/2026).
 
 "Aderir com código" só fica ativo numa instalação sem sincronização, então a estação que ficou

@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Recomeço da sincronização numa geração nova depois de divergência (decisão de 4/12/2026).
 
 Divergência é haver duas versões diferentes com o mesmo número (origem, sequência). Quem guarda a

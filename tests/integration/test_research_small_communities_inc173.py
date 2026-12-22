@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 173 — extrator científico junta comunidades pequenas (quase-identificador).
 
 DECISÃO (13/12/2026, responsável pelo produto: "Agrupar abaixo de 5"): comunidade com menos de 5

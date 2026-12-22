@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Serviço de fachada da camada de aplicação para a tela SyncView (COOPERA v0.9).
 
 Isola completamente a camada de apresentação (PySide6) de sessões SQLAlchemy e

@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 170 — pasta de dados (N07 do Antigravity e N04 do segundo agente).
 
 DACL nula recusada; o diagnóstico avisa permissão ilegível, concessão a outra conta, atalho ou junção,

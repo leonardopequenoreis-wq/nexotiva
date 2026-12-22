@@ -1,3 +1,4 @@
+# Copyright 2026 Leonardo Pequeno Reis. SPDX-License-Identifier: Apache-2.0
 param([switch]$Independent)
 $ErrorActionPreference = 'Stop'
 . C:\pkg\repo\scripts\b01r_sandbox\00-guest-env.ps1

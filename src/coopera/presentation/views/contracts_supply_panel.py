@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Painel de Contratos Comerciais e Oferta dos Produtores (Trilha B — F23 / F29)."""
 
 from __future__ import annotations

@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes de concorrência para geração de sequence atômica e monotonicidade na outbox de sincronização."""
 
 import threading

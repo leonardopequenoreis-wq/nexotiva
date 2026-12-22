@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """A05 — telas (Inc 132): aceite do comprador e destino da recusa no diálogo de entregas da venda."""
 
 from __future__ import annotations

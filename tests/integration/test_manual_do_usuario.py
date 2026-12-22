@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """O manual do usuário acompanha o sistema (Inc 221).
 
 Os menus, os perfis e os números citados no manual são lidos do próprio código: um menu novo, uma

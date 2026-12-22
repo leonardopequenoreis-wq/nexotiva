@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Tela de gerenciamento de operadores e controle de acesso (COOPERA v0.7)."""
 
 from PySide6.QtCore import Qt

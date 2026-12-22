@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Suíte de verificação autônoma do módulo de validação lexical (Entrega 1).
 
 Executável autônomo baseado estritamente em unittest da biblioteca padrão.

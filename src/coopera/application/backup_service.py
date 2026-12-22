@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Serviço de aplicação para criação consistente de cópias de segurança (.coopera-backup).
 
 Utiliza a SQLite Online Backup API (sqlite3.Connection.backup) para gerar snapshots

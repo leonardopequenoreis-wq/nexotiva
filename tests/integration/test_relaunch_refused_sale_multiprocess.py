@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Roteiro de relançamento de uma venda recusada, ponta a ponta (incremento 72, 6/12/2026).
 
 Processos separados (base SQLite, identidade e keystore DPAPI próprios; as estações só trocam arquivos).

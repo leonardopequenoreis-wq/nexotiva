@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Harness versionado e parametrizado para ensaio ponta a ponta do controlador instalado B0.1-R.
 
 Este módulo documenta e torna reproduzível, a partir do próprio repositório, o fluxo

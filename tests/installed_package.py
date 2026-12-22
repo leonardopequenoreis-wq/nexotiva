@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Empacotamento, inventário real completo e verificação da instalação B0.1-R (C7).
 
 Vincula o manifesto assinado pelo provisionador ao fechamento completo dos artefatos

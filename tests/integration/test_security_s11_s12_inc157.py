@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 157 — achados S11 e S12 da auditoria de segurança (11/12/2026).
 
 S11: extrato bancário grande demais é recusado antes de ler/interpretar (tela e serviço), e a consulta

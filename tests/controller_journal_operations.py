@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Operações reais limitadas a alvos sacrificiais de uma prova descartável."""
 
 import ctypes

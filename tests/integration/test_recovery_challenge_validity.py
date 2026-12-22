@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Validade de um pedido de evidência de recuperação (B8, 7/12/2026).
 
 Decisão do responsável pelo produto, "Vale até a geração mudar": o pedido não expira por data

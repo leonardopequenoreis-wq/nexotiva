@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Simulação de UX — Jornada 08: Cópia de segurança e restauração (Inc 196).
 
 Percorre o caminho feliz completo (criação de backup, inspeção real do pacote

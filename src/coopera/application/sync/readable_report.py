@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Planilhas legíveis do recomeço e da readesão, para conferir e relançar à mão.
 
 Decisão do responsável pelo produto (5/12/2026, "Sim, faça a planilha"): situação e operação em

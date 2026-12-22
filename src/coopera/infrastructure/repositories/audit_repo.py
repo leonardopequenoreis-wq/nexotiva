@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Repositório para persistência da trilha de auditoria.
 
 API estritamente append-only na camada de aplicação para garantir rastreabilidade,

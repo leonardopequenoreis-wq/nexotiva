@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 212 — correções graves da revisão do PR #15 (saldo atestado).
 
 1. Reatestar depois de estornar um atestado não soma de novo as baixas que ficaram no livro: o

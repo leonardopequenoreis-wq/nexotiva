@@ -1,3 +1,4 @@
+# Copyright 2026 Leonardo Pequeno Reis. SPDX-License-Identifier: Apache-2.0
 $ErrorActionPreference = "Stop"
 $dir = $env:B01R_REPORT_DIR
 $sums = Join-Path $dir "SHA256SUMS.txt"

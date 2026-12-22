@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Driver de estação para ensaios multiprocesso de recuperação (somente dados sintéticos).
 
 Cada chamada é um processo novo do sistema operacional com diretório de dados, banco SQLite,

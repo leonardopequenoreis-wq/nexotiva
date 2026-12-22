@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 175 — a varredura numérica, agora sem SQL montado à mão, continua lendo o valor cru.
 
 Base SQLite em memória, só com dados sintéticos; só a tabela ``production_records`` existe, e

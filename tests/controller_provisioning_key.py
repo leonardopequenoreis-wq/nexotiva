@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Prova descartável de chave ES256 sob o token do controlador."""
 
 import ctypes

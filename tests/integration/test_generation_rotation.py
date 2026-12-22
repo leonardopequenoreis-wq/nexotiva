@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Divergência resolvida com nova geração (decisão do responsável pelo produto em 4/12/2026).
 
 R (restaurada) e P (par simulado em segundo arquivo SQLite). P devolve uma versão diferente de

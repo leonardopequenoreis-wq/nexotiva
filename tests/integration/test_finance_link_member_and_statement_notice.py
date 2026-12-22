@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes do Incremento 97: vínculo de cooperado em lançamentos existentes e nota de transparência no Extrato PDF.
 
 Cobre:

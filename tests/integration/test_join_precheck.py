@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Conferência antes de pedir nomes e arquivo em "Preparar adesão de estação" (incremento 59, 5/12/2026).
 
 Achado da conferência no exe11: a recusa (estação que já trocou dados) e a pergunta (código

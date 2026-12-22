@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Identificação persistente e imutável do dispositivo local (COOPERA v0.8).
 
 Garante que o identificador do nó (source_device_id) seja um UUID v4

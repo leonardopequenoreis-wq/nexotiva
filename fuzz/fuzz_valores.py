@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Fuzzing (Atheris) da leitura de valores monetários e quantidades digitados em pt-BR.
 
 Propriedades conferidas para qualquer texto de entrada:

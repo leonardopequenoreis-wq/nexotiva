@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Coleta de lixo do Python na thread principal do Qt (R5-01, 21/12/2026).
 
 Desliga a coleta automática, que rodaria em qualquer thread que alocasse memória, inclusive nas

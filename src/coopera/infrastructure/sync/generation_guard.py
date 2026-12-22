@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Proteção comum da linhagem causal, inclusive após restauração de cópia antiga."""
 
 from sqlalchemy import select

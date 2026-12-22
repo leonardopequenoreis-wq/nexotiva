@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 165: N01 da 3ª auditoria independente (12/12/2026) — a ordem das linhas não pode reidentificar.
 
 Antes, a aba ``Cooperados_Anonimizados`` saía na ordem alfabética do nome civil e ``COMUNIDADE-NN``

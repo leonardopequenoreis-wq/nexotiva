@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Simulação de UX — Jornada 09: Sincronização entre duas estações sintéticas (Inc 197).
 
 Monta duas estações sintéticas isoladas em arquivos SQLite separados (Estação

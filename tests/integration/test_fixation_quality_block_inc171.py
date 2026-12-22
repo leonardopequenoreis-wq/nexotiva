@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 171 — fixação de preço sobre lote com laudo reprovado (N12b do segundo agente).
 
 DECISÃO (13/12/2026, responsável pelo produto: "Bloquear como custódia"): a fixação de preço segue a

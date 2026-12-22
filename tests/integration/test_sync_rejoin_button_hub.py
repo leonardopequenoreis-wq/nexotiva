@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Botão de readesão desativado na estação principal (decisão D2, 5/12/2026).
 
 A readesão com troca dos dados é feita nas outras estações, com o pacote preparado na principal.

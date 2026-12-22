@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Preparação e conferência no Host do pacote de revisão da autoridade B0.1-R."""
 
 import argparse

@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 187 — A-N13 e B-N08 (rodada 3, ainda abertos na rodada 4).
 
 A-N13:

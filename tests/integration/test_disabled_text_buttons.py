@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Botão de texto desativado com aparência de desativado (incremento 54, 5/12/2026).
 
 Na conferência do exe9, o botão "Readesão com troca dos dados" desativado na estação principal

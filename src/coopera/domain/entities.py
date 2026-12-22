@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Entidades centrais do domínio COOPERA.
 
 Todas as entidades são preparadas para funcionamento offline-first e futura

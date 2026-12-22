@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inspeção experimental do mesmo handle de token usado pelo controlador.
 
 Não autentica o processo de origem nem cria ou autoriza processos.

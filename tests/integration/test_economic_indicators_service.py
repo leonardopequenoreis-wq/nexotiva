@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes de integração para EconomicIndicatorsService e conciliação histórica FIN-04."""
 
 import decimal

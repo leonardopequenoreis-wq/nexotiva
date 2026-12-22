@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Add missing performance indexes and active CPF partial unique index."""
 
 import sqlalchemy as sa

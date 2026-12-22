@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Painel de Autorizações Comerciais de Custódia (I3 — §5.3 / CND02)."""
 
 from __future__ import annotations

@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes unitários para validação de independência arquitetural e ausência de ciclos de importação."""
 
 import subprocess

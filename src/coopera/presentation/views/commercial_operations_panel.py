@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Painel de Modalidades Comerciais (Mediação Direta e Venda Particular) (I2.3 — CND03 / §5.1)."""
 
 from __future__ import annotations

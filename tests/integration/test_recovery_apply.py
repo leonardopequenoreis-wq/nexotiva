@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Aplicação controlada da quarentena: os eventos devolvidos voltam à base, a geração continua bloqueada.
 
 R é a estação restaurada (bloqueada). P é um par simulado num segundo arquivo SQLite (ver

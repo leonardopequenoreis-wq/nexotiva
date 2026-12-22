@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Serviço de gerenciamento do ciclo de vida de emparelhamento criptográfico."""
 
 import json

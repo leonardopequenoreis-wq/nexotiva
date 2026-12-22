@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Sonda externa executável fora do pytest para observar a ordem de carga do bootstrap.
 
 Uso (sem carregar pytest diretamente):

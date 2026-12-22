@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Entrega registrada muito depois da data física (D-07, decisão "Exigir observação", 6/12/2026).
 
 Uma entrega com data de mais de 30 dias antes do dia do lançamento só é aceita com o motivo do

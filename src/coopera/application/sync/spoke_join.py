@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Adesão de estação nova por pacote autenticado com código de uso único.
 
 Decisão do responsável pelo produto (4/12/2026, "Código de adesão"): o hub gera um código de

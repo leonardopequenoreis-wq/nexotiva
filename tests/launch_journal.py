@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Diário local do controlador de ensaio. A proteção do diretório é responsabilidade do provisionador."""
 
 import re

@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """A05 — telas (Inc 134): "Gerar Recebimento" na coleta concluída (aba Coleta & Expedição)."""
 
 from __future__ import annotations

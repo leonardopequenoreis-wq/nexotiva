@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes de integração e UI para Inventário Físico Guiado (F16) e Alertas Acionáveis do Dashboard (F31/F32)."""
 
 from __future__ import annotations

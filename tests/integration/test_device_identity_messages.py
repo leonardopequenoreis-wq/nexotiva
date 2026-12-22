@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Identidade deste computador: recusa mantida, explicada em português (B11, 7/12/2026).
 
 Decisão do responsável pelo produto, "Manter recusa e explicar": arquivo de identidade faltando,

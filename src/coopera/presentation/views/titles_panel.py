@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Painel de Títulos Financeiros (A Pagar / A Receber) e Caixa Projetado (I2.1 — F01 / F03)."""
 
 from __future__ import annotations

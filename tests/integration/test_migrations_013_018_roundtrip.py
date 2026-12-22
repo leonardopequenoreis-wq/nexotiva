@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """A09/A12 (Inc 124): descida 018 -> 012 e nova subida, com a perda de dados documentada.
 
 A descida dos esquemas 013-018 usa ``drop_table``: a estrutura volta idêntica, mas os dados dessas

@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 222 — achados do teste de usabilidade de 20/12/2026 (U1, U4, U6, U7 e U12).
 
 Cada mensagem passa a dizer onde resolver o problema, e não só o que falhou.

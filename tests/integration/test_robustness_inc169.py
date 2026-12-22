@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 169 — robustez (N05, N08, N10 e N12a da auditoria Antigravity de seg.164.1).
 
 N05: ``--init-db``/``--migrate`` rodavam antes de ligar o log técnico, e não havia gancho para erro

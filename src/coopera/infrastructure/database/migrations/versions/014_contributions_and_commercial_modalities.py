@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Add contribution_policies, contribution_assessments, and commercial_operations tables (I2.2 / I2.3)."""
 
 import sqlalchemy as sa

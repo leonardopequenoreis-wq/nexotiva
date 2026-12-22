@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """A07 (Inc 121): perfil de módulos só com USER_MANAGE, e falha ao lê-lo fica registrada.
 
 O botão de configurações da cooperativa só aparece com USER_MANAGE e o diálogo também grava os

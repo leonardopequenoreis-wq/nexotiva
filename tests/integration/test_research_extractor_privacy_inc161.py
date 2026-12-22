@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 161: decisão 6 do responsável pelo produto (12/12/2026), "Pseudônimo maior e mês".
 
 * O pseudônimo do cooperado tem 12 caracteres hexadecimais (antes 6) e a exportação confere que

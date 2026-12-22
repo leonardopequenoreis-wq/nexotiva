@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Carregamento offline de fontes locais da Nexotiva (DEC-03: estratégia tipográfica híbrida)."""
 
 from __future__ import annotations

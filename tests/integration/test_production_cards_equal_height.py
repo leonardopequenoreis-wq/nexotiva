@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Cartões da tela de Produção com a mesma altura (E1, 7/12/2026).
 
 Com a tela vazia, o cartão "Volume Consolidado" quebra "Nenhuma produção registrada" em duas linhas.

@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Fila de conferência e consulta de lotes em custódia."""
 
 from dataclasses import dataclass

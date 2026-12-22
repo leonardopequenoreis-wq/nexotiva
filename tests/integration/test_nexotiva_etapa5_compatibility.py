@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes de integração da Etapa 5 (NEX-BRAND-001): compatibilidade retroativa e fechamento PEND-008."""
 
 from __future__ import annotations

@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 215 — segunda revisão automática do PR #18 (Inc 214), 19/12/2026.
 
 1. "Tentar aplicar de novo" explica as pendências de estação suspensa ou retirada, que ela não

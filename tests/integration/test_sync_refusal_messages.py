@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Recusas da sincronização explicadas em português claro (4/12/2026).
 
 Quatro recusas do caminho de recuperação ganham tipo próprio e uma mensagem que diz o que

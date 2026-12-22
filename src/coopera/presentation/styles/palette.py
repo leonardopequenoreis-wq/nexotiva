@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Fachada retrocompatível de paleta de cores apontando para LIGHT_THEME.colors (Nexotiva)."""
 
 from __future__ import annotations

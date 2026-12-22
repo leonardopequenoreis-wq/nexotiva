@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Pastas privadas do Nexotiva e diagnóstico de exposição da pasta de dados (S09, Inc 163).
 
 Decisão do responsável pelo produto em 12/12/2026 ("Restringir novas + avisar"):

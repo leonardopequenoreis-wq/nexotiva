@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 158: achados S06, S07, S14 e ``PRAGMA synchronous`` da auditoria de segurança de 11/12/2026.
 
 * S14: a validação do SQLite restaurado confere triggers e views antes de ler qualquer tabela,

@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes adversariais de segurança da Fase B4: sanitização de auditoria, Path Traversal e RBAC."""
 
 from pathlib import Path

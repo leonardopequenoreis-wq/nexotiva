@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Regressões das mensagens e do estado após falha em uma importação."""
 
 from unittest.mock import Mock

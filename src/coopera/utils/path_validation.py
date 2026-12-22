@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Módulo utilitário para validação lexical pura de caminhos Windows (COOPERA-LEX-01).
 
 Implementa os 16 passos ordenados do Aditivo Lexical V1.1 da B0.1-R, sem chamadas

@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Decisões de UX do responsável pelo produto (Inc 151, 11/12/2026).
 
 Item 4  — "Compactar itens": os 16 itens do menu cabem sem rolar numa tela de notebook (1456×819,

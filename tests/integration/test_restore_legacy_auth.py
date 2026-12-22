@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Compatibilidade e invalidação de sessão na troca física do banco."""
 
 import sqlite3

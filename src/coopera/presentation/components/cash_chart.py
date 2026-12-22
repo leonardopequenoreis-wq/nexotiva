@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Gráfico de caixa com seleção por teclado e geometria derivada de Decimal."""
 
 from decimal import Decimal

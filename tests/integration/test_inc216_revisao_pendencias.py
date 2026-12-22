@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 216 — comentários ainda abertos das revisões dos PRs #14, #15 e #17, 20/12/2026.
 
 1. Motivo e comprovante com caracteres de controle são recusados aqui, como a outra estação faz.

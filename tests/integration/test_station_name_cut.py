@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Nome longo da cooperativa sugerido como nome da estação sem partir palavra (incremento 71, 6/12/2026).
 
 Decisão do responsável pelo produto ("Cortar no último espaço", 6/12/2026): quando o nome fantasia (ou a

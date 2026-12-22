@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Códigos com o rótulo das telas na planilha de relançamento (decisão D1, 5/12/2026).
 
 A planilha do recomeço e da readesão mostrava códigos crus nos Detalhes (``SAIDA``, ``ACCEPTED``,

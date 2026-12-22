@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """A05 etapa 2 (Inc 126): migração 019, somente ligações locais da estação.
 
 - ``sale_deliveries`` ganha aceito/recusado/destino; entregas antigas ficam com aceite NULO

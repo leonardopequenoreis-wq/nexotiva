@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """A05 Inc 131 — retenção da contribuição no acerto com o cooperado (venda da cooperativa).
 
 Regra: na venda conduzida pela cooperativa, o valor do cooperado (R$ 2.000,00) passa pelo caixa da

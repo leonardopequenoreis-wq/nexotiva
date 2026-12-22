@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Apuração automática da contribuição na entrega aceita (A05, etapa 5 — regra R2).
 
 A entrega aceita é o evento de apuração; antes dela, o valor é só previsão (``preview_contribution``,

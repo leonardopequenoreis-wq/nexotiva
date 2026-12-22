@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Balões de ajuda legíveis em todas as telas (conferência no exe, A2/B6, 7/12/2026).
 
 No exe, o balão da "Geração ativa" saía com texto escuro sobre fundo preto, numa linha só mais

@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Script para automação da compilação do executável Windows (Nexotiva.exe) via PyInstaller."""
 
 import re

@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Serviço de bootstrap e adoção de linhagem de gerações (G2+) para nós Spoke."""
 
 from dataclasses import dataclass

@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Itens de venda antigos sem unidade ficam como estão (B12, 7/12/2026).
 
 Decisão do responsável pelo produto, "Deixar como está": nada gravado muda. A venda antiga continua

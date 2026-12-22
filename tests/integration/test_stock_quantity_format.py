@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Quantidades de estoque na tela sempre no formato brasileiro.
 
 Achado do ensaio de atualização pelas telas (4/12/2026): as colunas "Total

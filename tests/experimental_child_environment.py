@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Prova de ambiente que devolve somente comparações por código de saída."""
 
 import inspect

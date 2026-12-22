@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Correções menores da Seção 8 (incremento 95): textos de esquema em device.py, detalhe técnico e E1.
 
 1. Recusas de esquema de sincronização danificado e falha ao inspecionar o banco em ``utils/device.py``

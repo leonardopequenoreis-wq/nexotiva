@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Tradução dos textos próprios do Qt para português do Brasil.
 
 Botões padrão ("Yes", "No", "Cancel", "Save"…), menus de contexto de campos de

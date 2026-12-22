@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Ensaio de recuperação com processos independentes no mesmo computador.
 
 Cada operação de cada estação roda num processo novo do sistema operacional, com diretório de

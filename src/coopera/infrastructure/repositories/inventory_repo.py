@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Repositório de persistência para movimentações de estoque (Kardex) da cooperativa."""
 
 from datetime import UTC, date, datetime, time, timedelta

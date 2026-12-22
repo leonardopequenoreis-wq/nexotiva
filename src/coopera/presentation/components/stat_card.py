@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Componente de cartão estatístico Nexotiva para dashboards e resumos."""
 
 from __future__ import annotations

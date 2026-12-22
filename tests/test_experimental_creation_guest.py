@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Ligação da prova ao token da instância retida, com duplos do Windows."""
 
 import ctypes

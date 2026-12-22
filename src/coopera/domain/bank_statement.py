@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Leitura de extratos bancários OFX e CSV (camada de domínio, só biblioteca padrão).
 
 Saiu de ``application/bank_reconciliation_service.py`` em 21/12/2026 (R5-07): o alvo de fuzzing

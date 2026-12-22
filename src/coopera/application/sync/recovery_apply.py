@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Aplicação controlada dos eventos guardados em quarentena numa base em recuperação coordenada.
 
 Regras (decididas pelo responsável do produto em 4/12/2026, "Aprovado"):

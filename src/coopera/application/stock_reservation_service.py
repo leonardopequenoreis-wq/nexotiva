@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Serviço de Reserva de Estoque Físico (I3 — F14).
 
 Reserva parcelas do saldo próprio (`OWN`) disponível sem gerar saída física

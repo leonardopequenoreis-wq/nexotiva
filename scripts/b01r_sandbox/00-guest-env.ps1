@@ -1,3 +1,4 @@
+# Copyright 2026 Leonardo Pequeno Reis. SPDX-License-Identifier: Apache-2.0
 $env:B01R_PY = "C:\pkg\python\python.exe"
 $env:B01R_STATE_DIR = "C:\coopera_b01r_sbx"
 $env:B01R_REPORT_DIR = "C:\out\relatorios"

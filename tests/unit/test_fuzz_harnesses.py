@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Alvos de fuzzing (fuzz/) e o job que os roda (.github/workflows/fuzzing.yml).
 
 O Atheris só existe no job de Linux. Aqui os alvos são carregados com um módulo ``atheris``

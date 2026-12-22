@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Medição e estados de uma entrega física recebida em custódia."""
 
 from datetime import date

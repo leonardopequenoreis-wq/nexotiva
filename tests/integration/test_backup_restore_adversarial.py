@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes adversariais da Fase B2: drenagem de BaseRepository, locks Win32, auditoria pós-reconexão e rotação de snapshots."""
 
 import gc

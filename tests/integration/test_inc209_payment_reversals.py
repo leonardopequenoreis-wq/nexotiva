@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 209 — estorno de baixa, recebido a mais e possível duplicidade (critérios 2 a 4).
 
 Decisões de 16/12/2026 (Nexotiva_Inc207_Regras_de_Baixa_Decisoes): D3 nunca descartar dinheiro

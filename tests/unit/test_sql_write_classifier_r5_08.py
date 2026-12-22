@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """R5-08 (rodada 5 de auditoria, 21/12/2026): a trava de escrita reconhece mais comandos.
 
 A trava interprocessos (``before_cursor_execute``) só entra quando ``_is_write_sql_statement``

@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Falhas na criação experimental após obtenção dos handles do filho."""
 
 import ctypes

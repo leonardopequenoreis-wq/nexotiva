@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Diálogo de cadastro e edição de produtos do catálogo."""
 
 from PySide6.QtWidgets import (

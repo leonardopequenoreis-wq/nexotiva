@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Varredura somente leitura de valores numéricos gravados de forma inexata (4/12/2026).
 
 O SQLite grava ``Numeric`` como ponto flutuante. Desde a proteção na coluna (``ExactNumeric``),

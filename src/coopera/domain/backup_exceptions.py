@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Exceções específicas para o subsistema de backup e restauração do COOPERA."""
 
 from coopera.domain.exceptions import CooperaDomainError

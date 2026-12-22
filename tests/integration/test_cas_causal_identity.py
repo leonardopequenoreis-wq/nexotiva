@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes de integridade causal e validação exata de predecessores no CAS de sync_entity_heads.
 
 Cobre CAS-01 a CAS-08 conforme P1-A.

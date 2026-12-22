@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Repositório de persistência para títulos financeiros e suas baixas/estornos (I2.1)."""
 
 from __future__ import annotations

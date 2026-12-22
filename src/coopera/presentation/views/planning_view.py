@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Ferramentas de preço e capital de giro com comparação entre cenários."""
 
 from PySide6.QtWidgets import (

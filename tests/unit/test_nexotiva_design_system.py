@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes unitários do Design System, ativos vetoriais e contrastes WCAG 2.2 da Nexotiva."""
 
 from __future__ import annotations

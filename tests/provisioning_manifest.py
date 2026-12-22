@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Verificação do manifesto assinado da instalação do controlador B0.1-R."""
 
 from collections.abc import Mapping

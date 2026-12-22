@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes de regressão do Incremento 111: correção dos 4 achados de QA/UX de v0.9.3-altb.110."""
 
 from __future__ import annotations

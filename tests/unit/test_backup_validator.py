@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes unitários para validação de integridade, hash e conformidade de schemas de backup (v0.6)."""
 
 import sqlite3

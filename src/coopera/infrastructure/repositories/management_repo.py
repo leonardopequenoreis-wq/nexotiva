@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Consultas em lote para análise financeira e comercial somente leitura."""
 
 from datetime import UTC, date, datetime, time, timedelta

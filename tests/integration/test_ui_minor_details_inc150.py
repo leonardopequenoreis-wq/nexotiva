@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Detalhes menores de UX (Inc 150, avaliação de 11/12/2026, itens 11 a 16).
 
 11. Ícones repetidos no menu: Painel e Análise Gerencial (grade), Recebimentos e Estoque (caixa),

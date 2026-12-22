@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Serviço de Documentos e Pendências Operacionais (Trilha A — CND10).
 
 Gerencia checklist e conformidade documental de cooperados (ex.: CAF/DAP),

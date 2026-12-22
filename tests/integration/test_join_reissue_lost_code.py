@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Novo pacote de adesão quando o código se perdeu (incremento 57, 5/12/2026).
 
 Decisão do responsável pelo produto ("Allow a new package (Recommended)"): se o pareamento com a

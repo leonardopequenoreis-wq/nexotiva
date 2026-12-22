@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Explicação, em português claro, das recusas da sincronização que pedem ação de alguém.
 
 Cada texto diz o que aconteceu, que nada foi aplicado e o que fazer. O texto técnico da

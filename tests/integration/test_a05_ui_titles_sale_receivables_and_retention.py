@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """A05 — telas (Inc 137): títulos — vendas a receber (R3) e retenção da contribuição no acerto."""
 
 from __future__ import annotations

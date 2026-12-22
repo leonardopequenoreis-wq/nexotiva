@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes do Incremento 98: Baixa de Pagamento de Vendas a Prazo (PAA/PNAE) integrada ao Financeiro.
 
 Cobre:

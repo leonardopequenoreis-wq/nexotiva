@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """COOPERA - Sistema de Gestão Econômico-Produtiva para Cooperativas Rurais."""
 
 __version__ = "0.1.0"

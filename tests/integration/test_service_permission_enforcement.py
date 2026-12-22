@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes de integração garantindo o enforçamento inegociável de RBAC na Camada de Aplicação."""
 
 from datetime import date

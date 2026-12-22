@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 from collections.abc import Callable
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal

@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Coordenação de prova suspensa; nunca retoma ou aprova entrada operacional."""
 
 from tests.experimental_launcher_creation import UncontainedSuspendedProcessError

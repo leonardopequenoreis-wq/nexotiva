@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Quarentena de recuperação dentro do backup (decisão do responsável pelo produto em 4/12/2026).
 
 O backup leva as cópias guardadas das devoluções; a restauração as recoloca na pasta da

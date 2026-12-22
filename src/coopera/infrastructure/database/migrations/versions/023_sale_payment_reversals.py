@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 209 — estorno de baixa e conferência de duplicidade (decisões D3 e D4 de 16/12/2026).
 
 Duas tabelas novas, sem alterar ``sale_payments`` nem ``sales``:

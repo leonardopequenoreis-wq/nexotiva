@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Recusas com o nome do dispositivo e a identidade só para o suporte (decisão "Sim, corrija o aviso", 5/12/2026).
 
 A tela já mostrava o nome cadastrado nos avisos de numeração repetida, origem bloqueada e falta de

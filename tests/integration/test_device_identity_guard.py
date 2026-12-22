@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Identidade de lançamento: uma base copiada não pode lançar com a identidade de outro computador.
 
 Decisão do responsável pelo produto em 4/12/2026 ("Sim, recusar"): com geração ativa, se a

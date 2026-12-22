@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes unitários para o guarda de segurança do ambiente de testes (tests/security_guard.py)."""
 
 import os

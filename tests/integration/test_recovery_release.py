@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Liberação controlada da geração bloqueada pela restauração.
 
 Regra decidida pelo responsável pelo produto em 4/12/2026 ("Admin + nova confirmação"): só

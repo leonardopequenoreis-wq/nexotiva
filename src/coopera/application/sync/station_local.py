@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Dados que ficam só na estação onde foram lançados (A02, Inc 123).
 
 Decisão do responsável pelo produto (9/12/2026, "Só na estação + trava" e "Aviso na tela"): as

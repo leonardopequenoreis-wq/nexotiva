@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Mensagens nativas do Qt no log técnico (resíduo do C-11, 21/12/2026).
 
 O Qt avisa problemas sérios por mensagens próprias, que não passam pelo ``logging`` do Python:

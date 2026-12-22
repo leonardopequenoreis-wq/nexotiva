@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes unitários de conformidade visual, tipografia, contraste e metadados da Etapa 4 (Nexotiva)."""
 
 from __future__ import annotations

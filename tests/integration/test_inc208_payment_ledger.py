@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 208 — livro de baixas: cada recebimento é um registro próprio e imutável.
 
 Decisões de 16/12/2026 (Nexotiva_Inc207_Regras_de_Baixa_Decisoes): D1 livro de baixas, D2 qualquer

@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Coleta de lixo do Python sempre na thread principal quando há interface Qt (R5-01, 21/12/2026).
 
 A coleta cíclica do Python finaliza os objetos na thread que a disparou. Se um objeto Qt sem

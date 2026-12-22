@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 166 — achados da 2ª auditoria independente de v0.9.4-seg.164.1 e da comparação (12/12/2026).
 
 * N03 (segundo agente): a restauração aceitava uma cópia com operadores e nenhum Administrador

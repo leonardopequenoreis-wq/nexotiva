@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes de integridade de sincronização independente de Sale e SaleItem.
 
 Cobre SALEITEM-01 a SALEITEM-07 conforme P1-C.

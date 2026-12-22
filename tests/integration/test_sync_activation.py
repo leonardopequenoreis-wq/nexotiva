@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes de integração para a ativação inicial do Hub e corte causal G1 (ACT-01 a ACT-07)."""
 
 from datetime import UTC, date, datetime

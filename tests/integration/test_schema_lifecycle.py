@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes de validação estrita do ciclo de vida e autoridade de esquema Alembic (SCHEMA-01 a SCHEMA-10)."""
 
 import sqlite3

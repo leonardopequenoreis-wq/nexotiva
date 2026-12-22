@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """CPF, CNPJ e documento do comprador aceitam só dígitos ASCII (0-9).
 
 Regressão do ponto levantado pelas auditorias da rodada 5 (21/12/2026): ``\\d`` aceitava

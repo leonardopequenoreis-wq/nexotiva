@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 205 — valores de produção no limite de autorização do serviço."""
 
 from datetime import date

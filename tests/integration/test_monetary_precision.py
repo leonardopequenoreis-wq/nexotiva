@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Precisão monetária com valores grandes no SQLite (4/12/2026).
 
 O SQLite não tem tipo decimal: colunas ``Numeric(12, 2)`` e ``Numeric(12, 3)`` são gravadas como

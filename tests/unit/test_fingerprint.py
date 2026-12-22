@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes unitários de imutabilidade e sensibilidade causal do EventFingerprintV1 (FPV1-01 a FPV1-10)."""
 
 import hashlib

@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes de regressão do Inc 201 — Acabamento, acessibilidade e experiência do operador (V-04 a V-07)."""
 
 from __future__ import annotations

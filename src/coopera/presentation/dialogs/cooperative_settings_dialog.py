@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Diálogo modal de configuração dos dados institucionais da cooperativa (PySide6)."""
 
 from __future__ import annotations

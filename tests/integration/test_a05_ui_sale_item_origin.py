@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """A05 — telas (Inc 136): origem do produto (cooperado) nas entregas da venda da cooperativa."""
 
 from __future__ import annotations

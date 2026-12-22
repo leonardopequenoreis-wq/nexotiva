@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Serviço de aplicação para consulta e exportação da trilha de auditoria.
 
 Implementa controle estrito de acesso RBAC (AUDIT_READ e AUDIT_EXPORT) e

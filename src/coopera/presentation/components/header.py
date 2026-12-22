@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Barra superior de cabeçalho da janela principal Nexotiva."""
 
 from __future__ import annotations

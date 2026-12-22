@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 160: decisões do responsável pelo produto de 12/12/2026 sobre vendas particulares.
 
 * Decisão 3 ("Só Admin e Gestor"): registrar venda particular exige PRIVATE_MEMBER_READ, a mesma

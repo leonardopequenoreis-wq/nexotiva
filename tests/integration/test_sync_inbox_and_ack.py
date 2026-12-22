@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes de integração da Fase 9.2: SyncInboxService, idempotência, lacunas, equívoco e ACK."""
 
 import hashlib

@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes de integridade transacional, regressão VEN-01, VEN-02 e concorrência (v0.9)."""
 
 import sqlite3

@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Gerenciador central de contexto de sessão do operador baseado em ContextVar.
 
 Aplica isolamento estrito de contexto (thread-safe e async-safe), princípio deny-by-default,

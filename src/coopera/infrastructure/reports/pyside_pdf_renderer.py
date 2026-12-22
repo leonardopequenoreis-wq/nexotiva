@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Adapter de renderização de relatórios em PDF baseado no motor gráfico Qt (PySide6)."""
 
 import html

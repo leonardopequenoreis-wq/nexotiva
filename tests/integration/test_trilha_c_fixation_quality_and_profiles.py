@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes de integração da Trilha C: Fixação de Preço (F08), Qualidade (F13) e Perfil/Modelos (CND13/D04)."""
 
 from __future__ import annotations

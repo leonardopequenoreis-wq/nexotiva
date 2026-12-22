@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Leitura das telas: nomes em português na Auditoria e títulos inteiros na conferência.
 
 Achados do ensaio de atualização pelas telas (4/12/2026):

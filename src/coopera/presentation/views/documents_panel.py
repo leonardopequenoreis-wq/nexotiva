@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Painel de Documentos e Pendências Operacionais (Trilha A — CND10)."""
 
 from __future__ import annotations

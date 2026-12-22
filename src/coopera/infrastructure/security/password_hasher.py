@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Utilitário de criptografia, hashing de senhas e políticas de segurança.
 
 Utiliza exclusivamente a biblioteca padrão do Python (hashlib.scrypt, secrets, hmac)

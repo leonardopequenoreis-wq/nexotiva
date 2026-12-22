@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 # Gitleaks — configuração do Nexotiva (Inc 174; estreitada em 21/12/2026, R5-10).
 # Usa todas as regras padrão do Gitleaks e abre uma única exceção, estreita:
 # a regra genérica "generic-api-key" deixa passar, só dentro de tests/ e só com estes

@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Data Transfer Objects (DTOs) da camada de aplicação do COOPERA.
 
 Desacoplam totalmente os modelos ORM e as regras de domínio da camada de apresentação (PySide6).

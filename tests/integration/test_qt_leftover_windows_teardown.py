@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Janelas soltas de um teste são destruídas pelo Qt ao fim dele (queda nativa, 20/12/2026).
 
 Antes, telas e janelas deixadas pelos testes só morriam na coleta cíclica do Python, em ordem

@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 156 — achados S08, S13 e S15 da auditoria de segurança (11/12/2026).
 
 S08: a ativação inicial do Hub confere a permissão no próprio serviço (defesa em profundidade).

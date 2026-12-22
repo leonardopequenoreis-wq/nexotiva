@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """A04 (Inc 118): vendas particulares do cooperado só para quem tem PRIVATE_MEMBER_READ.
 
 Venda particular declarada (``PRIVATE_MEMBER``) é dado pessoal do cooperado fora da

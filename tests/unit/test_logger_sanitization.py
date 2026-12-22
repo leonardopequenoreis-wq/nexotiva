@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes unitários para o filtro de sanitização de dados sensíveis dos logs técnicos."""
 
 import logging

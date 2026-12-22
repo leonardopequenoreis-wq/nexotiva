@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Idade de uma evidência de recuperação (B9, 7/12/2026).
 
 Decisão do responsável pelo produto, "Mostrar, sem recusar": a data de captura declarada pelo par

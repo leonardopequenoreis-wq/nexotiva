@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Devolução de eventos perdidos na restauração, guardados em quarentena (formato V2).
 
 Depois de restaurar um backup antigo, a estação pode ter perdido eventos que só os pares ainda

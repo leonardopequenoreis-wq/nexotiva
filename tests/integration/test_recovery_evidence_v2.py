@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Evidência de recuperação V2: estado, fronteiras, emissor e validação estrita.
 
 Todos os ensaios usam bases SQLite sintéticas e descartáveis. Quando há "duas estações",

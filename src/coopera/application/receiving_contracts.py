@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Contrato de proposta de recebimento e devolutiva de conferência."""
 
 import re

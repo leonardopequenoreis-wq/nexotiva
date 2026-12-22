@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Cálculos econômico-financeiros puros do domínio COOPERA.
 
 Todas as funções operam estritamente sobre tipos `Decimal` para garantir

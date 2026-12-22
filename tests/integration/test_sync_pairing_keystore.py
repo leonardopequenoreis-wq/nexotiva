@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes de integração para o ciclo de vida de emparelhamento e porta KeyStore (KEY-01 a KEY-10)."""
 
 from datetime import UTC, datetime

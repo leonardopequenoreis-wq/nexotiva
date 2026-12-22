@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Serviço de Inspeção de Qualidade / Classificação Opcional (Trilha C — CND07 / F13).
 
 Registra parâmetros técnicos opcionais (classe/tipo, umidade %, impureza %,

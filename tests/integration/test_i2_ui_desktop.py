@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes de integração UI/Qt (PySide6) para as telas desktop do Bloco I2.
 
 Cobre:

@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 139 — textos de tela achados na conferência no app (11/12/2026), anteriores ao A05.
 
 1. "&" em nome de aba ou botão vira atalho de teclado no Qt e some ("Contratos  Oferta"): use "&&".

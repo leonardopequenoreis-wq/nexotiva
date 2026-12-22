@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Classe base para repositórios do COOPERA com suporte a outbox de sincronização."""
 
 from typing import TYPE_CHECKING, Any

@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Contratos de leitura do espaço de análise gerencial."""
 
 from dataclasses import dataclass

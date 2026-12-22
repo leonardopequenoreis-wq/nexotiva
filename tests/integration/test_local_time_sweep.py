@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Varredura de horários mostrados ao operador (continuação da hora local na Auditoria).
 
 Achados da varredura (4/12/2026):

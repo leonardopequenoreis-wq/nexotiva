@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Pacote de banco de dados do COOPERA."""
 
 from coopera.infrastructure.database.connection import (

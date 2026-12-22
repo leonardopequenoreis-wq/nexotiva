@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Diálogo de Inventário Físico Guiado (F16) sobre o saldo próprio (`OWN`)."""
 
 from __future__ import annotations

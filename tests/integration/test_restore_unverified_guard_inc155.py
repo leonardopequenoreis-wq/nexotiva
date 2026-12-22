@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 155 — achado S03 da auditoria de segurança (11/12/2026): restauração de cópia não verificada.
 
 Uma cópia de outro computador não tem assinatura verificável aqui e substitui a base inteira,

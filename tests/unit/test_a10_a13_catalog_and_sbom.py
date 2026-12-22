@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """A10 e A13 (Inc 124).
 
 A10: a semente de produtos de exemplo (Açaí, Castanha...) não fica mais em ``src/``; o aplicativo

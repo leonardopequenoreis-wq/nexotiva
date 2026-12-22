@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Local links for contracts, accepted deliveries, member origins and collection receipts (A05, Inc 126).
 
 Revision ID: 019_contract_links_acceptance_and_origins

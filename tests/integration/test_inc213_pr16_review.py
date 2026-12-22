@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 213 — correções da revisão automática do PR #16 (Inc 211), 18/12/2026.
 
 1. Tipos proibidos na sincronização (usuários, auditoria...) voltam a ser recusados: não ficam

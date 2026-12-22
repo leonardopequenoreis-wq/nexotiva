@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes de integração da Trilha A: Documentos (CND10), Conciliação OFX/CSV (F02) e Prestação de Contas (CND12)."""
 
 from __future__ import annotations

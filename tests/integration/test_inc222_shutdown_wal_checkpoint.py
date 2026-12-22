@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Inc 222 — U0: ao sair, o banco é fechado com checkpoint e o ``coopera.db`` sozinho já contém os dados.
 
 Achado do teste de usabilidade de 20/12/2026: depois de uma sessão inteira e de fechar a janela, uma

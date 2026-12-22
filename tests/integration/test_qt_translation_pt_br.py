@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Botões padrão do Qt em português.
 
 Achado da conferência no executável (4/12/2026): as janelas de confirmação

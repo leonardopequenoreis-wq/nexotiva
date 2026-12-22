@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Simulações de preço e caixa com premissas explícitas e valores Decimal."""
 
 from dataclasses import dataclass

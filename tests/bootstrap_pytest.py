@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Ponto de entrada real de bootstrap pré-pytest (B0.1-R, §§ 7.3–7.5, 8.2, 10.1, 11.1).
 
 Execução esperada pelo plano:

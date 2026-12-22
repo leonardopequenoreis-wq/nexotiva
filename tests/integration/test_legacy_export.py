@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes de fronteira e bloqueio de exportação legada v0.8 após ativação (LEGACYEXP-01 a LEGACYEXP-04)."""
 
 import uuid

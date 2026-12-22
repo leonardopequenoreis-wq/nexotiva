@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Readesão de estação com dados depois do recomeço (decisão do responsável pelo produto em 4/12/2026).
 
 R (base de teste) recomeça em nova geração depois de divergência; P (segundo arquivo SQLite) ficou

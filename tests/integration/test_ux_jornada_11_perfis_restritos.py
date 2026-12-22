@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Simulação UX — Jornada 11: Perfil Consulta e perfis restritos em navegação ponta a ponta.
 
 Exercita o ``MainWindow`` real em PySide6 (Qt offscreen) sobre uma cooperativa

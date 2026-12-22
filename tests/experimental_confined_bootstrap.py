@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Caminho experimental separado para bootstrap pré-pytest sob confinamento real (B0.1-R).
 
 IMPORTANTE:

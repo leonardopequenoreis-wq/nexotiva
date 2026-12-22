@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Regressão focada (com duplos e mocks Win32) da integração controlador + bootstrap + alvo mínimo pytest.
 
 Escopo desta bateria (sem abrir sessão física no Windows Sandbox):

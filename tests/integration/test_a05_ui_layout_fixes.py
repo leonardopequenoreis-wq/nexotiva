@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """A05 — Inc 138: ajustes de layout achados na conferência no app (11/12/2026).
 
 1. Entregas da venda: botões inteiros (sem texto cortado), colunas visíveis sem rolar e janela maximizável.

@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Validação de integridade, schemas e consistência relacional para cópias de segurança."""
 
 import hashlib

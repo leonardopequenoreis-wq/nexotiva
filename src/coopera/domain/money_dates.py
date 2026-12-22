@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Limites de data para baixas, estornos e lançamentos de caixa (R5-06, 21/12/2026).
 
 Um clique errado no calendário (2025 em vez de 2026, ou 2030) mandava a baixa e a entrada de

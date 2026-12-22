@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Diálogo para registro de vendas de safras e contratos de fornecimento."""
 
 from datetime import date

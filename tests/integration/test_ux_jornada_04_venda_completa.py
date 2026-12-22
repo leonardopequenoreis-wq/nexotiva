@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Simulação UX — Jornada 04: Venda completa.
 
 Percorre o ciclo comercial real em PySide6 offscreen com dados sintéticos:

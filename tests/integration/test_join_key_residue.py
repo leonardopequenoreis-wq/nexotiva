@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Sem chave sobrando depois de uma queda na adesão (decisão "Sim, ataque o resíduo", 5/12/2026).
 
 O incremento 40 mostrou que uma queda entre guardar a chave do canal e confirmar a transação

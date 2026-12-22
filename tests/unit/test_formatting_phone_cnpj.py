@@ -1,3 +1,6 @@
+# Copyright 2026 Nexotiva contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes de borda de format_phone e format_cnpj (dados fictícios)."""
 
 import pytest

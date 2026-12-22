@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Simulação de UX — Jornada 06 (Inc 194): Financeiro do mês.
 
 Cobre o fluxo completo de ponta a ponta (lançamentos financeiros, vínculo de cooperado,

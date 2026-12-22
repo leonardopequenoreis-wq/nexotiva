@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes de integração para montagem e exportação canônica de lotes de sincronização (SyncBatch)."""
 
 import json

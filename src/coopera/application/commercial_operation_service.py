@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Serviço de aplicação para operações comerciais mediadas e vendas particulares (I2.3 — CND03 / §5.1).
 
 Garante que negociações mediadas (entrega direta) e vendas particulares do cooperado:

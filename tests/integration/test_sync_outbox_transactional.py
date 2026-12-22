@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes de integração para a atomicidade e consistência transacional da outbox de sincronização."""
 
 from datetime import date

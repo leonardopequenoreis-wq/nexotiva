@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Rótulos em português dos códigos de domínio, numa só fonte (decisão D1, 5/12/2026).
 
 São os textos que as listas do programa já mostravam, antes espalhados em cada DTO ou tela.

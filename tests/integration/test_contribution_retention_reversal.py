@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """A05 Inc 141 — estorno da retenção da contribuição no acerto (decisão do responsável, 11/12/2026).
 
 Decisão: "Criar 'Estornar retenção'". O estorno desfaz as duas pontas da retenção de uma vez:

@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """R5-05 (rodada 5 de auditoria, 21/12/2026): categorias padrão só numa escrita, com trilha.
 
 As 12 categorias financeiras padrão eram criadas pela própria consulta (``list_categories``),

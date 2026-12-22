@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Criptografia autenticada do conteúdo dos pacotes de intercâmbio (S02, Inc 159).
 
 Decisão do responsável pelo produto em 12/12/2026 ("Criptografar"): o conteúdo dos pacotes

@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Prontidão para base real: histórico sem unidade, custódia e regras do recebimento."""
 
 from dataclasses import replace

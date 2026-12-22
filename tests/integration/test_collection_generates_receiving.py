@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """A05 etapa 4 (Inc 128): coleta concluída gera o recebimento preenchido.
 
 A coleta concluída vira uma **proposta** de recebimento (situação pendente) com cooperado, produto,

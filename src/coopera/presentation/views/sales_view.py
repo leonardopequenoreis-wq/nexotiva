@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Visão de Comercialização, Vendas e Gestão de Compradores (v0.3)."""
 
 from datetime import date

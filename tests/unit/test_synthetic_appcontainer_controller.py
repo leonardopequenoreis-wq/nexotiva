@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Regressão focada com duplos no Host para o controlador sintético AppContainer + Job Object (B0.1-R)."""
 
 from __future__ import annotations

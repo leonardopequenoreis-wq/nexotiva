@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Nenhuma recusa chega crua à tela da Sincronização (B5, 6–7/12/2026).
 
 Decisão do responsável pelo produto, "Varrer e completar": o levantamento (377 mensagens de recusa

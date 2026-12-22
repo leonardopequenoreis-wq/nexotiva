@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Botão desativado precisa se distinguir do ativo no tema em uso (B13, 7/12/2026).
 
 Decisão do responsável pelo produto, "Corrigir só ao ativar o tema": o tema de alto contraste existe

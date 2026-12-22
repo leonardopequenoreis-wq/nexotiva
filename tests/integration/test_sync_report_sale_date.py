@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Data da venda na planilha de relançamento igual à da tela (incremento 53, 5/12/2026).
 
 A conferência no executável (exe9) mostrou "Data da venda: 04/12/2026 21:00" para uma venda

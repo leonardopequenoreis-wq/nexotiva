@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Liberação de base restaurada sem nenhum dispositivo exigido (regra decidida em 4/12/2026).
 
 Só o impedimento ``NENHUM_PAR_EXIGIDO`` pode ser superado, e só por declaração escrita do

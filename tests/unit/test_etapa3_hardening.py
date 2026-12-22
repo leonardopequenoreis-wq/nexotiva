@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes unitários de regressão dos achados da Etapa 3 (E3-01, E3-03, E3-04, E3-05)."""
 
 from __future__ import annotations

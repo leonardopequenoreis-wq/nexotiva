@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Testes unitários para o módulo de identificação persistente do dispositivo (COOPERA v0.8)."""
 
 import uuid

@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """Estado de botões de ação com o motivo de estarem desativados (Inc 150)."""
 
 from __future__ import annotations

@@ -1,3 +1,6 @@
+# Copyright 2026 Leonardo Pequeno Reis
+# SPDX-License-Identifier: Apache-2.0
+
 """A05 etapa 3 (Inc 127) — R1: o contrato é abatido somente pela quantidade aceita na entrega.
 
 Saldos comerciais do item de contrato (distintos do estoque físico):
