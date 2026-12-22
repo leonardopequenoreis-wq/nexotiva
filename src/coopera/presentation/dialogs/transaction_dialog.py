@@ -61,7 +61,9 @@ class TransactionDialog(QDialog):
         layout.setSpacing(14)
 
         # Cabeçalho
-        title_lbl = QLabel("Registrar Movimentação Financeira")
+        title_lbl = QLabel(
+            "Registrar Movimentação Financeira" if transaction is None else "Correção de Lançamento"
+        )
         title_lbl.setStyleSheet(f"font-size: 16px; font-weight: bold; color: {palette.primary_dark};")
         layout.addWidget(title_lbl)
 
