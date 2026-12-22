@@ -605,7 +605,8 @@ class BackupService:
         usage = shutil.disk_usage(dest_dir)
         free_mb = usage.free / (1024 * 1024)
         if free_mb < min_free_mb:
+            free_text = f"{free_mb:.1f}".replace(".", ",")
             raise OSError(
-                f"Espaço insuficiente na unidade de destino ({free_mb:.1f} MB livres). "
+                f"Espaço insuficiente na unidade de destino ({free_text} MB livres). "
                 f"Mínimo necessário: {min_free_mb} MB."
             )

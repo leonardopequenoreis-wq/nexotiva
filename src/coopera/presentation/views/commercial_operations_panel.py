@@ -861,7 +861,7 @@ class CommercialOperationsPanel(QWidget):
                 member_item = QTableWidgetItem(self._member_labels.get(op.member_id, op.member_id))
                 buyer_item = QTableWidgetItem(op.buyer_name)
                 prod_item = QTableWidgetItem(op.product_name)
-                qty_text = f"{op.quantity:.3f} {op.unit}".replace(".", ",")
+                qty_text = format_quantity(op.quantity, op.unit)
                 qty_item = QTableWidgetItem(qty_text)
                 qty_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 gross_item = QTableWidgetItem(format_currency(op.gross_amount))

@@ -51,7 +51,7 @@ from coopera.presentation.components.table_utils import (
     finalize_table_display,
 )
 from coopera.presentation.styles.palette import palette
-from coopera.utils.formatting import plural
+from coopera.utils.formatting import format_quantity, plural
 from coopera.utils.validators import parse_quantity
 
 
@@ -361,7 +361,7 @@ class StockReservationsPanel(QWidget):
             for row, r in enumerate(self.current_rows):
                 p_it = QTableWidgetItem(self._product_labels.get(r.product_id, r.product_id))
                 p_it.setData(Qt.ItemDataRole.UserRole, r)
-                q_it = QTableWidgetItem(f"{r.quantity:.3f} {r.unit}".replace(".", ","))
+                q_it = QTableWidgetItem(format_quantity(r.quantity, r.unit))
                 q_it.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 ref_it = QTableWidgetItem(r.reference_type)
                 if not r.buyer_id:

@@ -44,7 +44,7 @@ from coopera.presentation.components.table_utils import configure_responsive_tab
 from coopera.presentation.styles.palette import palette
 from coopera.presentation.views.logistics_panel import LogisticsPanel
 from coopera.presentation.views.quality_inspection_panel import QualityInspectionPanel
-from coopera.utils.formatting import distinct_labels
+from coopera.utils.formatting import distinct_labels, format_quantity
 from coopera.utils.validators import parse_quantity
 
 STATUS_LABELS = code_labels.RECEIVING_STATUS_LABELS  # fonte única (decisão D1)
@@ -420,7 +420,7 @@ class _DecisionDialog(_ExplicitDialog):
             clipboard.setText(self.receipt.id)
 
     def _format_amount(self, value: Decimal) -> str:
-        return f"{value:.3f}".replace(".", ",") + f" {self.receipt.unit}"
+        return format_quantity(value, self.receipt.unit)
 
     def _refresh_refused(self):
         try:
@@ -614,7 +614,7 @@ class ReceivingView(QWidget):
         self.position_table.setRowCount(len(self.positions))
         members = distinct_labels((p.member_id, p.member_name) for p in self.positions)
         for row, position in enumerate(self.positions):
-            amount = f"{position.quantity:.3f} {position.unit}".replace(".", ",")
+            amount = format_quantity(position.quantity, position.unit)
             if position.conflicts:
                 amount += f" · {position.conflicts} em conciliação"
             values = (
@@ -635,7 +635,7 @@ class ReceivingView(QWidget):
         self.position_summary.setText(
             "Total em custódia: "
             + "; ".join(
-                f"{products[p.product_id]} " + f"{p.quantity:.3f} {p.unit}".replace(".", ",")
+                f"{products[p.product_id]} " + format_quantity(p.quantity, p.unit)
                 for p in totals
             )
             if totals
@@ -728,8 +728,8 @@ class ReceivingView(QWidget):
                 receipt.occurred_on.strftime("%d/%m/%Y"),
                 members[receipt.member_id],
                 receipt.product_name,
-                f"{receipt.net_quantity:.3f} {receipt.unit}".replace(".", ","),
-                f"{receipt.custody_balance:.3f} {receipt.unit}".replace(".", ","),
+                format_quantity(receipt.net_quantity, receipt.unit),
+                format_quantity(receipt.custody_balance, receipt.unit),
                 "Correções concorrentes" if receipt.has_correction_conflict else "Em conciliação" if receipt.has_conflict else STATUS_LABELS[receipt.status],
             )
             for column, value in enumerate(values):
@@ -784,7 +784,9 @@ class ReceivingView(QWidget):
             why = reason(allowed, review_blocks, state_ok, state_reason)
             set_action_state(button, not why, why)
 
-    def open_new_dialog(self, prefill: ReceivingPrefill | None = None):
+    def open_new_dialog(self, *, prefill: ReceivingPrefill | None = None):
+        # Só por nome: ``clicked`` envia um bool, que chegava aqui como se fosse a colheita e quebrava
+        # o botão "Registrar entrega" (22/12/2026).
         if not SessionContext.has_permission(Permission.RECEIVING_SUBMIT):
             return
         members = self.members.list_members(include_inactive=False) if self.members is not None else []

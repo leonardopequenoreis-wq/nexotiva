@@ -64,6 +64,26 @@ def _private_sale_marker(s: Session, entity_type: str | None, entity_id: str | N
     return {}
 
 
+_LINKED_RECORDS = {
+    DocumentEntityType.MEMBER: (MemberModel, "Cooperado não encontrado."),
+    DocumentEntityType.SALE: (SaleModel, "Venda não encontrada."),
+    DocumentEntityType.COMMERCIAL_OPERATION: (CommercialOperationModel, "Operação comercial não encontrada."),
+}
+
+
+def _require_linked_record(s: Session, etype: DocumentEntityType, entity_id: str | None) -> None:
+    """Recusa o vínculo com registro inexistente ou excluído, que deixaria o documento órfão.
+
+    A resposta é a mesma da operação particular escondida: ela não revela que o registro existe.
+    """
+    if etype not in _LINKED_RECORDS:
+        return
+    model, message = _LINKED_RECORDS[etype]
+    record = s.get(model, entity_id)
+    if record is None or record.deleted_at is not None:
+        raise EntityNotFoundError(message)
+
+
 def _hide_private_sale_documents(stmt):
     """Sem PRIVATE_MEMBER_READ, tira da consulta os documentos ligados a venda particular."""
     if SessionContext.has_permission(Permission.PRIVATE_MEMBER_READ):
@@ -190,6 +210,7 @@ class DocumentService:
                 coordinator.acquire_begin_immediate()
 
                 linked_id = (dto.entity_id or "").strip() or None
+                _require_linked_record(s, etype, linked_id)
                 private_marker = _private_sale_marker(s, etype.value, linked_id)
                 if private_marker and not SessionContext.has_permission(Permission.PRIVATE_MEMBER_READ):
                     raise EntityNotFoundError("Operação comercial não encontrada.")

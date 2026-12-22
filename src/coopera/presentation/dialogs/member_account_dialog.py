@@ -39,7 +39,7 @@ from coopera.presentation.components.table_utils import (
     finalize_table_display,
 )
 from coopera.presentation.styles.palette import palette
-from coopera.utils.formatting import format_currency, format_member_display
+from coopera.utils.formatting import format_currency, format_member_display, format_quantity
 
 
 class MemberAccountDialog(QDialog):
@@ -355,7 +355,7 @@ class MemberAccountDialog(QDialog):
             )
             self.ops_table.setItem(row, 2, QTableWidgetItem(op.buyer_name))
             self.ops_table.setItem(row, 3, QTableWidgetItem(op.product_name))
-            qty_it = QTableWidgetItem(f"{op.quantity:.3f} {op.unit}".replace(".", ","))
+            qty_it = QTableWidgetItem(format_quantity(op.quantity, op.unit))
             qty_it.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             self.ops_table.setItem(row, 4, qty_it)
             val_it = QTableWidgetItem(format_currency(op.gross_amount))
@@ -369,7 +369,7 @@ class MemberAccountDialog(QDialog):
             self.custody_table.setItem(row, 0, QTableWidgetItem(c.occurred_on.strftime("%d/%m/%Y")))
             self.custody_table.setItem(row, 1, QTableWidgetItem(c.product_name))
             self.custody_table.setItem(row, 2, QTableWidgetItem(c.origin_description or "-"))
-            qty_it = QTableWidgetItem(f"{c.accepted_quantity:.3f} {c.unit}".replace(".", ","))
+            qty_it = QTableWidgetItem(format_quantity(c.accepted_quantity, c.unit))
             qty_it.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             self.custody_table.setItem(row, 3, qty_it)
         finalize_table_display(self.custody_table)
@@ -380,7 +380,7 @@ class MemberAccountDialog(QDialog):
             self.fixations_table.setItem(row, 0, QTableWidgetItem(f.fixation_date.strftime("%d/%m/%Y")))
             self.fixations_table.setItem(row, 1, QTableWidgetItem(f.product_name))
             for col, text in (
-                (2, f"{f.fixed_quantity:.3f} {f.unit}".replace(".", ",")),
+                (2, format_quantity(f.fixed_quantity, f.unit)),
                 (3, format_currency(f.unit_price)),
                 (4, format_currency(f.gross_amount)),
             ):

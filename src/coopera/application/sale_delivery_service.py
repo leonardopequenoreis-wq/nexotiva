@@ -55,6 +55,7 @@ from coopera.infrastructure.database.models import (
 )
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
 from coopera.infrastructure.repositories.inventory_repo import InventoryRepository
+from coopera.utils.formatting import format_quantity
 from coopera.utils.validators import parse_quantity
 
 ZERO_QTY = Decimal("0.000")
@@ -201,7 +202,7 @@ class SaleDeliveryService:
             accepted = self._parse_accepted(dto.accepted_quantity)
             if accepted > qty:
                 raise ValidationError(
-                    f"A quantidade aceita ({accepted:.3f}) não pode ser maior que a entregue ({qty:.3f})."
+                    f"A quantidade aceita ({format_quantity(accepted)}) não pode ser maior que a entregue ({format_quantity(qty)})."
                 )
 
         operator_name = SessionContext.get_current_username()
@@ -251,8 +252,8 @@ class SaleDeliveryService:
                 if dto.delivery_type == SaleDeliveryType.DELIVERY:
                     if qty > summary.pending_quantity:
                         raise ValidationError(
-                            f"Quantidade de entrega ({qty:.3f} {item.unit}) excede o saldo pendente do item "
-                            f"({summary.pending_quantity:.3f} {item.unit})."
+                            f"Quantidade de entrega ({format_quantity(qty, item.unit)}) excede o saldo pendente do item "
+                            f"({format_quantity(summary.pending_quantity, item.unit)})."
                         )
                     # Se a entrega consome uma reserva específica, desconta essa reserva da validação
                     res_row = None
@@ -279,7 +280,7 @@ class SaleDeliveryService:
                     free_bal = (own_bal - other_reserved).quantize(Decimal("0.001"))
                     if free_bal < qty:
                         raise ValidationError(
-                            f"Estoque próprio disponível insuficiente para entrega ({free_bal:.3f} {item.unit})."
+                            f"Estoque próprio disponível insuficiente para entrega ({format_quantity(free_bal, item.unit)})."
                         )
 
                     mov = InventoryMovement(
@@ -317,8 +318,8 @@ class SaleDeliveryService:
                         )
                     if qty > summary.net_delivered_quantity:
                         raise ValidationError(
-                            f"Quantidade devolvida ({qty:.3f} {item.unit}) excede o total líquido entregue "
-                            f"({summary.net_delivered_quantity:.3f} {item.unit})."
+                            f"Quantidade devolvida ({format_quantity(qty, item.unit)}) excede o total líquido entregue "
+                            f"({format_quantity(summary.net_delivered_quantity, item.unit)})."
                         )
                     mov = InventoryMovement(
                         product_id=item.product_id,
@@ -434,7 +435,7 @@ class SaleDeliveryService:
                 qty = Decimal(str(row.quantity)).quantize(Decimal("0.001"))
                 if accepted > qty:
                     raise ValidationError(
-                        f"A quantidade aceita ({accepted:.3f}) não pode ser maior que a entregue ({qty:.3f})."
+                        f"A quantidade aceita ({format_quantity(accepted)}) não pode ser maior que a entregue ({format_quantity(qty)})."
                     )
                 now = utc_now()
                 row.accepted_quantity = accepted
@@ -544,8 +545,8 @@ class SaleDeliveryService:
                 already = destined_for_delivery(s, row.id)
                 if (already + qty) > rejected:
                     raise ValidationError(
-                        f"A destinação ({qty:.3f} {row.unit}) excede o que falta destinar da recusa "
-                        f"({(rejected - already):.3f} {row.unit})."
+                        f"A destinação ({format_quantity(qty, row.unit)}) excede o que falta destinar da recusa "
+                        f"({format_quantity(rejected - already, row.unit)})."
                     )
                 now = utc_now()
                 dest_id = str(uuid4())

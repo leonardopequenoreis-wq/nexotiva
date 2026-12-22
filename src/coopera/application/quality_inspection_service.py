@@ -35,7 +35,7 @@ from coopera.infrastructure.database.models import (
     QualityInspectionModel,
 )
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
-from coopera.utils.validators import parse_decimal, parse_quantity
+from coopera.utils.validators import parse_percent, parse_quantity
 
 ZERO = Decimal("0.00")
 HUNDRED = Decimal("100.00")
@@ -101,13 +101,13 @@ class QualityInspectionService:
 
         moisture = None
         if dto.moisture_pct is not None:
-            moisture = parse_decimal(dto.moisture_pct)
+            moisture = parse_percent(dto.moisture_pct)
             if moisture < ZERO or moisture > HUNDRED:
                 raise ValidationError("A umidade (%) deve estar entre 0,00 e 100,00.")
 
         impurity = None
         if dto.impurity_pct is not None:
-            impurity = parse_decimal(dto.impurity_pct)
+            impurity = parse_percent(dto.impurity_pct)
             if impurity < ZERO or impurity > HUNDRED:
                 raise ValidationError("A impureza (%) deve estar entre 0,00 e 100,00.")
 
