@@ -96,6 +96,7 @@ class ReceivingDTO:
     recorded_at: datetime | None = None
     collected_by_id: str = ""
     has_correction_conflict: bool = False
+    released_quantity: Decimal = Decimal("0.000")
 
     @property
     def requires_review(self) -> bool:
@@ -109,11 +110,12 @@ class ReceivingDTO:
 
     @property
     def custody_balance(self) -> Decimal:
+        """Aceito menos o que já foi liberado para venda desta entrega (``domain/custody.py``)."""
         if not self.requires_review and self.status in (
             ReceivingStatus.ACCEPTED,
             ReceivingStatus.PARTIALLY_ACCEPTED,
         ):
-            return self.accepted_quantity or Decimal("0.000")
+            return (self.accepted_quantity or Decimal("0.000")) - self.released_quantity
         return Decimal("0.000")
 
     @property
@@ -125,8 +127,9 @@ class ReceivingDTO:
 class CustodyPositionDTO:
     """Saldo em custódia de um cooperado, por produto, unidade e origem.
 
-    quantity soma as quantidades aceitas das entregas sem conflito aberto; entregas recusadas
-    e estornadas não entram. Unidades diferentes nunca são somadas na mesma linha.
+    Fórmula: quantity = accepted - released. accepted soma o aceito das entregas sem conflito aberto
+    (recusadas e estornadas não entram) e released, o que delas já foi liberado para venda.
+    Unidades diferentes nunca são somadas na mesma linha.
     """
 
     product_id: str
@@ -141,6 +144,8 @@ class CustodyPositionDTO:
     first_on: date
     last_on: date
     conflicts: int = 0
+    accepted: Decimal = Decimal("0.000")
+    released: Decimal = Decimal("0.000")
 
 
 @dataclass(frozen=True)
@@ -150,6 +155,18 @@ class CustodyProductTotalDTO:
     unit: str
     deliveries: int
     quantity: Decimal
+    accepted: Decimal = Decimal("0.000")
+    released: Decimal = Decimal("0.000")
+
+
+@dataclass(frozen=True)
+class CustodyDifferenceDTO:
+    """Produto em que a soma dos cooperados não bate com a custódia do estoque."""
+
+    product_name: str
+    unit: str
+    members_quantity: Decimal
+    stock_quantity: Decimal
 
 
 def _read_quantity(payload: dict[str, object], key: str) -> Decimal | None:

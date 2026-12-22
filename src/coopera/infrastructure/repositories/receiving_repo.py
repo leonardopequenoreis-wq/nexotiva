@@ -3,13 +3,17 @@
 
 """Persistência da origem e do recebimento com seus fatos de custódia."""
 
+from collections.abc import Set as AbstractSet
 from datetime import UTC, date, datetime
+from decimal import Decimal
 
 from sqlalchemy import select
 
+from coopera.domain.custody import CustodyLot, CustodyRelease, custody_key
 from coopera.domain.value_objects import SyncConflictStatus, SyncOperation
 from coopera.infrastructure.database.models import (
     CooperativeModel,
+    CustodyAuthorizationModel,
     ProductionOriginModel,
     ReceivingModel,
     SyncConflictModel,
@@ -81,6 +85,50 @@ class ReceivingRepository(BaseRepository):
                 )
             )
         )
+
+    def active_releases(
+        self, *, member_id: str | None = None, product_id: str | None = None
+    ) -> list[CustodyRelease]:
+        """Liberações de custódia ativas (as revogadas não contam)."""
+        auth = CustodyAuthorizationModel
+        stmt = select(
+            auth.member_id, auth.product_id, auth.unit, auth.quantity, auth.receiving_id
+        ).where(auth.deleted_at.is_(None), auth.status == "ACTIVE")
+        if member_id is not None:
+            stmt = stmt.where(auth.member_id == member_id)
+        if product_id is not None:
+            stmt = stmt.where(auth.product_id == product_id)
+        return [
+            CustodyRelease(custody_key(row.member_id, row.product_id, row.unit), row.quantity, row.receiving_id)
+            for row in self.session.execute(stmt)
+        ]
+
+    def accepted_lots(
+        self,
+        *,
+        member_id: str | None = None,
+        product_id: str | None = None,
+        suspended: AbstractSet[str] = frozenset(),
+    ) -> list[CustodyLot]:
+        """Entregas aceitas de todos os coletores e datas: o saldo do cooperado não depende de filtros."""
+        receiving = ReceivingModel
+        stmt = select(
+            receiving.id, receiving.member_id, receiving.product_id, receiving.unit,
+            receiving.accepted_quantity, receiving.occurred_on,
+        ).where(
+            receiving.deleted_at.is_(None), receiving.status.in_(("ACCEPTED", "PARTIALLY_ACCEPTED"))
+        )
+        if member_id is not None:
+            stmt = stmt.where(receiving.member_id == member_id)
+        if product_id is not None:
+            stmt = stmt.where(receiving.product_id == product_id)
+        return [
+            CustodyLot(
+                row.id, custody_key(row.member_id, row.product_id, row.unit),
+                row.accepted_quantity or Decimal("0.000"), row.occurred_on, row.id in suspended,
+            )
+            for row in self.session.execute(stmt)
+        ]
 
     def correction_of(self, previous_receipt_id: str) -> str | None:
         return self.session.scalar(

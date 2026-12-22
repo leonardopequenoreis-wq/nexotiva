@@ -502,7 +502,7 @@ class InventoryView(QWidget):
 
                 qty_item = QTableWidgetItem(m.formatted_quantity)
                 qty_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-                if "Saída" in m.movement_type_label or "Perda" in m.movement_type_label:
+                if m.is_exit:
                     qty_item.setForeground(QColor("#DC2626"))
                 else:
                     qty_item.setForeground(QColor("#059669"))

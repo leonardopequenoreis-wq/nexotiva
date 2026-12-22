@@ -145,7 +145,7 @@ def test_proposal_dialog_is_filled_from_the_harvest_but_weight_stays_blank(db_se
         view.deleteLater()
 
 
-def test_unknown_lot_keeps_the_first_origin_and_a_future_date_is_not_forced(db_session):
+def test_unknown_lot_leaves_the_origin_blank_and_a_future_date_is_not_forced(db_session):
     from coopera.presentation.views.receiving_view import _ProposalDialog, prefill_from_production
 
     svcs = build_application_services()
@@ -156,7 +156,7 @@ def test_unknown_lot_keeps_the_first_origin_and_a_future_date_is_not_forced(db_s
     dlg = _ProposalDialog(view, prefill=prefill_from_production(record))
     try:
         assert dlg.member.currentData() == member.id
-        assert dlg.origin.count() == 2 and dlg.origin.currentIndex() == 0  # sem lote conhecido, nada muda
+        assert dlg.origin.count() == 2 and dlg.origin.currentIndex() == -1  # C4: nunca troca por outra origem
         assert dlg.occurred.date().toPython() <= date.today() + timedelta(days=1)
     finally:
         dlg.deleteLater()

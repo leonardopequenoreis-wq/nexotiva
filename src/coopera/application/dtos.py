@@ -656,6 +656,11 @@ class InventoryMovementDTO:
     receiving_id: str | None = None
 
     @property
+    def is_exit(self) -> bool:
+        """Sentido pelo tipo do movimento, nunca pelo texto do rótulo ("Estorno de Recebimento" é saída)."""
+        return self.movement_type.value.startswith("EXIT_")
+
+    @property
     def formatted_date(self) -> str:
         if self.movement_date is not None:
             return self.movement_date.strftime("%d/%m/%Y")

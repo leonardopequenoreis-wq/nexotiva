@@ -205,6 +205,16 @@ class _ProposalDialog(_ExplicitDialog):
         add_origin.setAutoDefault(False)
         add_origin.clicked.connect(self._new_origin)
         self.form.addRow("", add_origin)
+        # C4 (22/12/2026): a origem da colheita sem cadastro nunca é trocada por outra em silêncio.
+        self.origin_hint = QLabel()
+        self.origin_hint.setTextFormat(Qt.TextFormat.PlainText)
+        self.origin_hint.setWordWrap(True)
+        self.origin_hint.setAccessibleName("Aviso sobre a origem da colheita")
+        self.origin_hint.setStyleSheet(f"color: {palette.text_primary}; font-size: 12px;")
+        self._unmatched_origin = ""
+        self.form.addRow("", self.origin_hint)
+        self.form.setRowVisible(self.origin_hint, False)
+        self.origin.currentIndexChanged.connect(self._origin_changed)
         self.product = _field(self.form, "Produto e unidade", QComboBox(), required=True)
         for product in view.products.list_products():
             self.product.addItem(
@@ -247,15 +257,40 @@ class _ProposalDialog(_ExplicitDialog):
         occurred = QDate(prefill.occurred_on.year, prefill.occurred_on.month, prefill.occurred_on.day)
         if occurred <= self.occurred.maximumDate():
             self.occurred.setDate(occurred)
-        if prefill.origin_hint:
-            wanted = prefill.origin_hint.casefold()
-            for index in range(self.origin.count()):
-                if self.origin.itemText(index).strip().casefold() == wanted:
-                    self.origin.setCurrentIndex(index)
-                    break
+        self._apply_origin_hint((prefill.origin_hint or "").strip())
         self.notes.setText(prefill.note)
 
+    def _apply_origin_hint(self, hint: str) -> None:
+        """Escolhe a origem só quando não há dúvida; senão deixa em branco e explica o que fazer."""
+        wanted = hint.casefold()
+        matches = [i for i in range(self.origin.count()) if self.origin.itemText(i).strip().casefold() == wanted]
+        if len(matches) == 1:
+            self.origin.setCurrentIndex(matches[0])
+            return
+        if not hint and self.origin.count() <= 1:
+            return
+        self.origin.setPlaceholderText("Escolha a origem")
+        self.origin.setCurrentIndex(-1)
+        if not hint:
+            text = "A colheita foi anotada sem origem. Escolha uma da lista ou use \"Nova origem\"."
+        elif matches:
+            text = f"Há mais de uma origem chamada \"{hint}\". Escolha a certa na lista."
+        else:
+            self._unmatched_origin = hint
+            text = (
+                f"A colheita foi anotada em \"{hint}\", que ainda não está nas origens deste cooperado. "
+                "Escolha uma da lista ou use \"Nova origem\" para cadastrar."
+            )
+        self.origin_hint.setText(text)
+        self.form.setRowVisible(self.origin_hint, True)
+
+    def _origin_changed(self, index: int) -> None:
+        if index >= 0:
+            self._unmatched_origin = ""
+            self.form.setRowVisible(self.origin_hint, False)
+
     def _refresh_origins(self):
+        self.origin.setPlaceholderText("")  # com texto de ajuda, o Qt não escolhe o primeiro item sozinho
         self.origin.clear()
         member_id = self.member.currentData()
         if member_id:
@@ -278,7 +313,7 @@ class _ProposalDialog(_ExplicitDialog):
             )
             return
         text, ok = QInputDialog.getText(
-            self, "Nova origem", "Nome da unidade produtiva ou comunidade"
+            self, "Nova origem", "Nome da unidade produtiva ou comunidade", text=self._unmatched_origin
         )
         if ok:
             try:
@@ -586,6 +621,16 @@ class ReceivingView(QWidget):
         self.export_position.clicked.connect(self._export_position)
         bar.addWidget(self.export_position)
         layout.addLayout(bar)
+        self.position_warning = QLabel()
+        self.position_warning.setTextFormat(Qt.TextFormat.PlainText)
+        self.position_warning.setWordWrap(True)
+        self.position_warning.setAccessibleName("Aviso de diferença entre a custódia e o estoque")
+        self.position_warning.setStyleSheet(
+            "background-color: #FEF3C7; color: #7C2D12; border: 1px solid #F59E0B; "
+            "border-radius: 6px; padding: 6px 10px; font-size: 12px;"
+        )
+        self.position_warning.setVisible(False)
+        layout.addWidget(self.position_warning)
         self.position_table = QTableWidget(0, 6)
         self.position_table.verticalHeader().setVisible(False)
         self.position_table.setAccessibleName("Saldo em custódia por produto, cooperado e origem")
@@ -630,6 +675,12 @@ class ReceivingView(QWidget):
                 item = QTableWidgetItem(value)
                 if column in (3, 4):
                     item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                if column == 4:
+                    item.setToolTip(
+                        f"Aceito: {format_quantity(position.accepted, position.unit)}\n"
+                        f"Liberado para venda: {format_quantity(position.released, position.unit)}\n"
+                        f"Em custódia: {format_quantity(position.quantity, position.unit)}"
+                    )
                 self.position_table.setItem(row, column, item)
         totals = self.service.summarize_custody(self.positions)
         products = distinct_labels((p.product_id, p.product_name) for p in totals)
@@ -642,6 +693,20 @@ class ReceivingView(QWidget):
             if totals
             else "Nenhuma entrega aceita em custódia."
         )
+        differences = self.service.custody_differences() if allowed else []
+        self.position_warning.setText(
+            "Confira a custódia: "
+            + "; ".join(
+                f"{d.product_name} soma {format_quantity(d.members_quantity, d.unit)} por cooperado, mas o "
+                f"Estoque tem {format_quantity(d.stock_quantity, d.unit)}"
+                for d in differences
+            )
+            + ". Pode haver liberação sem entrega que a cubra ou feita em outra estação. "
+            "Veja Estoque → Custódia."
+            if differences
+            else ""
+        )
+        self.position_warning.setVisible(bool(differences))
         can_export = SessionContext.has_permission(Permission.REPORT_EXPORT)
         if not can_export:
             export_reason = "Seu perfil de acesso não permite exportar a posição em custódia."
@@ -679,6 +744,8 @@ class ReceivingView(QWidget):
         self.position_table.clearSelection()
         self.position_table.setRowCount(0)
         self.position_summary.setText("Nenhuma entrega aceita em custódia.")
+        self.position_warning.setText("")
+        self.position_warning.setVisible(False)
         self.scope_banner.setVisible(False)
         set_action_state(
             self.export_position,

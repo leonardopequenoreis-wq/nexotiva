@@ -27,6 +27,10 @@ OPEN: dict[tuple[str, int], str] = {
     # Inc 152 (S01) foi decidido em 12/12/2026 ("Uma linha com o total") e implementado no Inc 160.
     # A1-A4 decididos em 20/12/2026 e aplicados no Inc 219 (lista em test_decided_points_no_longer_say_pending).
     # D1 e D2 (rodada 5) decididos em 21/12/2026; D5 e D6 adiados para antes da segunda estação.
+    ("src/coopera/domain/custody.py", 1): (
+        "Rodada 6 de qualidade (22/12/2026): de qual entrega sai a liberação que não cita entrega. Por "
+        "enquanto, a mais antiga primeiro; só muda a exibição por entrega, não o saldo do cooperado"
+    ),
     ("src/coopera/application/sale_service.py", 1): (
         "Inc 216 (revisão do PR #17): atestado líquido pode chegar antes das baixas descontadas "
         "(D5, 21/12/2026: manter até haver várias estações)"
