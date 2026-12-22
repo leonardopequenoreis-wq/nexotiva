@@ -4,8 +4,9 @@
 """Corrigir ou anular colheita e lançamento de caixa, com motivo e o antes e depois (C7 e C8, 22/12/2026)."""
 
 import json
+import re
 from dataclasses import replace
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from uuid import uuid4
 
@@ -293,6 +294,16 @@ def boxes(monkeypatch):
     return seen
 
 
+def _answer_annul(monkeypatch, reason):
+    def answer(dialog):
+        assert (dialog.okButtonText(), dialog.cancelButtonText()) == ("Anular", "Voltar")
+        assert re.search(r"90,0 kg|R\$ 90,00", dialog.labelText())
+        dialog.setTextValue(reason or "")
+        return reason is not None
+
+    monkeypatch.setattr(QInputDialog, "exec", answer)
+
+
 def test_harvest_screen_corrects_and_annuls(coop, boxes, monkeypatch):
     svcs, product = coop.svcs, coop.product("Cacau")
     svcs.production_service.record_production(_harvest_dto(coop, product))
@@ -321,10 +332,10 @@ def test_harvest_screen_corrects_and_annuls(coop, boxes, monkeypatch):
     assert _harvest_total(coop) == D("900.00")
 
     view.table.selectRow(0)
-    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: ("", False))
+    _answer_annul(monkeypatch, None)
     view.btn_annul.click()
     assert _harvest_total(coop) == D("900.00")
-    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: ("Não existiu", True))
+    _answer_annul(monkeypatch, "Não existiu")
     view.btn_annul.click()
     assert _harvest_total(coop) == 0
 
@@ -354,7 +365,7 @@ def test_cash_screen_corrects_annuls_and_points_to_the_origin(coop, boxes, monke
     assert boxes == []
     assert _cash_balance(coop) == D("-90.00")
     view.table.selectRow(0)
-    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: ("Não existiu", True))
+    _answer_annul(monkeypatch, "Não existiu")
     view.btn_annul.click()
     assert _cash_balance(coop) == 0
 
@@ -390,3 +401,54 @@ def test_closing_a_filled_cash_form_asks_first(coop, boxes):
     assert "ainda não foi gravado" in boxes[-1]
     dialog.desc_input.clear()
     dialog.reject()
+
+
+# --- Outra estação --------------------------------------------------------------------------------
+def test_an_annulment_reaches_the_other_station(coop, db_session):
+    """A anulação feita em outra estação também sai dos totais daqui, e a daqui vai no próximo envio."""
+    from sqlalchemy import select
+
+    from coopera.application.sync.activation_service import SyncActivationService
+    from coopera.application.sync.reconciliation_service import SyncReconciliationService
+    from coopera.config import config
+    from coopera.domain.value_objects import SyncOperation
+    from coopera.infrastructure.database.models import (
+        SyncEntityHeadModel,
+        SyncEventModel,
+        SyncInboxEventModel,
+    )
+    from tests.integration.test_sync_three_stations import _event, _ingest
+
+    generation = SyncActivationService(db_session).execute_initial_hub_activation(
+        local_device_id=config.sync.device_id
+    )
+    service, product = coop.svcs.production_service, coop.product("Cacau")
+    harvests = [service.record_production(_harvest_dto(coop, product)) for _ in range(2)]
+    entry = coop.svcs.finance_service.record_transaction(_cash_dto())
+    assert (_harvest_total(coop), _cash_balance(coop)) == (D("18000.00"), D("-900.00"))
+
+    db_session.expire_all()
+    remote, now = [], datetime.now(UTC)
+    for kind, model, record in (
+        ("ProductionRecord", ProductionRecordModel, harvests[0]),
+        ("FinancialTransaction", FinancialTransactionModel, entry),
+    ):
+        row = db_session.get(model, record.id)
+        raw = {column.name: getattr(row, column.name) for column in model.__table__.columns}
+        head = db_session.scalar(select(SyncEntityHeadModel).where(SyncEntityHeadModel.entity_id == record.id))
+        remote.append(
+            _event(
+                gen_id=generation, origin="estacao-b", sequence=len(remote) + 1, entity_type=kind,
+                raw=raw | {"deleted_at": now, "updated_at": now, "version": row.version + 1},
+                operation=SyncOperation.DELETE, base_version=row.version, base_state_hash=head.state_hash,
+            )
+        )
+    _ingest(db_session, generation, "estacao-b", remote)
+    summary = SyncReconciliationService(db_session).reconcile_origin_stream("estacao-b")
+    refusals = db_session.scalars(select(SyncInboxEventModel.rejection_reason)).all()
+    assert (summary.applied_count, summary.conflict_count) == (2, 0), refusals
+    assert (_harvest_total(coop), _cash_balance(coop)) == (D("9000.00"), 0)
+
+    service.annul_production(harvests[1].id, reason="Lançada duas vezes")
+    sent = db_session.scalars(select(SyncEventModel).where(SyncEventModel.entity_id == harvests[1].id)).all()
+    assert [event.operation for event in sent] == ["CREATE", "DELETE"]
