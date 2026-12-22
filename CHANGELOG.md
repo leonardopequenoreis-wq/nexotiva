@@ -28,6 +28,13 @@ Este arquivo resume, para quem usa o Nexotiva, o que muda em cada versão e o qu
 - Correção: os avisos mostram valores e quantidades no formato brasileiro ("R$ 999,00" e "1.250,0 kg", em vez de "R$ 999.00" e "1250.000 kg"), e as tabelas de recebimentos, custódia, reservas, operações e conta do cooperado passam a separar os milhares.
 - Correção: um campo numérico inválido é chamado pelo nome certo ("Valor monetário inválido", "Quantidade inválida", "Percentual inválido").
 - Correção: não é mais possível registrar um documento para cooperado, venda ou operação que não existe ou foi excluída.
+- Correção: apertar Enter num formulário não cancela mais nem apaga o que foi digitado. Na **Contagem Física**, o Enter passa para o próximo produto.
+- Correção: em telas comuns de notebook (1366×768), a lista de **Títulos** mostra pelo menos cinco linhas; antes ficava quase escondida.
+- O programa abre mais rápido, mostra o aviso "Abrindo Nexotiva…" enquanto carrega e não pisca mais janelas soltas na abertura.
+- Relatórios de períodos longos são gerados em segundo plano: a janela continua respondendo até o fim. O tempo de geração é o mesmo, e ainda não há botão para cancelar.
+- Correção: em janelas pequenas, os botões passam para a linha de baixo e a página rola, em vez de cortar ou sobrepor controles.
+- As barras de rolagem ficaram visíveis, inclusive a horizontal e a do menu lateral, e as caixas de seleção perderam a borda dupla.
+- Correção: o histórico de **Entradas e saídas** do estoque segue a data mostrada na tela, e não a hora em que o registro foi feito.
 
 ## [0.9.4] — dezembro de 2026
 

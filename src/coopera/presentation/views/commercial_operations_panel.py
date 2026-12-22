@@ -56,7 +56,9 @@ from coopera.domain.value_objects import (
 from coopera.presentation.components.action_state import set_action_state
 from coopera.presentation.components.responsive_layout import (
     install_responsive_dialog_fit,
+    keep_rows_visible,
     make_dialog_scrollable,
+    scrollable_page_layout,
 )
 from coopera.presentation.components.stat_card import StatCard
 from coopera.presentation.components.table_utils import (
@@ -188,11 +190,14 @@ class CommercialOperationDialog(QDialog):
         btn_bar = QHBoxLayout()
         btn_bar.addStretch(1)
         self.btn_cancel = QPushButton("Cancelar")
+        self.btn_cancel.setAutoDefault(False)
         self.btn_cancel.setObjectName("secondaryBtn")
         self.btn_cancel.clicked.connect(self.reject)
         btn_bar.addWidget(self.btn_cancel)
 
         self.btn_save = QPushButton("Registrar Operação")
+
+        self.btn_save.setAutoDefault(False)
         self.btn_save.setObjectName("primaryBtn")
         self.btn_save.clicked.connect(self._on_save)
         btn_bar.addWidget(self.btn_save)
@@ -351,10 +356,12 @@ class OperationDeliveryFormDialog(QDialog):
         bar = QHBoxLayout()
         bar.addStretch(1)
         btn_cancel = QPushButton("Cancelar")
+        btn_cancel.setAutoDefault(False)
         btn_cancel.setObjectName("secondaryBtn")
         btn_cancel.clicked.connect(self.reject)
         bar.addWidget(btn_cancel)
         self.btn_save = QPushButton("Registrar Entrega")
+        self.btn_save.setAutoDefault(False)
         self.btn_save.setObjectName("primaryBtn")
         self.btn_save.clicked.connect(self._on_save)
         bar.addWidget(self.btn_save)
@@ -451,10 +458,12 @@ class ConfirmDeliveryPriceDialog(QDialog):
         bar = QHBoxLayout()
         bar.addStretch(1)
         btn_cancel = QPushButton("Cancelar")
+        btn_cancel.setAutoDefault(False)
         btn_cancel.setObjectName("secondaryBtn")
         btn_cancel.clicked.connect(self.reject)
         bar.addWidget(btn_cancel)
         self.btn_save = QPushButton("Confirmar Preço")
+        self.btn_save.setAutoDefault(False)
         self.btn_save.setObjectName("primaryBtn")
         self.btn_save.clicked.connect(self._on_save)
         bar.addWidget(self.btn_save)
@@ -649,7 +658,7 @@ class CommercialOperationsPanel(QWidget):
         self._init_ui()
 
     def _init_ui(self) -> None:
-        layout = QVBoxLayout(self)
+        layout = scrollable_page_layout(self)
         layout.setContentsMargins(10, 10, 10, 10)
         layout.setSpacing(10)
 
@@ -688,7 +697,7 @@ class CommercialOperationsPanel(QWidget):
         self.btn_new_op.clicked.connect(self.open_new_operation_dialog)
         action_bar.addWidget(self.btn_new_op)
 
-        self.btn_deliveries = QPushButton("Entregas e Aceite")
+        self.btn_deliveries = QPushButton("Entregas e Aceite", self)
         self.btn_deliveries.setObjectName("secondaryBtn")
         self.btn_deliveries.setAccessibleName("Ver e registrar entregas da operação mediada selecionada")
         self.btn_deliveries.setToolTip(
@@ -754,6 +763,7 @@ class CommercialOperationsPanel(QWidget):
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.verticalHeader().setVisible(False)
         self.table.itemSelectionChanged.connect(self._update_selection_buttons)
+        keep_rows_visible(self.table, 4)
         layout.addWidget(self.table, 1)
 
         self.status_bar = QLabel("Vendas particulares ficam ocultas por padrão.")

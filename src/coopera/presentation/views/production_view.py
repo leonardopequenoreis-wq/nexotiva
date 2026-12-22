@@ -34,11 +34,16 @@ from coopera.domain.value_objects import Permission
 from coopera.presentation.components.action_state import set_action_state
 from coopera.presentation.components.brand_logo import load_sidebar_icon
 from coopera.presentation.components.readable_tooltip import as_wrapped_tooltip
+from coopera.presentation.components.responsive_layout import (
+    keep_rows_visible,
+    scrollable_page_layout,
+)
 from coopera.presentation.components.stat_card import StatCard
 from coopera.presentation.components.table_utils import (
     configure_responsive_table,
     finalize_table_display,
 )
+from coopera.presentation.components.wrapping_bar import WrappingBar
 from coopera.presentation.dialogs.production_dialog import ProductionDialog
 from coopera.presentation.styles.palette import palette
 from coopera.presentation.views.products_view import ProductsView
@@ -82,7 +87,7 @@ class ProductionView(QWidget):
         self._init_ui()
 
     def _init_ui(self) -> None:
-        layout = QVBoxLayout(self)
+        layout = scrollable_page_layout(self)
         layout.setContentsMargins(16, 14, 16, 16)
         layout.setSpacing(12)
 
@@ -129,7 +134,7 @@ class ProductionView(QWidget):
         layout.addLayout(filter_bar)
 
         # Linha 2: Botões de Ação (evita esmagamento em 980x620)
-        action_bar = QHBoxLayout()
+        action_bar = WrappingBar()
         action_bar.setSpacing(10)
 
         self.btn_new = QPushButton("+ Registrar Colheita")
@@ -230,6 +235,7 @@ class ProductionView(QWidget):
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.verticalHeader().setVisible(False)
 
+        keep_rows_visible(self.table, 4)
         layout.addWidget(self.table)
 
         self.status_bar = QLabel("Carregando produção...")

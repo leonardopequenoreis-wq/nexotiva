@@ -36,11 +36,18 @@ from coopera.domain.exceptions import (
 )
 from coopera.domain.value_objects import Permission
 from coopera.presentation.components.action_state import set_action_state
+from coopera.presentation.components.background_task import NonClosableProgressDialog
 from coopera.presentation.components.brand_logo import load_sidebar_icon
+from coopera.presentation.components.responsive_layout import (
+    CompactTableWidget,
+    keep_rows_visible,
+    scrollable_page_layout,
+)
 from coopera.presentation.components.table_utils import (
     configure_responsive_table,
     finalize_table_display,
 )
+from coopera.presentation.components.wrapping_bar import WrappingBar
 from coopera.presentation.dialogs.backup_protection_dialog import BackupProtectionDialog
 from coopera.presentation.dialogs.confirm_restore_dialog import ConfirmRestoreDialog
 from coopera.presentation.dialogs.recovery_phrase_dialog import RecoveryPhraseDialog
@@ -106,30 +113,6 @@ class BackupWorker(QThread):
             self.finished_error.emit(str(exc))
         except Exception as exc:
             self.finished_error.emit(str(exc))
-
-
-class _NonClosableProgressDialog(QProgressDialog):
-    """Diálogo modal de progresso que bloqueia Esc e fechamento prematuro durante o restore."""
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.allow_close = False
-
-    def keyPressEvent(self, event) -> None:
-        if event.key() == Qt.Key.Key_Escape and not self.allow_close:
-            event.ignore()
-            return
-        super().keyPressEvent(event)
-
-    def reject(self) -> None:
-        if self.allow_close:
-            super().reject()
-
-    def closeEvent(self, event) -> None:
-        if not self.allow_close:
-            event.ignore()
-            return
-        super().closeEvent(event)
 
 
 class RestoreWorker(QThread):
@@ -247,7 +230,7 @@ class BackupView(QWidget):
         self._apply_permission_states(busy=False)
 
     def _init_ui(self) -> None:
-        main_layout = QVBoxLayout(self)
+        main_layout = scrollable_page_layout(self)
         main_layout.setContentsMargins(16, 14, 16, 16)
         main_layout.setSpacing(12)
 
@@ -314,7 +297,7 @@ class BackupView(QWidget):
 
         btn_box_c = QVBoxLayout()
         btn_box_c.setSpacing(6)
-        btn_row_top = QHBoxLayout()
+        btn_row_top = WrappingBar()
         btn_row_top.setSpacing(6)
         self.btn_create_local = QPushButton("Criar na Pasta Padrão")
         self.btn_create_local.setObjectName("primaryBtn")
@@ -345,7 +328,8 @@ class BackupView(QWidget):
         btn_box_c.addWidget(self.btn_create_custom)
         c_layout.addLayout(btn_box_c)
 
-        actions_box.addWidget(card_create, 1)
+        # Um pouco mais largo que o vizinho: com 980 px de janela os dois botões cabem na mesma linha.
+        actions_box.addWidget(card_create, 6)
 
         # Card de Restauração (seletor #backupRestoreCard — E4-15)
         card_restore = QFrame()
@@ -386,7 +370,7 @@ class BackupView(QWidget):
         self.btn_select_restore.clicked.connect(self._select_and_restore_file)
         r_layout.addWidget(self.btn_select_restore)
 
-        actions_box.addWidget(card_restore, 1)
+        actions_box.addWidget(card_restore, 5)
         main_layout.addLayout(actions_box)
 
         main_layout.addWidget(self._build_protection_bar())
@@ -409,7 +393,7 @@ class BackupView(QWidget):
         )
         group_layout = QVBoxLayout(list_group)
 
-        self.table = QTableWidget()
+        self.table = CompactTableWidget()
         self.table.setTabKeyNavigation(False)
         self.table.setAccessibleName("Tabela de cópias de segurança")
         self.table.setColumnCount(6)
@@ -428,6 +412,7 @@ class BackupView(QWidget):
         self.table.verticalHeader().setVisible(False)
         self.table.itemSelectionChanged.connect(self._update_selected_restore_state)
         self.table.activated.connect(self._restore_selected_backup)
+        keep_rows_visible(self.table, 2)
         group_layout.addWidget(self.table)
 
         footer_bar = QHBoxLayout()
@@ -1018,7 +1003,7 @@ class BackupView(QWidget):
         self.progress_bar.setRange(0, 0)  # Modo indeterminado
         self.progress_bar.setVisible(True)
 
-        modal = _NonClosableProgressDialog(
+        modal = NonClosableProgressDialog(
             "Restaurando e validando a cópia de segurança...\nAguarde sem fechar o sistema.",
             None,
             0,

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
+from functools import partial
 from uuid import uuid4
 
 from PySide6.QtCore import QDate, Qt
@@ -136,6 +137,7 @@ class PhysicalCountDialog(QDialog):
             inp.setAccessibleName(f"Quantidade contada para {pos.product_name}")
             inp.setAlignment(Qt.AlignmentFlag.AlignRight)
             inp.textChanged.connect(lambda _text, r=row: self._update_variance(r))
+            inp.returnPressed.connect(partial(self._focus_after_row, row))
             self._count_inputs.append(inp)
 
             var_it = QTableWidgetItem("0,000")
@@ -153,16 +155,25 @@ class PhysicalCountDialog(QDialog):
         footer = QHBoxLayout()
         footer.addStretch(1)
         self.btn_cancel = QPushButton("Cancelar")
+        self.btn_cancel.setAutoDefault(False)
         self.btn_cancel.setObjectName("secondaryBtn")
         self.btn_cancel.clicked.connect(self.reject)
         footer.addWidget(self.btn_cancel)
 
         self.btn_apply = QPushButton("Aplicar Contagem")
+
+        self.btn_apply.setAutoDefault(False)
         self.btn_apply.setObjectName("primaryBtn")
         self.btn_apply.setAccessibleName("Aplicar contagem física e gravar ajustes")
         self.btn_apply.clicked.connect(self._on_apply)
         footer.addWidget(self.btn_apply)
         layout.addLayout(footer)
+
+    def _focus_after_row(self, row: int) -> None:
+        """Enter na contagem segue para o próximo produto; no último, para o motivo."""
+        following = self._count_inputs[row + 1] if row + 1 < len(self._count_inputs) else self.reason_input
+        following.setFocus(Qt.FocusReason.TabFocusReason)
+        following.selectAll()
 
     def _update_variance(self, row: int) -> None:
         pos = self.positions[row]

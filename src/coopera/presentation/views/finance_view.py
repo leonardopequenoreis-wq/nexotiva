@@ -35,7 +35,11 @@ from coopera.domain.device_identity import domain_error_title
 from coopera.domain.exceptions import CooperaDomainError
 from coopera.domain.value_objects import Permission, TransactionType
 from coopera.presentation.components.action_state import set_action_state
-from coopera.presentation.components.responsive_layout import install_responsive_dialog_fit
+from coopera.presentation.components.responsive_layout import (
+    install_responsive_dialog_fit,
+    keep_rows_visible,
+    scrollable_page_layout,
+)
 from coopera.presentation.components.searchable_combo import (
     configure_searchable_combo,
     resolve_combo_data,
@@ -45,6 +49,7 @@ from coopera.presentation.components.table_utils import (
     configure_responsive_table,
     finalize_table_display,
 )
+from coopera.presentation.components.wrapping_bar import WrappingBar
 from coopera.presentation.dialogs.transaction_dialog import TransactionDialog
 from coopera.presentation.styles.palette import palette
 from coopera.presentation.views.bank_reconciliation_panel import BankReconciliationPanel
@@ -199,7 +204,7 @@ class FinanceView(QWidget):
             self.tabs = QTabWidget()
             self.tabs.setAccessibleName("Abas do módulo financeiro")
             cash_tab = QWidget()
-            layout = QVBoxLayout(cash_tab)
+            layout = scrollable_page_layout(cash_tab)
             layout.setContentsMargins(10, 10, 10, 10)
             layout.setSpacing(10)
         else:
@@ -207,7 +212,7 @@ class FinanceView(QWidget):
             layout = outer_layout
 
         # Linha 1: Filtros de Período e Tipo (todos nomeados para acessibilidade)
-        filter_bar = QHBoxLayout()
+        filter_bar = WrappingBar()
         filter_bar.setSpacing(8)
 
         period_lbl = QLabel("Período:")
@@ -266,7 +271,7 @@ class FinanceView(QWidget):
         layout.addLayout(filter_bar)
 
         # Linha 2: Ações (evita esmagamento em 980x620)
-        action_bar = QHBoxLayout()
+        action_bar = WrappingBar()
         action_bar.setSpacing(10)
 
         self.btn_new_tx = QPushButton("+ Novo Lançamento")
@@ -346,6 +351,7 @@ class FinanceView(QWidget):
         self.table.verticalHeader().setVisible(False)
         self.table.itemSelectionChanged.connect(self._update_link_button_state)
 
+        keep_rows_visible(self.table, 4)
         layout.addWidget(self.table)
 
         # Rodapé com totalizador

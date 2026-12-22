@@ -40,6 +40,10 @@ from coopera.domain.value_objects import Permission
 from coopera.presentation.components.action_state import set_action_state
 from coopera.presentation.components.brand_logo import load_tab_icon
 from coopera.presentation.components.readable_tooltip import as_wrapped_tooltip
+from coopera.presentation.components.responsive_layout import (
+    keep_rows_visible,
+    scrollable_page_layout,
+)
 from coopera.presentation.components.stat_card import StatCard
 from coopera.presentation.components.table_utils import (
     configure_responsive_table,
@@ -95,7 +99,7 @@ class InventoryView(QWidget):
         self._init_ui()
 
     def _init_ui(self) -> None:
-        layout = QVBoxLayout(self)
+        layout = scrollable_page_layout(self)
         layout.setContentsMargins(16, 14, 16, 16)
         layout.setSpacing(12)
 
@@ -206,6 +210,7 @@ class InventoryView(QWidget):
         self.table_balances.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self.table_balances.setSortingEnabled(True)
         self.table_balances.verticalHeader().setVisible(False)
+        keep_rows_visible(self.table_balances, 4)
         b_layout.addWidget(self.table_balances)
         self.empty_balances = QLabel("Nenhum produto ativo no catálogo.")
         b_layout.addWidget(self.empty_balances)
@@ -259,6 +264,7 @@ class InventoryView(QWidget):
         self.table_kardex.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self.table_kardex.setSortingEnabled(True)
         self.table_kardex.verticalHeader().setVisible(False)
+        keep_rows_visible(self.table_kardex, 4)
         k_layout.addWidget(self.table_kardex)
         self.btn_regularize = QPushButton("Informar unidade de registro legado")
         self.btn_regularize.clicked.connect(self._regularize_selected)

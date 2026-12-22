@@ -14,7 +14,6 @@ from PySide6.QtWidgets import (
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
-    QVBoxLayout,
     QWidget,
 )
 
@@ -26,6 +25,10 @@ from coopera.domain.device_identity import domain_error_title
 from coopera.domain.exceptions import CooperaDomainError
 from coopera.domain.value_objects import AllocationMethod, CostCategory, Permission
 from coopera.presentation.components.action_state import set_action_state
+from coopera.presentation.components.responsive_layout import (
+    keep_rows_visible,
+    scrollable_page_layout,
+)
 from coopera.presentation.components.stat_card import StatCard
 from coopera.presentation.components.table_utils import (
     configure_responsive_table,
@@ -60,7 +63,7 @@ class CostsView(QWidget):
     # ------------------------------------------------------------------
 
     def _init_ui(self) -> None:
-        layout = QVBoxLayout(self)
+        layout = scrollable_page_layout(self)
         layout.setContentsMargins(16, 14, 16, 16)
         layout.setSpacing(12)
 
@@ -196,6 +199,7 @@ class CostsView(QWidget):
         self.table.verticalHeader().setVisible(False)
         self.table.itemSelectionChanged.connect(self._update_action_buttons)
         self.table.cellDoubleClicked.connect(lambda _row, _col: self._edit_selected_cost())
+        keep_rows_visible(self.table, 4)
         layout.addWidget(self.table)
 
     # ------------------------------------------------------------------

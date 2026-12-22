@@ -59,12 +59,17 @@ from coopera.domain.value_objects import (
 )
 from coopera.presentation.components.action_state import set_action_state
 from coopera.presentation.components.empty_state import EmptyState
-from coopera.presentation.components.responsive_layout import make_dialog_scrollable
+from coopera.presentation.components.responsive_layout import (
+    keep_rows_visible,
+    make_dialog_scrollable,
+    scrollable_page_layout,
+)
 from coopera.presentation.components.stat_card import StatCard
 from coopera.presentation.components.table_utils import (
     configure_responsive_table,
     finalize_table_display,
 )
+from coopera.presentation.components.wrapping_bar import WrappingBar
 from coopera.presentation.styles.palette import palette
 from coopera.utils.formatting import format_currency, format_member_display, plural
 from coopera.utils.validators import parse_decimal
@@ -451,10 +456,12 @@ class RetainContributionDialog(QDialog):
         bar = QHBoxLayout()
         bar.addStretch(1)
         btn_cancel = QPushButton("Cancelar")
+        btn_cancel.setAutoDefault(False)
         btn_cancel.setObjectName("secondaryBtn")
         btn_cancel.clicked.connect(self.reject)
         bar.addWidget(btn_cancel)
         self.btn_save = QPushButton("Reter no Acerto")
+        self.btn_save.setAutoDefault(False)
         self.btn_save.setObjectName("primaryBtn")
         self.btn_save.clicked.connect(self._on_save)
         bar.addWidget(self.btn_save)
@@ -588,10 +595,12 @@ class ReverseRetentionDialog(QDialog):
         bar = QHBoxLayout()
         bar.addStretch(1)
         btn_cancel = QPushButton("Cancelar")
+        btn_cancel.setAutoDefault(False)
         btn_cancel.setObjectName("secondaryBtn")
         btn_cancel.clicked.connect(self.reject)
         bar.addWidget(btn_cancel)
         self.btn_save = QPushButton("Estornar Retenção")
+        self.btn_save.setAutoDefault(False)
         self.btn_save.setObjectName("primaryBtn")
         self.btn_save.clicked.connect(self._on_save)
         bar.addWidget(self.btn_save)
@@ -672,12 +681,12 @@ class TitlesPanel(QWidget):
         self._init_ui()
 
     def _init_ui(self) -> None:
-        layout = QVBoxLayout(self)
+        layout = scrollable_page_layout(self)
         layout.setContentsMargins(10, 10, 10, 10)
         layout.setSpacing(10)
 
         # Linha 1: Filtros
-        filter_bar = QHBoxLayout()
+        filter_bar = WrappingBar()
         filter_bar.setSpacing(8)
 
         type_lbl = QLabel("Tipo:")
@@ -768,7 +777,7 @@ class TitlesPanel(QWidget):
         self.btn_reverse.clicked.connect(self.reverse_last_settlement)
         action_bar_secondary.addWidget(self.btn_reverse)
 
-        self.btn_retain = QPushButton("Reter Contribuição")
+        self.btn_retain = QPushButton("Reter Contribuição", self)
         self.btn_retain.setObjectName("secondaryBtn")
         self.btn_retain.setAccessibleName("Reter a contribuição no acerto a pagar ao cooperado selecionado")
         self.btn_retain.setToolTip(
@@ -780,7 +789,7 @@ class TitlesPanel(QWidget):
         self.btn_retain.clicked.connect(self.open_retain_dialog)
         action_bar_secondary.addWidget(self.btn_retain)
 
-        self.btn_reverse_retention = QPushButton("Estornar Retenção")
+        self.btn_reverse_retention = QPushButton("Estornar Retenção", self)
         self.btn_reverse_retention.setObjectName("secondaryBtn")
         self.btn_reverse_retention.setAccessibleName("Estornar a retenção da contribuição no acerto selecionado")
         self.btn_reverse_retention.setToolTip(
@@ -861,6 +870,7 @@ class TitlesPanel(QWidget):
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.verticalHeader().setVisible(False)
         self.table.itemSelectionChanged.connect(self._update_action_states)
+        keep_rows_visible(self.table, 5)
         layout.addWidget(self.table, 1)
 
         self.empty_state = EmptyState(
@@ -896,6 +906,7 @@ class TitlesPanel(QWidget):
         self.sales_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.sales_table.verticalHeader().setVisible(False)
         self.sales_table.setMaximumHeight(160)
+        keep_rows_visible(self.sales_table, 2)
         layout.addWidget(self.sales_table)
 
         self.status_bar = QLabel("Nenhum título carregado.")

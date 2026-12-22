@@ -30,6 +30,7 @@ from coopera.presentation.components.table_utils import (
     configure_responsive_table,
     finalize_table_display,
 )
+from coopera.presentation.components.wrapping_bar import WrappingBar
 from coopera.presentation.dialogs.member_account_dialog import MemberAccountDialog
 from coopera.presentation.dialogs.member_dialog import MemberDialog
 from coopera.presentation.styles.palette import palette
@@ -80,7 +81,7 @@ class MembersView(QWidget):
         layout.addLayout(search_bar)
 
         # Linha 2: Botões de Ação
-        actions_bar = QHBoxLayout()
+        actions_bar = WrappingBar()
         actions_bar.setSpacing(10)
 
         self.btn_new = QPushButton("+ Novo Cooperado")
@@ -95,7 +96,7 @@ class MembersView(QWidget):
         self.btn_toggle_active.setObjectName("secondaryBtn")
         self.btn_toggle_active.clicked.connect(self.toggle_member_status)
 
-        self.btn_member_account = QPushButton("Conta Individual")
+        self.btn_member_account = QPushButton("Conta Individual", self)
         self.btn_member_account.setObjectName("secondaryBtn")
         self.btn_member_account.setAccessibleName("Abrir conta operacional individual do cooperado selecionado")
         self.btn_member_account.setEnabled(False)

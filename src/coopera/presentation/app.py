@@ -4,9 +4,12 @@
 """Inicializador da aplicação gráfica Qt."""
 
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtCore import QRect, Qt
+from PySide6.QtGui import QColor, QPainter, QPixmap
+from PySide6.QtWidgets import QApplication, QMessageBox, QSplashScreen
 
 from coopera.application.bootstrap import (
     build_application_services,
@@ -24,6 +27,7 @@ from coopera.presentation.i18n import install_portuguese_translations
 from coopera.presentation.main_window import MainWindow
 from coopera.presentation.qt_log_bridge import install_qt_message_logging
 from coopera.presentation.styles.fonts import load_nexotiva_fonts
+from coopera.presentation.styles.palette import palette
 from coopera.presentation.styles.theme import get_application_stylesheet
 
 
@@ -66,6 +70,42 @@ def run_desktop_app() -> int:
         garbage_collector.uninstall()
 
 
+def _show_opening_notice(app: QApplication) -> QSplashScreen:
+    """Mostra a marca e "Abrindo…" enquanto as telas são montadas, antes do login."""
+    canvas = QPixmap(420, 190)
+    canvas.fill(QColor(palette.bg_card))
+    logo = load_brand_icon("app_icon", size=64)
+    if not logo.isNull():
+        painter = QPainter(canvas)
+        logo.paint(painter, QRect(178, 32, 64, 64))
+        painter.end()
+    splash = QSplashScreen(canvas)
+    splash.setAccessibleName(f"Abrindo {config.app_name}")
+    splash.showMessage(
+        f"Abrindo {config.app_name}…\n\n",
+        Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignBottom,
+        QColor(palette.text_primary),
+    )
+    splash.show()
+    app.processEvents()
+    return splash
+
+
+@contextmanager
+def _theme_applied_at_the_end(app: QApplication) -> Iterator[None]:
+    """Suspende o tema durante a montagem das telas e o aplica uma única vez no fim.
+
+    Com o tema ativo, o Qt recalcula o estilo de cada componente a cada encaixe em um layout; era
+    mais de um terço do tempo de abertura.
+    """
+    theme = app.styleSheet()
+    app.setStyleSheet("")
+    try:
+        yield
+    finally:
+        app.setStyleSheet(theme)
+
+
 def _run_desktop_app(app: QApplication) -> int:
     # Primeira instalação: somente quando o arquivo físico SQLite ainda não existir
     if is_first_installation():
@@ -103,8 +143,13 @@ def _run_desktop_app(app: QApplication) -> int:
     # U0 (Inc 222): seja pelo login cancelado ou pelo fechamento da janela, o banco é fechado com
     # checkpoint; antes os dados da sessão ficavam só no arquivo -wal.
     try:
-        services = build_application_services()
-        window = MainWindow(services=services)
+        splash = _show_opening_notice(app)
+        try:
+            services = build_application_services()
+            with _theme_applied_at_the_end(app):
+                window = MainWindow(services=services)
+        finally:
+            splash.close()
         if not window.authenticate_and_initialize():
             return 0
         window.confirm_close = True  # U13 (Inc 224): fechar pelo X pergunta antes
