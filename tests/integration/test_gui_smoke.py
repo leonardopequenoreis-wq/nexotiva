@@ -15,13 +15,16 @@ from coopera.presentation.main_window import MainWindow
 from coopera.presentation.styles.theme import get_application_stylesheet
 
 
-def test_main_window_instantiation_and_views(test_engine):
+def test_main_window_instantiation_and_views(test_engine, request):
     """Garante que a aplicação gráfica, janela principal e todas as telas montam sem falhas."""
 
     app = QApplication.instance()
     if app is None:
         app = QApplication(sys.argv)
 
+    # O tema vale para o programa inteiro: devolvê-lo evita mudar as medidas dos testes seguintes.
+    previous = app.styleSheet()
+    request.addfinalizer(lambda: app.setStyleSheet(previous))
     app.setStyleSheet(get_application_stylesheet())
 
     window = MainWindow()
