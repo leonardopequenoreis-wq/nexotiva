@@ -364,6 +364,49 @@ def test_unregistered_origin_is_never_replaced_by_another(coop, monkeypatch):
         view.deleteLater()
 
 
+def test_changing_the_member_and_back_never_picks_an_origin(coop):
+    view, dialog = _prefilled(coop, "Várzea")
+    try:
+        ana = dialog.member.currentIndex()
+        dialog.member.setCurrentIndex(1 - ana if dialog.member.count() == 2 else (ana + 1) % dialog.member.count())
+        assert dialog.origin.currentIndex() == -1 and not dialog.origin_hint.isHidden()
+        dialog.member.setCurrentIndex(ana)
+        assert dialog.origin.currentIndex() == -1 and "Várzea" in dialog.origin_hint.text()
+    finally:
+        dialog.deleteLater()
+        view.deleteLater()
+
+
+def test_a_correction_starts_from_the_original_delivery(coop):
+    from coopera.presentation.views.receiving_view import _ProposalDialog
+
+    coop.svcs.receiving_service.create_origin(coop.Ana.id, "Açude")
+    receipt = _deliver(coop, coop.Ana, "10")
+    view = _receiving_view(coop)
+    dialog = _ProposalDialog(view, previous=coop.svcs.receiving_service.get(receipt.id))
+    try:
+        assert dialog.origin.currentText() == receipt.origin_description
+        assert dialog.product.currentText() == f"{receipt.product_name} ({receipt.unit})"
+        assert dialog.occurred.date().toPython() == receipt.occurred_on
+    finally:
+        dialog.deleteLater()
+        view.deleteLater()
+
+
+def test_old_own_stock_exit_without_unit_does_not_block_a_reversal(coop, db_session):
+    from sqlalchemy import text
+
+    receipt = _deliver(coop, coop.Ana, "10")
+    db_session.execute(text(
+        "INSERT INTO inventory_movements (id, product_id, movement_type, quantity, custody_regime, created_at, "
+        "updated_at, version, device_id, sync_status) SELECT lower(hex(randomblob(16))), product_id, 'EXIT_LOSS', 1, "
+        "'OWN', created_at, updated_at, 1, device_id, sync_status FROM inventory_movements LIMIT 1"
+    ))
+    db_session.commit()
+    _reverse(coop, receipt)
+    assert coop.svcs.receiving_service.get(receipt.id).status.value == "REVERSED"
+
+
 def test_matching_origin_is_still_filled_in(coop):
     view, dialog = _prefilled(coop, "  ramal ANA ")
     try:

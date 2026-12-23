@@ -320,7 +320,15 @@ class ReceivingService:
                     raise ValidationError(
                         "O identificador da decisão já foi utilizado com outros dados."
                     )
-                return self._dto(row, has_correction_conflict=row.id in repo.correction_conflicts())
+                corrections = repo.correction_conflicts()
+                released = self._released_by_lot(
+                    repo, corrections, member_id=row.member_id, product_id=row.product_id
+                )
+                return self._dto(
+                    row,
+                    has_correction_conflict=row.id in corrections,
+                    released=released.get(row.id, Decimal("0.000")),
+                )
             if quantity and row.id in repo.correction_conflicts():
                 raise ValidationError("Há correções concorrentes da mesma entrega. Recuse ou estorne o registro duplicado antes da conferência.")
             if row.version != dto.expected_version or row.status != ReceivingStatus.PENDING:

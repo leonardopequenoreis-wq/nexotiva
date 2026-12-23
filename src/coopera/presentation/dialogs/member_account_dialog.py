@@ -74,8 +74,8 @@ class MemberAccountDialog(QDialog):
         layout.addWidget(title)
 
         custody_hint = QLabel(
-            "Custódia mostra o produto físico guardado em nome do cooperado; "
-            "os cartões abaixo mostram o saldo financeiro a pagar ou a receber."
+            "Entregas Aceitas mostra tudo o que o cooperado entregou, mesmo o que já foi liberado para venda; "
+            "o que segue guardado está em Recebimentos, na Posição em custódia. Os cartões abaixo mostram o saldo financeiro a pagar ou a receber."
         )
         custody_hint.setWordWrap(True)
         custody_hint.setStyleSheet(f"color: {palette.text_secondary}; font-size: 12px;")
@@ -203,7 +203,7 @@ class MemberAccountDialog(QDialog):
             stretch_col=2,
             accessible_name="Tabela de entregas em custódia do cooperado",
         )
-        self.tabs.addTab(self.custody_table, "Entregas em Custódia")
+        self.tabs.addTab(self.custody_table, "Entregas Aceitas")
 
         # Aba 5: Fixações de Preço (A05 etapa 1, Inc 125)
         self.fixations_table = self._make_table(

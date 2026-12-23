@@ -32,7 +32,11 @@ from PySide6.QtWidgets import (
 )
 
 from coopera.application import code_labels
-from coopera.application.receiving_contracts import ReceivingDecisionDTO, ReceivingProposalDTO
+from coopera.application.receiving_contracts import (
+    ReceivingDecisionDTO,
+    ReceivingDTO,
+    ReceivingProposalDTO,
+)
 from coopera.application.session_context import SessionContext
 from coopera.domain.exceptions import CooperaDomainError, ValidationError
 from coopera.domain.receiving import ReceivingStatus
@@ -193,6 +197,7 @@ class _ProposalDialog(_ExplicitDialog):
         super().__init__("Registrar entrega", "Registrar para conferência", self._submit, view)
         self.view = view
         self.previous = previous
+        self._harvest_origin: str | None = None  # origem anotada na colheita, quando a entrega nasce dela
         self.member = _field(self.form, "Cooperado", QComboBox(), required=True)
         members = view.members.list_members(include_inactive=False)
         names = distinct_labels((member.id, member.name) for member in members)
@@ -241,8 +246,19 @@ class _ProposalDialog(_ExplicitDialog):
             self.member.setEnabled(False)
         self._refresh_origins()
         self._refresh_measurement()
-        if prefill is not None and previous is None:
+        if previous is not None:
+            self._apply_previous(previous)
+        elif prefill is not None:
             self._apply_prefill(prefill)
+
+    def _apply_previous(self, previous: ReceivingDTO) -> None:
+        """A correção parte da origem, do produto e da data da entrega original, não do primeiro da lista."""
+        self.origin.setPlaceholderText("Escolha a origem")
+        self.origin.setCurrentIndex(self.origin.findText(previous.origin_description, Qt.MatchFlag.MatchExactly))
+        self.product.setPlaceholderText("Escolha o produto")
+        label = f"{previous.product_name} ({previous.unit})"
+        self.product.setCurrentIndex(self.product.findText(label, Qt.MatchFlag.MatchExactly))
+        self.occurred.setDate(QDate(previous.occurred_on.year, previous.occurred_on.month, previous.occurred_on.day))
 
     def _apply_prefill(self, prefill: ReceivingPrefill) -> None:
         """Preenche o que a colheita já diz; o peso fica em branco para ser medido na chegada."""
@@ -257,7 +273,8 @@ class _ProposalDialog(_ExplicitDialog):
         occurred = QDate(prefill.occurred_on.year, prefill.occurred_on.month, prefill.occurred_on.day)
         if occurred <= self.occurred.maximumDate():
             self.occurred.setDate(occurred)
-        self._apply_origin_hint((prefill.origin_hint or "").strip())
+        self._harvest_origin = (prefill.origin_hint or "").strip()
+        self._apply_origin_hint(self._harvest_origin)
         self.notes.setText(prefill.note)
 
     def _apply_origin_hint(self, hint: str) -> None:
@@ -296,6 +313,9 @@ class _ProposalDialog(_ExplicitDialog):
         if member_id:
             for origin in self.view.service.list_origins(member_id):
                 self.origin.addItem(origin.description, origin.id)
+        # Trocar o cooperado e voltar não pode escolher outra origem em silêncio (juiz, 22/12/2026).
+        if self._harvest_origin is not None:
+            self._apply_origin_hint(self._harvest_origin)
 
     def _refresh_measurement(self):
         weighed = self.mode.currentData() == "WEIGHED"
