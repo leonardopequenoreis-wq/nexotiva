@@ -580,7 +580,8 @@ class TitleService:
 
             check_money_date(  # D14
                 dto.settlement_date, date.today(),
-                what="da baixa", not_before=title.issue_date, not_before_label="da emissão do título",
+                # Título antigo com emissão futura (hoje recusada) ainda pode ser baixado hoje.
+                what="da baixa", not_before=min(title.issue_date, date.today()), not_before_label="da emissão do título",
             )
 
             orig = Decimal(str(title.original_amount)).quantize(Decimal("0.01"))

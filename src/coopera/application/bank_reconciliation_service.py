@@ -398,19 +398,24 @@ class BankReconciliationService:
 
     @staticmethod
     def _reversed_ids(s: Session) -> tuple[set[str], set[str]]:
-        """Lançamentos e baixas estornados, de títulos e de vendas: aquele dinheiro não vale mais."""
+        """Dinheiro estornado, de títulos e de vendas: o lançamento, a baixa e a saída do próprio estorno."""
         reversal = aliased(FinancialTitleSettlementModel)
         titles = s.execute(
-            select(FinancialTitleSettlementModel.id, FinancialTitleSettlementModel.financial_transaction_id)
+            select(
+                FinancialTitleSettlementModel.id,
+                FinancialTitleSettlementModel.financial_transaction_id,
+                reversal.financial_transaction_id,
+            )
             .join(reversal, reversal.reversed_settlement_id == FinancialTitleSettlementModel.id)
             .where(reversal.deleted_at.is_(None), reversal.is_reversal.is_(True))
         ).all()
         sales = s.execute(
-            select(SalePaymentModel.financial_transaction_id)
+            select(SalePaymentModel.financial_transaction_id, SalePaymentReversalModel.financial_transaction_id)
             .join(SalePaymentReversalModel, SalePaymentReversalModel.payment_id == SalePaymentModel.id)
             .where(SalePaymentReversalModel.deleted_at.is_(None))
-        ).scalars()
-        return {tx_id for _, tx_id in titles if tx_id} | {tx_id for tx_id in sales if tx_id}, {i for i, _ in titles}
+        ).all()
+        cash = {tx_id for row in (*(t[1:] for t in titles), *sales) for tx_id in row if tx_id}
+        return cash, {t[0] for t in titles}
 
     @staticmethod
     def _check_same_money(entry: BankStatementEntryModel, amount: Decimal, is_income: bool) -> None:

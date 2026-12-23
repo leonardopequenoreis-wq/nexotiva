@@ -105,7 +105,8 @@ Para conferir o caixa com o banco, na aba **Conciliação**:
 2. Clique em **Importar Extrato (OFX/CSV)** e escolha o arquivo. Os lançamentos aparecem como **Pendentes**.
 3. Selecione uma linha e clique em **Conciliar**. O sistema sugere os lançamentos do caixa e as baixas de títulos com o mesmo valor e até 3 dias de diferença. Escolha o certo e clique em **Conciliar**.
 4. Se não houver sugestão, faça antes o lançamento no **Fluxo de Caixa** ou a baixa em **Títulos** e tente de novo. **Ignorar** serve para o que não é da cooperativa e pede o motivo.
-5. Para rever o que já foi feito, troque a **Situação** para **Conciliados**. Se ligou a linha errada, use **Desvincular**.
+5. A conciliação é de um para um, com o mesmo valor. Se o banco juntou vários recebimentos num depósito só, ou descontou uma tarifa, não há como ligar as linhas: confira a soma à mão, use **Ignorar** e escreva no motivo quais lançamentos formam aquele valor. A tarifa entra como uma saída no **Fluxo de Caixa**.
+6. Para rever o que já foi feito, troque a **Situação** para **Conciliados**. Se ligou a linha errada, use **Desvincular**.
 
 ### Vendas
 

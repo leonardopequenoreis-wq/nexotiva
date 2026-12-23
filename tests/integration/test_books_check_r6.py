@@ -77,6 +77,12 @@ def coop(db_session):
     svcs.stock_reservation_service.create_reservation(
         StockReservationCreateDTO(command_id=str(uuid4()), product_id=product, quantity=D("5"))
     )
+    svcs.bank_reconciliation_service.import_statement(
+        f"data;descricao;valor\n{TODAY:%d/%m/%Y};PIX;13,30\n", source_format="CSV"
+    )
+    [entry] = svcs.bank_reconciliation_service.list_entries()
+    [match] = svcs.bank_reconciliation_service.suggest_matches(entry.id)
+    svcs.bank_reconciliation_service.reconcile_entry(entry.id, transaction_id=match.target_id)
     yield coop
     app.processEvents()
 
@@ -102,6 +108,8 @@ def test_a_correct_base_passes_every_check(coop):
         ("UPDATE inventory_movements SET quantity = 1 WHERE custody_regime = 'OWN' AND quantity = 80", "estoque próprio negativo"),
         ("UPDATE inventory_movements SET quantity = 1 WHERE reference_type = 'SALE_RETURN'", "sem o movimento de estoque"),
         ("UPDATE receivings SET accepted_quantity = 90", "os cooperados somam 10,0 kg"),
+        ("UPDATE bank_statement_entries SET amount = 13.31", "está conciliado com R$ 13,30"),
+        ("UPDATE financial_transactions SET deleted_at = created_at WHERE amount = 13.3", "conciliado com dinheiro estornado"),
         ("UPDATE sales SET total_amount = 33.305 WHERE status = 'CONFIRMED'", "Valor gravado fora do padrão"),
     ],
 )

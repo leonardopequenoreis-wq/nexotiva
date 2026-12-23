@@ -5,16 +5,20 @@
 
 from datetime import date, timedelta
 from decimal import Decimal
+from uuid import uuid4
 
 import pytest
+from sqlalchemy import text
 
 from coopera.application import dtos as d
+from coopera.application.bootstrap import build_application_services
 from coopera.domain.exceptions import ValidationError
 from coopera.domain.money_dates import EARLIEST_DATE, check_money_date, check_sensible_year
 from coopera.domain.value_objects import (
     AllocationMethod,
     CommercialModality,
     CostCategory,
+    MovementType,
     QualityVerdict,
     TitleOriginType,
     TitleType,
@@ -77,3 +81,35 @@ def test_earliest_accepted_day():
     with pytest.raises(ValidationError, match=r"A data do custo .31/12/1999. é antiga demais. Confira o ano."):
         check_money_date(date(1999, 12, 31), date.today(), what="do custo")
     assert check_sensible_year(FAR, what="do vencimento") == FAR
+
+
+@pytest.mark.parametrize("when", [date(26, 1, 1), date(1999, 12, 31), date.today() + timedelta(days=400)])
+def test_stock_adjustment_follows_the_same_date_limits(db_session, when):
+    services = build_application_services()
+    product = services.product_service.create_product(d.ProductCreateDTO(name="Cacau"))
+    with pytest.raises(ValidationError, match="Confira o ano"):
+        services.inventory_service.register_movement(
+            d.InventoryMovementCreateDTO(
+                product_id=product.id, movement_type=MovementType.ENTRY_INVENTORY_ADJUSTMENT, quantity=Decimal(1), unit="kg",
+                movement_date=when,
+            )
+        )
+
+
+def test_old_title_issued_in_the_future_can_still_be_paid_today(db_session):
+    """Versões antigas aceitavam emissão futura; esse título não pode ficar sem saída (juiz, B1)."""
+    services = build_application_services()
+    [title] = services.title_service.create_title(
+        d.FinancialTitleCreateDTO(
+            title_type=TitleType.PAYABLE, issue_date=date.today(), first_due_date=date.today(), total_amount=Decimal(10),
+            origin_type=TitleOriginType.MANUAL, description="Frete",
+        )
+    )
+    db_session.execute(text("UPDATE financial_titles SET issue_date = :d"), {"d": date.today() + timedelta(days=60)})
+    db_session.commit()
+    services.title_service.settle_title(
+        d.FinancialTitleSettlementCreateDTO(
+            title_id=title.id, command_id=str(uuid4()), settlement_date=date.today(), amount=Decimal(10)
+        )
+    )
+    assert services.title_service.list_titles()[0].remaining_amount == 0

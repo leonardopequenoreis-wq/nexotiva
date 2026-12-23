@@ -99,6 +99,7 @@ class InventoryService:
         if qty <= Decimal("0.000"):
             raise ValidationError("A quantidade movimentada deve ser estritamente maior que zero.")
 
+        check_money_date(dto.movement_date or date.today(), date.today(), what="da movimentação")
         # Verificar se é uma saída que excede o saldo
         if dto.movement_type not in _MANUAL_TYPES:
             raise ValidationError(

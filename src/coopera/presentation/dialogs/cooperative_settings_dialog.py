@@ -30,8 +30,10 @@ from coopera.application.cooperative_service import (
     CooperativeUpdateDTO,
 )
 from coopera.application.dtos import CooperativeFeatureProfileDTO
+from coopera.application.save_watch import SaveWatch
+from coopera.domain.exceptions import CooperaDomainError
 from coopera.presentation.components.responsive_layout import make_dialog_scrollable
-from coopera.presentation.components.screen_feedback import plain_reason
+from coopera.presentation.components.screen_feedback import NOT_SAVED, plain_reason, report_failure
 from coopera.presentation.styles.palette import palette
 from coopera.utils.formatting import plural
 
@@ -220,6 +222,7 @@ class CooperativeSettingsDialog(QDialog):
         if self.profile_service is None:
             return
         key = self.combo_catalog_template.currentData()
+        watch = SaveWatch()
         try:
             preview_fn = getattr(self.profile_service, "preview_catalog_template", None)
             if callable(preview_fn):
@@ -275,8 +278,10 @@ class CooperativeSettingsDialog(QDialog):
                 f"Produtos criados: {res.created_count}\n"
                 f"Já existentes (mantidos): {res.skipped_existing}",
             )
-        except Exception as exc:
-            QMessageBox.warning(self, "Modelo de Catálogo", plain_reason(exc))
+        except CooperaDomainError as exc:
+            QMessageBox.warning(self, "Modelo de Catálogo", str(exc))
+        except Exception:
+            report_failure(self, watch)
 
     def save_changes(self) -> CooperativeDTO:
         """Constrói o DTO a partir dos campos do formulário e persiste via CooperativeService."""
@@ -292,6 +297,7 @@ class CooperativeSettingsDialog(QDialog):
             notes=self.input_notes.toPlainText(),
         )
         saved = self.cooperative_service.update_cooperative(dto)
+        self.saved_cooperative = saved
         if self.profile_service is not None:
             self.profile_service.save_profile(
                 CooperativeFeatureProfileDTO(
@@ -303,12 +309,22 @@ class CooperativeSettingsDialog(QDialog):
                     enable_custody_fixation=self.chk_mod_fixation.isChecked(),
                 )
             )
-        self.saved_cooperative = saved
         return saved
 
     def _on_save(self) -> None:
+        watch = SaveWatch()
         try:
             self.save_changes()
             self.accept()
         except Exception as exc:
-            QMessageBox.warning(self, "Validação", f"Não foi possível salvar os dados da cooperativa.\n\n{plain_reason(exc)}")
+            if watch.saved():  # são duas gravações: os dados e, depois, os módulos
+                QMessageBox.warning(
+                    self,
+                    "Gravado em parte",
+                    "Os dados da cooperativa foram gravados, mas a escolha dos módulos não.\n\n"
+                    f"{plain_reason(exc, 'Clique em salvar de novo.')}",
+                )
+                return
+            QMessageBox.warning(
+                self, "Validação", f"Não foi possível salvar os dados da cooperativa.\n\n{plain_reason(exc, NOT_SAVED)}"
+            )
