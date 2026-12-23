@@ -32,6 +32,7 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError, StatementError
 from sqlalchemy.orm import Session
 
+from coopera.application.receiving_stock import movement_of_receiving
 from coopera.application.sync.contracts import SyncEventV1, jcs_canonical_bytes
 from coopera.application.sync.entity_history import Relation
 from coopera.application.sync.reconciliation_service import (
@@ -213,6 +214,14 @@ class RecoveryQuarantineApplier:
             SyncEntityHeadModel.entity_id == event.entity_id,
         )).one_or_none()
         operation = event.operation.value
+        if head is None and self._follows_delivery(event) and movement_of_receiving(
+            self.session, event.payload["receiving_id"], str(event.payload.get("movement_type")),
+        ) is not None:
+            # Conferida em duas estações antes de 23/12/2026, com um identificador em cada uma.
+            state = own_state if event.origin_device_id == self.local_device_id else other_state
+            self._record(event, counter, state, SyncInboxStatus.SUPERSEDED, resolution_event_id=event.event_id)
+            self._log(event, "sync_recovery_superseded")
+            return True
         if operation == SyncOperation.CREATE.value:
             extends = head is None
         else:
@@ -220,7 +229,7 @@ class RecoveryQuarantineApplier:
                        and head.state_hash == event.base_state_hash)
         own = event.origin_device_id == self.local_device_id
         state = own_state if own else other_state
-        strict_payment = True
+        strict_steps = True
         joined: str | None = None
         if head is not None:
             decided = self._decide(event, head, extends)
@@ -230,7 +239,7 @@ class RecoveryQuarantineApplier:
                 return True
             if decided is not True:
                 return decided
-            strict_payment = extends
+            strict_steps = extends
             joined = None if extends else head.event_id  # só conta como junção se o conteúdo for igual
         elif not extends:
             return False
@@ -243,7 +252,7 @@ class RecoveryQuarantineApplier:
                     entity_type=event.entity_type, entity_id=event.entity_id, payload=event.payload,
                     device_id=event.origin_device_id, now=self.now,
                     resolution=operation == SyncOperation.RESOLUTION_UPDATE.value,
-                    strict_payment=strict_payment,
+                    strict_steps=strict_steps,
                 )
                 # Lançamento próprio recuperado volta como era antes da perda: registro criado aqui
                 # continua local (a estação segue dona dele, podendo cancelar ou estornar); um
@@ -303,6 +312,13 @@ class RecoveryQuarantineApplier:
         history = self._reconciler._entity_history(head, self._hub_id, rest)
         mine = history.revision(event)
         relation = Relation.ADVANCES if extends else history.compare(mine)
+        if self._follows_delivery(event):
+            # Consequência da entrega: vale a da Sede, sem pergunta (ver ``receiving_stock``).
+            if relation is Relation.COVERED or (
+                relation is Relation.CONCURRENT and event.origin_device_id != self._hub_id
+            ):
+                return head.event_id or event.event_id
+            return True
         if relation is Relation.COVERED:
             return head.event_id or event.event_id
         # Outra mudança feita aqui, ainda por recuperar, que este evento de fora não viu.
@@ -321,6 +337,10 @@ class RecoveryQuarantineApplier:
             ):
                 return later.event_id
         return False if own else None
+
+    @staticmethod
+    def _follows_delivery(event: SyncEventV1) -> bool:
+        return event.entity_type == "InventoryMovement" and isinstance(event.payload.get("receiving_id"), str)
 
     def _record(self, event: SyncEventV1, counter: SyncSequenceCounterModel, state: SyncOriginStateModel,
                 status: SyncInboxStatus, *, resolution_event_id: str | None = None) -> None:

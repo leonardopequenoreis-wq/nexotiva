@@ -117,6 +117,8 @@ Este arquivo resume, para quem usa o Nexotiva, o que muda em cada versão e o qu
 - **Importar Pacote** avisa quando a Sede não aceitou um lançamento de outra estação, e qual foi.
 - Correção: resolver um conflito numa venda desta estação não impede mais o cancelamento dela.
 - Correção: os conflitos e as pendências da **Sincronização** mostram nomes em português, valores e datas no formato brasileiro e o nome do cooperado, do produto ou do comprador, em vez de códigos.
+- Correção: quando duas estações conferem a mesma entrega com quantidades diferentes, a decisão do conflito acerta também o estoque, em todas as estações. Antes, a entrega ficava certa e o saldo do produto podia ficar diferente em cada uma. O acerto aparece na auditoria.
+- Correção: a conferência feita num posto e o estorno feito na estação principal, recebidos no mesmo pacote por outro posto, deixam de ser recusados.
 
 ## [0.9.4] — dezembro de 2026
 

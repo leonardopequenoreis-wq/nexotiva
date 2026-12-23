@@ -86,7 +86,7 @@ SYNCABLE_PROJECTIONS: dict[str, set[str]] = {
         "unit_cost", "total_cost", "reference_type", "reference_id", "notes",
         "movement_date", "batch_or_lot", "responsible_user",
         "custody_regime", "receiving_id",
-        "version", "created_at", "updated_at",
+        "version", "deleted_at", "created_at", "updated_at",
     },
 }
 
@@ -103,7 +103,7 @@ FORBIDDEN_SYNC_ENTITIES: set[str] = {
 INVENTORY_HISTORY_FIELDS = {
     "Sale": {"paid_amount", "installment_count", "last_payment_id"},
     "SaleItem": {"unit"},
-    "InventoryMovement": {"unit", "movement_date", "batch_or_lot", "responsible_user", "receiving_id"},
+    "InventoryMovement": {"unit", "movement_date", "batch_or_lot", "responsible_user", "receiving_id", "deleted_at"},
 }
 
 
