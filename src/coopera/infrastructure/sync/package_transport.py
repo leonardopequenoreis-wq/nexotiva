@@ -16,7 +16,12 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from coopera.application.sync.contracts import SyncAckV1, SyncBatchV1, jcs_canonical_bytes
+from coopera.application.sync.contracts import (
+    SyncAckV1,
+    SyncBatchV1,
+    SyncRelayV1,
+    jcs_canonical_bytes,
+)
 from coopera.application.sync.keystore import SecureChannelKeyStoreProtocol
 from coopera.application.sync.pairing_service import SyncPairingService
 from coopera.application.sync.payload_crypto import (
@@ -37,6 +42,10 @@ from coopera.utils.atomic_io import safe_create_temp_file
 # tipo de pacote. Os formatos 1 e 2 (texto claro; 2 marcava histórico de estoque) são recusados
 # com mensagem clara, e leitores antigos recusam o 3 sem gravar nada.
 PACKAGE_FORMAT_VERSION = 3
+# R19 (23/12/2026): pacote com lotes de mais de uma estação. Só sai da Sede e só quando há o que
+# repassar; versões anteriores recusam o tipo sem gravar nada.
+RELAY_KIND, RELAY_FILENAME = "SYNC_RELAY_V1", "relay.json"
+RELAY_ACK_KIND, RELAY_ACK_FILENAME = "SYNC_RELAY_ACK_V1", "acks.json"
 LEGACY_PACKAGE_FORMAT_VERSIONS = frozenset({1, 2})
 HMAC_DOMAIN_PREFIX = b"COOPERA-SYNC-PACKAGE-V1\x00"
 MAX_PACKAGE_UNCOMPRESSED_BYTES = 50 * 1024 * 1024  # 50 MiB
@@ -362,3 +371,55 @@ class SyncPackageTransport:
             expected_payload_filename="ack.json",
         )
         return SyncAckV1.from_dict(_load_package_json(payload_bytes, "Comprovante"))
+
+    @staticmethod
+    def _holds(package_path: Path | str, member: str) -> bool:
+        """Se o pacote traz este arquivo interno. Só escolhe o leitor, que autentica o pacote inteiro."""
+        try:
+            with open_bounded_zip(_validate_safe_package_path(package_path), MAX_PACKAGE_ARCHIVE_BYTES) as zf:
+                return member in zf.namelist()
+        except (ZipBudgetError, zipfile.BadZipFile, OSError):
+            return False  # o leitor comum recusa com o motivo certo
+
+    def export_relay_package(self, *, relay: SyncRelayV1, peer_id: str, output_path: Path | str) -> Path:
+        """Grava o pacote; só com lançamentos próprios e nada a informar, usa o formato que toda versão lê."""
+        first = relay.batches[0]
+        if len(relay.batches) == 1 and not relay.joined and first.origin_device_id == first.sender_device_id:
+            return self.export_batch_package(batch=first, peer_id=peer_id, output_path=output_path)
+        return self._write_package(
+            output_path=output_path, peer_id=peer_id, sync_generation_id=first.sync_generation_id,
+            package_kind=RELAY_KIND, payload_filename=RELAY_FILENAME, payload_bytes=relay.canonical_bytes(),
+        )
+
+    def import_relay_package(self, *, package_path: Path | str, peer_id: str) -> SyncRelayV1:
+        """Lê e autentica um pacote com um ou vários lotes."""
+        if not self._holds(package_path, RELAY_FILENAME):
+            return SyncRelayV1((self.import_batch_package(package_path=package_path, peer_id=peer_id),))
+        payload = self._read_and_verify_package(
+            package_path=package_path, expected_peer_id=peer_id,
+            expected_kind=RELAY_KIND, expected_payload_filename=RELAY_FILENAME,
+        )
+        return SyncRelayV1.from_dict(_load_package_json(payload, "Repasse"))
+
+    def export_acks_package(self, *, acks: tuple[SyncAckV1, ...], peer_id: str, output_path: Path | str) -> Path:
+        """Grava num só comprovante a confirmação de cada lote do pacote."""
+        if len(acks) == 1:
+            return self.export_ack_package(ack=acks[0], peer_id=peer_id, output_path=output_path)
+        return self._write_package(
+            output_path=output_path, peer_id=peer_id, sync_generation_id=acks[0].sync_generation_id,
+            package_kind=RELAY_ACK_KIND, payload_filename=RELAY_ACK_FILENAME,
+            payload_bytes=jcs_canonical_bytes({"acks": [ack.to_dict() for ack in acks]}),
+        )
+
+    def import_acks_package(self, *, package_path: Path | str, peer_id: str) -> tuple[SyncAckV1, ...]:
+        """Lê e autentica um comprovante de um ou vários lotes."""
+        if not self._holds(package_path, RELAY_ACK_FILENAME):
+            return (self.import_ack_package(package_path=package_path, peer_id=peer_id),)
+        payload = self._read_and_verify_package(
+            package_path=package_path, expected_peer_id=peer_id,
+            expected_kind=RELAY_ACK_KIND, expected_payload_filename=RELAY_ACK_FILENAME,
+        )
+        acks = _load_package_json(payload, "Comprovante").get("acks")
+        if not isinstance(acks, list) or not acks:
+            raise ValidationError("Comprovante sem nenhuma confirmação.")
+        return tuple(SyncAckV1.from_dict(ack) for ack in acks)

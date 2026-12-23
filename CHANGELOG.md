@@ -108,6 +108,15 @@ Este arquivo resume, para quem usa o Nexotiva, o que muda em cada versão e o qu
 - Correção: no extrato em CSV, a saída marcada com "Déb", "Db", "-" ou na coluna "Deb_Cred" não entra mais como entrada, e o arquivo gravado na codificação do Windows não perde mais as saídas. Se nada no arquivo diz o lado, o programa pergunta antes de importar. Linhas de saldo e de total são puladas. Atenção: um CSV já importado em versão anterior pode aparecer de novo como **Pendente** se for importado outra vez, porque a descrição ou o documento agora são lidos corretamente.
 - Correção: a colheita usa sempre a unidade do cadastro do produto. A colheita antiga em outra unidade ainda pode ser corrigida.
 - Correção: o programa recusa revogação anterior à liberação, contribuição apurada duas vezes para a mesma operação, laudo ligado à entrega de outro produto ou cooperado, custos que somam mais do que o pagamento e lançamento conciliado marcado como ignorado.
+- Novo na **Sincronização**: a estação principal (a Sede) repassa a cada estação o que recebeu das outras. Antes, o que um posto lançava chegava à Sede e parava nela. **Atualize todas as estações antes de trocar pacotes**: a versão anterior recusa o pacote com lançamentos repassados, sem gravar nada.
+- **Exportar Pacote** leva até 2.000 lançamentos (antes, 500) e avisa quantos ficaram para o próximo pacote. Antes, o que passava do limite ficava de fora sem aviso.
+- Correção: depois de resolver um conflito, a estação volta a gravar normalmente. Antes, todo lançamento seguinte era recusado. Uma base que já ficou assim volta a funcionar no primeiro lançamento feito nesta versão.
+- Correção: um conflito já resolvido não volta mais como conflito novo na outra estação. Vale a decisão da Sede, e o conflito que ainda estava aberto num posto se fecha sozinho quando ela chega. Só uma mudança que a Sede ainda não viu abre nova pergunta, e nenhuma é descartada sem pergunta.
+- O conflito avisa quando um dos lados excluiu o registro. Antes, aceitar esse lado apagava o registro sem aviso.
+- Correção: a Sede restaurada de uma cópia anterior a um conflito volta a funcionar depois da recuperação com os postos. Antes, ficava só para consulta. Ainda fica assim em dois casos: quando ela já tinha recusado um lançamento de um posto (código repetido, por exemplo) e quando a cópia tem um conflito aberto e o posto mudou o registro depois.
+- **Importar Pacote** avisa quando a Sede não aceitou um lançamento de outra estação, e qual foi.
+- Correção: resolver um conflito numa venda desta estação não impede mais o cancelamento dela.
+- Correção: os conflitos e as pendências da **Sincronização** mostram nomes em português, valores e datas no formato brasileiro e o nome do cooperado, do produto ou do comprador, em vez de códigos.
 
 ## [0.9.4] — dezembro de 2026
 

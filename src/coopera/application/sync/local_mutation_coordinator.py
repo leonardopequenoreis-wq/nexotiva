@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import event, select, update
+from sqlalchemy import event, func, select, update
 from sqlalchemy.orm import Session
 
 from coopera.application.sync.contracts import (
@@ -119,6 +119,31 @@ class LocalMutationContext:
     expected_head_event_id: str | None
     base_version: int
     base_state_hash: str | None
+
+
+def include_resolutions_in_frontier(session: Session, state: SyncOriginStateModel, up_to: int) -> None:
+    """Avança a marca da fila local sobre as decisões de conflito já gravadas até ``up_to``.
+
+    A decisão de um conflito também gasta um número da fila desta estação. Antes a marca não a
+    contava, e toda gravação seguinte era recusada. Só avança se cada número que falta for mesmo
+    uma decisão gravada aqui, o que também destrava uma base que já ficou assim.
+    """
+    mark = state.last_applied_contiguous_sequence
+    if mark >= up_to or not (mark == state.custody_contiguous_sequence == state.highest_seen_sequence):
+        return
+    resolutions = session.scalar(
+        select(func.count()).select_from(SyncEventModel).where(
+            SyncEventModel.sync_generation_id == state.sync_generation_id,
+            SyncEventModel.origin_device_id == state.origin_device_id,
+            SyncEventModel.sequence > mark,
+            SyncEventModel.sequence <= up_to,
+            SyncEventModel.operation == SyncOperation.RESOLUTION_UPDATE.value,
+        )
+    )
+    if resolutions == up_to - mark:
+        state.highest_seen_sequence = up_to
+        state.custody_contiguous_sequence = up_to
+        state.last_applied_contiguous_sequence = up_to
 
 
 class LocalSyncMutationCoordinator:
@@ -490,6 +515,7 @@ class LocalSyncMutationCoordinator:
                 )
 
             expected_pred_seq = sequence - 1
+            include_resolutions_in_frontier(self.session, origin_state, expected_pred_seq)
             if (
                 origin_state.highest_seen_sequence != expected_pred_seq
                 or origin_state.custody_contiguous_sequence != expected_pred_seq

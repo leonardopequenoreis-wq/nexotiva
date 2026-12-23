@@ -9,7 +9,9 @@ Regras (decididas pelo responsável do produto em 4/12/2026, "Aprovado"):
 * ordem causal: cada origem segue a própria sequência a partir da fronteira local
   (próprios: ``contador + 1``; outros: ``última aplicada + 1``). Entre origens, aplica primeiro o
   evento cujo predecessor exato (versão e hash de estado da entidade) já está na base;
-* nenhuma escolha entre versões: só avança quando o evento estende exatamente o estado atual;
+* nenhuma escolha entre versões: só avança quando o evento já inclui o estado atual. O lado que uma
+  decisão recuperada já substituiu volta ao registro sem ser aplicado. Um conflito que ainda estava
+  aberto volta como pendência, e a pessoa decide depois da liberação;
 * conferência do resultado: o estado gravado precisa ter o hash declarado no evento;
 * próprios voltam ao journal com a identidade original (``event_id``, impressão digital, data);
   contador e fronteira da própria origem passam a refletir o último próprio recuperado;
@@ -31,6 +33,7 @@ from sqlalchemy.exc import IntegrityError, StatementError
 from sqlalchemy.orm import Session
 
 from coopera.application.sync.contracts import SyncEventV1, jcs_canonical_bytes
+from coopera.application.sync.entity_history import Relation
 from coopera.application.sync.reconciliation_service import (
     ENTITY_MODEL_MAP,
     SyncReconciliationService,
@@ -131,6 +134,8 @@ class RecoveryQuarantineApplier:
             states[origin] = state
             expected[origin] = state.last_applied_contiguous_sequence + 1
 
+        self._pending, self._hub_id = pending, self._reconciler._hub_device_id()
+        held: dict[str, list[SyncEventV1]] = {}
         applied_own: list[int] = []
         applied_other: list[tuple[str, int]] = []
         progress = True
@@ -141,9 +146,14 @@ class RecoveryQuarantineApplier:
                 key=lambda item: (item.created_at_utc, item.origin_device_id, item.sequence),
             )
             for event in ready:
-                if not self._apply_one(event, counter, own_state, states.get(event.origin_device_id)):
-                    continue
                 origin = event.origin_device_id
+                step = self._apply_one(event, counter, own_state, states.get(origin))
+                if step is None:  # conflito ainda não decidido: a fila desta origem espera a pessoa
+                    held[origin] = pending.pop(origin)
+                    progress = True
+                    break
+                if not step:
+                    continue
                 pending[origin].pop(0)
                 if not pending[origin]:
                     del pending[origin]
@@ -158,6 +168,13 @@ class RecoveryQuarantineApplier:
         if pending:
             stuck = [(origin, event.sequence) for origin, queue in pending.items() for event in queue]
             raise SyncCausalError(stuck_refusal(len(stuck), slots_by_origin(stuck)))
+        for origin, queue in held.items():
+            for position, event in enumerate(queue):
+                self._record(event, counter, states[origin], (
+                    SyncInboxStatus.RECEIVED if position else SyncInboxStatus.PENDING_DEPENDENCY
+                ))
+                applied_other.append((origin, event.sequence))
+            self.session.flush()
         return applied_own, applied_other, counter_before, counter.last_sequence
 
     def _own_counter(self) -> SyncSequenceCounterModel:
@@ -188,7 +205,8 @@ class RecoveryQuarantineApplier:
         return state
 
     def _apply_one(self, event: SyncEventV1, counter: SyncSequenceCounterModel,
-                   own_state: SyncOriginStateModel, other_state: SyncOriginStateModel | None) -> bool:
+                   own_state: SyncOriginStateModel, other_state: SyncOriginStateModel | None) -> bool | None:
+        """``True`` se o evento foi tratado, ``False`` se espera outro e ``None`` se abre um conflito."""
         head = self.session.scalars(select(SyncEntityHeadModel).where(
             SyncEntityHeadModel.sync_generation_id == self.generation_id,
             SyncEntityHeadModel.entity_type == event.entity_type,
@@ -200,9 +218,22 @@ class RecoveryQuarantineApplier:
         else:
             extends = (head is not None and head.entity_version == event.base_version
                        and head.state_hash == event.base_state_hash)
-        if not extends:
-            return False
         own = event.origin_device_id == self.local_device_id
+        state = own_state if own else other_state
+        strict_payment = True
+        joined: str | None = None
+        if head is not None:
+            decided = self._decide(event, head, extends)
+            if isinstance(decided, str):
+                self._record(event, counter, state, SyncInboxStatus.SUPERSEDED, resolution_event_id=decided)
+                self._log(event, "sync_recovery_superseded")
+                return True
+            if decided is not True:
+                return decided
+            strict_payment = extends
+            joined = None if extends else head.event_id  # só conta como junção se o conteúdo for igual
+        elif not extends:
+            return False
         model_cls = ENTITY_MODEL_MAP.get(event.entity_type)
         existing = self.session.get(model_cls, event.entity_id) if model_cls is not None else None
         previous_status = getattr(existing, "sync_status", None)
@@ -212,6 +243,7 @@ class RecoveryQuarantineApplier:
                     entity_type=event.entity_type, entity_id=event.entity_id, payload=event.payload,
                     device_id=event.origin_device_id, now=self.now,
                     resolution=operation == SyncOperation.RESOLUTION_UPDATE.value,
+                    strict_payment=strict_payment,
                 )
                 # Lançamento próprio recuperado volta como era antes da perda: registro criado aqui
                 # continua local (a estação segue dona dele, podendo cancelar ou estornar); um
@@ -255,32 +287,81 @@ class RecoveryQuarantineApplier:
         head.state_hash = event.new_state_hash
         head.updated_at_utc = self.now
 
-        payload_json = jcs_canonical_bytes(event.payload).decode("utf-8")
+        self._record(event, counter, state, SyncInboxStatus.APPLIED, resolution_event_id=joined)
+        self._log(event, "sync_recovery_apply")
+        return True
+
+    def _decide(self, event: SyncEventV1, head: SyncEntityHeadModel, extends: bool) -> bool | str | None:
+        """``True`` aplica; texto é o evento que já o substituiu; ``None`` é conflito; ``False`` espera."""
+        rest = [
+            item for queue in self._pending.values() for item in queue
+            if (item.entity_type, item.entity_id) == (event.entity_type, event.entity_id)
+        ]
+        own = event.origin_device_id == self.local_device_id
+        if extends and len(rest) == 1:
+            return True
+        history = self._reconciler._entity_history(head, self._hub_id, rest)
+        mine = history.revision(event)
+        relation = Relation.ADVANCES if extends else history.compare(mine)
+        if relation is Relation.COVERED:
+            return head.event_id or event.event_id
+        # Outra mudança feita aqui, ainda por recuperar, que este evento de fora não viu.
+        rivals = [] if own else [
+            history.revision(item) for item in rest
+            if item.origin_device_id == self.local_device_id
+            and history.compare(history.revision(item), mine) is Relation.CONCURRENT
+        ]
+        if relation is Relation.ADVANCES and not rivals:
+            return True
+        for later in sorted(rest, key=lambda item: (-item.new_version, item.event_id)):
+            revision = history.revision(later)
+            if later is not event and mine in history.included(revision) and (
+                history.compare(revision) is not Relation.CONCURRENT
+                and all(rival in history.included(revision) for rival in rivals)
+            ):
+                return later.event_id
+        return False if own else None
+
+    def _record(self, event: SyncEventV1, counter: SyncSequenceCounterModel, state: SyncOriginStateModel,
+                status: SyncInboxStatus, *, resolution_event_id: str | None = None) -> None:
+        """Devolve o evento ao registro com a identidade original e avança a numeração da origem.
+
+        ``resolution_event_id``: o evento que o substituiu ou com que foi juntado. O lançamento próprio não
+        tem onde guardar isso; fica na linha recebida do outro lado.
+        """
         common = {
             "event_id": event.event_id, "protocol_version": event.protocol_version,
             "sync_generation_id": event.sync_generation_id, "origin_device_id": event.origin_device_id,
             "sequence": event.sequence, "entity_type": event.entity_type, "entity_id": event.entity_id,
-            "operation": operation, "base_version": event.base_version, "new_version": event.new_version,
+            "operation": event.operation.value, "base_version": event.base_version, "new_version": event.new_version,
             "base_state_hash": event.base_state_hash, "new_state_hash": event.new_state_hash,
-            "payload_json": payload_json, "event_fingerprint": event.event_fingerprint,
+            "payload_json": jcs_canonical_bytes(event.payload).decode("utf-8"),
+            "event_fingerprint": event.event_fingerprint,
             "resolution_metadata_json": event.resolution_metadata_json,
         }
         if event.origin_device_id == self.local_device_id:
             self.session.add(SyncEventModel(**common, created_at_utc=event.created_at_utc))
+            if resolution_event_id is not None:
+                self.session.execute(update(SyncInboxEventModel).where(
+                    SyncInboxEventModel.event_id == resolution_event_id,
+                    SyncInboxEventModel.resolution_event_id.is_(None),
+                ).values(resolution_event_id=event.event_id))
             counter.last_sequence = event.sequence
             counter.updated_at_utc = self.now
-            state = own_state
         else:
             self.session.add(SyncInboxEventModel(
                 **common, inbox_event_id=str(uuid.uuid4()), event_created_at_utc=event.created_at_utc,
-                status=SyncInboxStatus.APPLIED.value, received_at_utc=self.now, applied_at_utc=self.now,
+                status=status.value, received_at_utc=self.now, resolution_event_id=resolution_event_id,
+                applied_at_utc=self.now if status is SyncInboxStatus.APPLIED else None,
             ))
-            state = other_state
-        state.last_applied_contiguous_sequence = event.sequence
+        if status in (SyncInboxStatus.APPLIED, SyncInboxStatus.SUPERSEDED):
+            state.last_applied_contiguous_sequence = event.sequence
         state.custody_contiguous_sequence = max(state.custody_contiguous_sequence, event.sequence)
         state.highest_seen_sequence = max(state.highest_seen_sequence, event.sequence)
         state.updated_at_utc = self.now
 
+    def _log(self, event: SyncEventV1, source: str) -> None:
+        operation = event.operation.value
         AuditRepository(self.session).log(
             action=(AuditAction.CREATE if operation == SyncOperation.CREATE.value
                     else AuditAction.DELETE if operation == SyncOperation.DELETE.value
@@ -288,14 +369,13 @@ class RecoveryQuarantineApplier:
             entity_name=event.entity_type, entity_id=event.entity_id,
             user=self.operator, user_id=self.operator_id,
             details={
-                "source": "sync_recovery_apply", "event_id": event.event_id,
+                "source": source, "event_id": event.event_id,
                 "origin_device_id": event.origin_device_id, "sequence": event.sequence,
                 "operation": operation,
             },
             session=self.session,
         )
         self.session.flush()
-        return True
 
     @staticmethod
     def _invalid(event: SyncEventV1, exc: Exception) -> ValidationError:

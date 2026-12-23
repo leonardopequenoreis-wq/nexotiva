@@ -39,6 +39,31 @@ O Nexotiva troca eventos causais autenticados em arquivos `.coopera-data`. O rec
 
 Estações atualizadas leem arquivos antigos no formato 1. Pacotes que carregam campos históricos novos, origens ou recebimentos usam formato 2 e são recusados na importação por versões anteriores. Encerre a operação nas estações antigas e atualize os pares antes da troca desses pacotes. Os eventos anteriores e os hashes dos campos ausentes permanecem compatíveis. Se houver reenvio, preserve o pacote e os identificadores originais.
 
+**Repasse pela estação principal (desde 23/12/2026, R19).** A troca é em estrela: cada posto (`SPOKE`) troca pacotes só com a estação principal (`HUB`), que inclui no pacote de um posto os lançamentos que recebeu dos outros. As regras:
+
+- a estação principal só repassa o que ela já decidiu, isto é, até o último lançamento aplicado em sequência de cada origem. Um conflito aberto nela segura o que vem depois na mesma origem;
+- cada lançamento segue como a origem o gravou, com a mesma identidade, sequência e impressão digital. O pacote diz quais lançamentos a estação principal não aplicou (por exemplo, o lado descartado de um conflito); quem recebe os guarda como `REJECTED`, com o código `SUPERSEDED_AT_HUB` (substituído) ou `NOT_APPLIED_AT_HUB` (recusado ou descartado na Sede, e a tela avisa), e não os aplica;
+- um lançamento feito sobre outro que ainda vem em outro pacote espera por ele, em vez de abrir um conflito falso;
+- o comprovante traz uma confirmação por estação de origem. Uma origem suspensa não impede as outras de entrar;
+- o pacote sem lançamentos repassados e sem versões juntadas a informar mantém o formato anterior. O outro (`SYNC_RELAY_V1`) é recusado por versões anteriores, sem gravar nada;
+- só a estação principal pode trazer lançamentos de outra origem. Um pacote assim vindo de um posto é recusado.
+
+**Quando há conflito.** A estação compara o histórico do registro, e não só o número da versão. Cada lançamento diz em que versão se baseou, e cada decisão diz quais dois lados juntou:
+
+- se a versão recebida já inclui a daqui, ela entra; se a daqui já inclui a recebida, nada muda (`SUPERSEDED`);
+- se as duas versões atuais têm o mesmo conteúdo, elas são juntadas sem pergunta, e o pacote conta às outras estações qual versão foi juntada com qual. Ter passado pelo mesmo valor no meio do caminho não conta;
+- a decisão da estação principal dispensa a de outra estação sobre as mesmas mudanças, mas não uma mudança feita depois, nem uma decisão tomada depois de ver a dela;
+- em qualquer outro caso há conflito, e a pessoa decide. Uma série de mudanças do mesmo registro gera uma pergunta só, sobre a última que pode entrar;
+- o conflito aberto é reavaliado a cada importação e fecha sozinho quando chega a versão que o resolve, com registro na auditoria;
+- na recuperação depois de restaurar uma cópia, o lado já substituído volta ao registro sem ser aplicado, e o conflito que estava aberto volta como pendência.
+
+**Limites conhecidos (23/12/2026):**
+
+- se duas estações conferem a mesma entrega com quantidades diferentes, a decisão do conflito acerta a entrega, mas não a movimentação: o saldo do produto pode ficar diferente entre as estações;
+- a recuperação da estação principal ainda recusa tudo quando ela já tinha recusado um lançamento de um posto, ou quando a cópia tem um conflito aberto e o posto mudou o registro depois;
+- se um posto muda um registro, volta ao valor que a estação principal também tinha e só então importa o pacote dela, a mudança seguinte pode abrir um conflito entre duas versões do próprio posto. Escolha a mais recente;
+- estações com o mesmo conteúdo podem guardar números de versão diferentes até a próxima mudança do registro.
+
 **Módulos que ficam só na estação (desde 9/12/2026, A02).** Títulos e baixas, contribuições, operações comerciais, custódia, reservas, entregas, documentos, extrato bancário, contratos e oferta prevista, pontos e agenda de coleta, fixação de preço e laudos de qualidade (esquemas 013 a 018) **não são sincronizados**: ficam só na estação onde foram lançados. Lance esses módulos sempre na mesma estação; a tela de sincronização mostra esse aviso de forma fixa. Para não deixar registros soltos, a estação que tem qualquer lançamento desses módulos (inclusive inativado) **não gera pacote de adesão** e **não entra nem readere** numa sincronização; o sistema recusa com a lista do que encontrou. O perfil de módulos é só configuração da estação e não trava.
 
 ### 3.1 Adesão de estação nova (código de uso único)

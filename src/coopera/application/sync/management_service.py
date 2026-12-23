@@ -15,7 +15,7 @@ import logging
 import os
 import secrets
 import uuid
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -26,8 +26,9 @@ from sqlalchemy.orm import Session
 from coopera.application.session_context import SessionContext
 from coopera.application.sync.activation_service import SyncActivationService
 from coopera.application.sync.batch_export_service import SyncBatchExportService
+from coopera.application.sync.batch_export_service import inbox_to_event_v1 as _inbox_to_event_v1
 from coopera.application.sync.bootstrap_service import has_any_local_business_records
-from coopera.application.sync.contracts import SyncEventV1
+from coopera.application.sync.contracts import SyncAckV1, SyncBatchV1, SyncEventV1
 from coopera.application.sync.generation_rotation import (
     DiscardedVersion,
     GenerationRotationResultDTO,
@@ -40,7 +41,7 @@ from coopera.application.sync.keystore import (
     get_default_channel_keystore,
 )
 from coopera.application.sync.local_mutation_coordinator import LocalSyncMutationCoordinator
-from coopera.application.sync.readable_report import NameBook
+from coopera.application.sync.readable_report import REFERENCE_FIELDS, NameBook, describe_payload
 from coopera.application.sync.reconciliation_service import (
     SUSPENDED_ORIGIN_DEFERRED,
     ReconciliationSummary,
@@ -109,7 +110,9 @@ from coopera.config import config
 from coopera.domain.backup_exceptions import DatabaseUnderMaintenanceError
 from coopera.domain.exceptions import (
     SyncCausalError,
+    SyncEquivocationError,
     SyncOperationAlreadyDoneError,
+    SyncOriginSuspendedError,
     SyncPairingNotActiveError,
     SyncRecoveryBlockedError,
     ValidationError,
@@ -120,7 +123,6 @@ from coopera.domain.value_objects import (
     SyncConflictStatus,
     SyncGenerationStatus,
     SyncInboxStatus,
-    SyncOperation,
     SyncPairingStatus,
     SyncPeerRole,
     SyncPeerStatus,
@@ -285,35 +287,6 @@ def recovery_quarantine_dir() -> Path:
     return config.data_dir / "recovery" / "quarantine"
 
 
-def _inbox_to_event_v1(row: SyncInboxEventModel) -> SyncEventV1:
-    """Reconstrói o evento recebido exatamente como foi autenticado na origem."""
-    created = (
-        row.event_created_at_utc.replace(tzinfo=UTC)
-        if row.event_created_at_utc.tzinfo is None
-        else row.event_created_at_utc.astimezone(UTC)
-    )
-    event = SyncEventV1(
-        event_id=row.event_id,
-        protocol_version=row.protocol_version,
-        sync_generation_id=row.sync_generation_id,
-        origin_device_id=row.origin_device_id,
-        sequence=row.sequence,
-        entity_type=row.entity_type,
-        entity_id=row.entity_id,
-        operation=SyncOperation(row.operation),
-        base_version=row.base_version,
-        new_version=row.new_version,
-        base_state_hash=row.base_state_hash,
-        new_state_hash=row.new_state_hash,
-        payload=json.loads(row.payload_json),
-        event_fingerprint=row.event_fingerprint,
-        created_at_utc=created,
-        resolution_metadata_json=row.resolution_metadata_json,
-    )
-    event.verify_integrity()  # falha fechada: não devolve cópia corrompida
-    return event
-
-
 def _file_sha256(path: Path, *, limited: bool = True) -> str:
     """SHA-256 de um arquivo guardado; com ``limited`` recusa o que passa do teto do pacote (A-N06)."""
     digest = hashlib.sha256()
@@ -446,6 +419,7 @@ class SyncConflictDTO:
     remote_origin_device_id: str | None
     local_payload_pretty: str
     remote_payload_pretty: str
+    names: dict[str, str] = field(default_factory=dict)  # identificador citado -> nome do cadastro
 
 
 @dataclass(frozen=True)
@@ -496,6 +470,15 @@ class SyncPackageResultDTO:
     ack_path: str | None = None
     ack_error: str | None = None
     pending_origins_deferred: bool = False
+    relayed_count: int = 0  # incluídos que vieram de outras estações (R19)
+    remaining_count: int = 0  # ficaram para o próximo pacote (R20)
+    refused_at_hub: tuple[tuple[str, str], ...] = ()  # (tipo, resumo) do que a Sede recusou de outras estações
+    refused_origins: int = 0  # estações de origem suspensas, cujos lançamentos não entraram
+
+
+# R20: teto de lançamentos por pacote. A fila só anda quando o comprovante volta; com 500, uma carga
+# inicial comum pedia várias viagens de pendrive. A leitura aceita até 50 MiB descompactados.
+MAX_PACKAGE_EVENTS = 2000
 
 
 def _pretty_json(raw: str) -> str:
@@ -1793,6 +1776,16 @@ class SyncManagementService:
                 return []
 
             conflicts = SyncReconciliationService(session).list_open_conflicts()
+            book = NameBook(session, config.sync.device_id)
+
+            def cited(*payloads: str) -> dict[str, str]:
+                """Nome de cada cadastro citado no registro, para a tela não mostrar o identificador (R39)."""
+                pairs = {
+                    (name, value) for raw in payloads for name, value in json.loads(raw).items()
+                    if name in REFERENCE_FIELDS and value
+                }
+                return {str(value): text for name, value in pairs if (text := book.reference(name, value))}
+
             return [
                 SyncConflictDTO(
                     conflict_id=c.conflict_id,
@@ -1804,6 +1797,7 @@ class SyncManagementService:
                     remote_origin_device_id=c.predecessor_r_origin_device_id,
                     local_payload_pretty=_pretty_json(c.predecessor_l_payload_json),
                     remote_payload_pretty=_pretty_json(c.predecessor_r_payload_json),
+                    names=cited(c.predecessor_l_payload_json, c.predecessor_r_payload_json),
                 )
                 for c in conflicts
             ]
@@ -2233,16 +2227,15 @@ class SyncManagementService:
         self,
         *,
         peer_id: str,
-        origin_device_id: str | None = None,
     ) -> int:
-        """Conta lançamentos pendentes de exportação para um peer pareado (leitura pura)."""
+        """Conta o que falta enviar a um par: os lançamentos daqui e, na Sede, os das outras estações."""
         SessionContext.require_permission(Permission.SYNC_EXECUTE)
         session, should_close = self._get_session()
         try:
             exporter = SyncBatchExportService(session)
-            count = exporter.count_pending_events_for_peer(
-                peer_id=peer_id,
-                origin_device_id=origin_device_id,
+            count = sum(
+                exporter.count_pending_events_for_peer(peer_id=peer_id, origin_device_id=origin)
+                for origin in [None, *exporter.relayed_origins(peer_id)]
             )
             meta = session.get(SyncDatasetMetadataModel, 1)
             gen_id = meta.current_generation_id if meta else None
@@ -2268,29 +2261,64 @@ class SyncManagementService:
         *,
         peer_id: str,
         output_path: Path | str,
-        origin_device_id: str | None = None,
     ) -> SyncPackageResultDTO:
-        """Exporta eventos pendentes para um peer em pacote autenticado .coopera-data."""
+        """Exporta o que falta enviar a um par, com o que a Sede recebeu das outras estações (R19)."""
         SessionContext.require_permission(Permission.SYNC_EXECUTE)
         session, should_close = self._get_session()
         try:
-            batch = SyncBatchExportService(session).export_batch_for_peer(
+            relay, remaining = SyncBatchExportService(session).export_relay_for_peer(
                 peer_id=peer_id,
-                origin_device_id=origin_device_id,
+                limit=MAX_PACKAGE_EVENTS,
             )
-            dest = SyncPackageTransport(session, self._keystore).export_batch_package(
-                batch=batch,
+            dest = SyncPackageTransport(session, self._keystore).export_relay_package(
+                relay=relay,
                 peer_id=peer_id,
                 output_path=output_path,
             )
             return SyncPackageResultDTO(
                 operation="EXPORT_BATCH",
                 package_path=str(dest),
-                events_count=batch.events_count,
+                events_count=relay.events_count,
+                relayed_count=sum(b.events_count for b in relay.batches if b.origin_device_id != b.sender_device_id),
+                remaining_count=remaining,
             )
         finally:
             if should_close:
                 session.close()
+
+    @staticmethod
+    def _check_batch_route(session: Session, batch: SyncBatchV1, *, peer_id: str, local_device_id: str) -> None:
+        """O lote precisa vir do par autenticado; só a Sede traz lançamentos de outra estação."""
+        if batch.sender_device_id != peer_id:
+            raise SyncCausalError(
+                f"Lote rejeitado: sender_device_id '{batch.sender_device_id}' diverge do peer autenticado '{peer_id}'."
+            )
+        if batch.origin_device_id == local_device_id:
+            raise SyncCausalError(
+                f"Lote rejeitado: origin_device_id '{batch.origin_device_id}' coincide com o dispositivo local."
+            )
+        if batch.origin_device_id != peer_id:
+            peer_row = session.get(SyncPeerModel, peer_id)
+            if peer_row is None or peer_row.role != SyncPeerRole.HUB.value:
+                raise SyncCausalError(
+                    f"Lote rejeitado: peer '{peer_id}' não tem papel HUB para retransmitir eventos da origem "
+                    f"'{batch.origin_device_id}'."
+                )
+
+    @staticmethod
+    def _resume_pending(
+        session: Session, recon: SyncReconciliationService, *, max_passes: int = 10, exclude: str | None = None
+    ) -> tuple[list[ReconciliationSummary], bool]:
+        """Retoma as filas que esperavam; devolve o resultado e se alguma ficou para depois."""
+        try:
+            summaries = recon.reconcile_pending_origins(exclude_origin_device_id=exclude, max_passes=max_passes)
+            return summaries, any(not s.resumed for s in summaries)
+        except (SyncCausalError, DatabaseUnderMaintenanceError, OperationalError) as exc:
+            if isinstance(exc, OperationalError):
+                if not is_sqlite_contention(exc):
+                    raise
+                session.rollback()
+            return [], True
 
     def import_peer_package(
         self,
@@ -2304,30 +2332,27 @@ class SyncManagementService:
         session, should_close = self._get_session()
         try:
             transport = SyncPackageTransport(session, self._keystore)
-            batch = transport.import_batch_package(package_path=package_path, peer_id=peer_id)
-            if batch.sender_device_id != peer_id:
-                raise SyncCausalError(
-                    f"Lote rejeitado: sender_device_id '{batch.sender_device_id}' diverge do peer autenticado '{peer_id}'."
-                )
+            relay = transport.import_relay_package(package_path=package_path, peer_id=peer_id)
             from coopera.application.sync.device_recovery_service import DeviceRecoveryService
 
             local_device_id = DeviceRecoveryService(session).resolve_validated_device_id()
-            if batch.origin_device_id == local_device_id:
-                raise SyncCausalError(
-                    f"Lote rejeitado: origin_device_id '{batch.origin_device_id}' coincide com o dispositivo local."
-                )
-            if batch.origin_device_id != peer_id:
-                peer_row = session.execute(
-                    select(SyncPeerModel).where(SyncPeerModel.peer_id == peer_id)
-                ).scalar_one_or_none()
-                if peer_row is None or peer_row.role != SyncPeerRole.HUB.value:
-                    raise SyncCausalError(
-                        f"Lote rejeitado: peer '{peer_id}' não tem papel HUB para retransmitir eventos da origem "
-                        f"'{batch.origin_device_id}'."
-                    )
-            ack = SyncInboxService(session).ingest_batch(batch)
+            for batch in relay.batches:
+                self._check_batch_route(session, batch, peer_id=peer_id, local_device_id=local_device_id)
+
+            inbox = SyncInboxService(session)
+            acks: list[SyncAckV1] = []
+            refused: list[SyncCausalError] = []
+            for batch in relay.batches:
+                try:
+                    acks.append(inbox.ingest_batch(
+                        batch, not_applied=relay.not_applied, refused=relay.refused, joined=relay.joined,
+                    ))
+                except (SyncOriginSuspendedError, SyncEquivocationError) as exc:
+                    refused.append(exc)  # a fila suspensa de uma estação não segura a das outras
+            if not acks:
+                raise refused[0]
             recon = SyncReconciliationService(session)
-            summary = recon.reconcile_origin_stream(batch.origin_device_id)
+            summaries = [recon.reconcile_origin_stream(ack.origin_device_id) for ack in acks]
 
             # Publica o ACK do lote atual antes da retomada best-effort de origens pendentes alheias.
             # Como o lote já foi custodiado e reconciliado, uma falha ao gravar o arquivo de comprovante
@@ -2336,40 +2361,38 @@ class SyncManagementService:
             ack_error: str | None = None
             if ack_output_path is not None:
                 try:
-                    saved = transport.export_ack_package(ack=ack, peer_id=peer_id, output_path=ack_output_path)
+                    saved = transport.export_acks_package(
+                        acks=tuple(acks), peer_id=peer_id, output_path=ack_output_path)
                     saved_ack = str(saved)
                 except (OSError, ValidationError, SyncCausalError, RuntimeError) as exc:
                     logger.warning("Pacote importado, mas falha ao gravar o comprovante: %s", exc)
                     ack_error = str(exc)
 
-            extra_summaries = []
-            pending_origins_deferred = False
-            try:
-                extra_summaries = recon.reconcile_pending_origins(
-                    exclude_origin_device_id=batch.origin_device_id,
-                )
-                pending_origins_deferred = any(not s.resumed for s in extra_summaries)
-            except (SyncCausalError, DatabaseUnderMaintenanceError, OperationalError) as exc:
-                if isinstance(exc, OperationalError):
-                    if not is_sqlite_contention(exc):
-                        raise
-                    session.rollback()
-                pending_origins_deferred = True
-
-            total_applied = summary.applied_count + sum(s.applied_count for s in extra_summaries)
-            total_conflicts = summary.conflict_count + sum(s.conflict_count for s in extra_summaries)
-            total_rejected = summary.rejected_count + sum(s.rejected_count for s in extra_summaries)
+            # Um registro mudado ora na Sede, ora num posto, precisa de uma passada por troca de mão.
+            extra_summaries, pending_origins_deferred = self._resume_pending(
+                session, recon, max_passes=max(10, relay.events_count),
+                exclude=acks[0].origin_device_id if len(relay.batches) == 1 else None,
+            )
+            summaries += extra_summaries
+            total_applied = sum(s.applied_count for s in summaries)
+            total_conflicts = sum(s.conflict_count for s in summaries)
+            total_rejected = sum(s.rejected_count for s in summaries)
 
             return SyncPackageResultDTO(
                 operation="IMPORT_BATCH",
                 package_path=str(package_path),
-                events_count=batch.events_count,
+                events_count=relay.events_count,
                 applied_count=total_applied,
                 conflict_count=total_conflicts,
                 rejected_count=total_rejected,
                 ack_path=saved_ack,
                 ack_error=ack_error,
                 pending_origins_deferred=pending_origins_deferred,
+                refused_origins=len(refused),
+                refused_at_hub=tuple(
+                    (event.entity_type, describe_payload(event.payload)[0])
+                    for batch in relay.batches for event in batch.events if event.event_id in relay.refused
+                ),
             )
         finally:
             if should_close:
@@ -2386,12 +2409,18 @@ class SyncManagementService:
         session, should_close = self._get_session()
         try:
             transport = SyncPackageTransport(session, self._keystore)
-            ack = transport.import_ack_package(package_path=package_path, peer_id=peer_id)
-            cp = SyncInboxService(session).apply_ack(ack, peer_id=peer_id)
+            acks = transport.import_acks_package(package_path=package_path, peer_id=peer_id)
+            inbox = SyncInboxService(session)
+            confirmed = [inbox.apply_ack(ack, peer_id=peer_id) for ack in acks]
+            from coopera.application.sync.device_recovery_service import DeviceRecoveryService
+
+            local_device_id = DeviceRecoveryService(session).resolve_validated_device_id()
+            own = next((cp for cp in confirmed if cp.origin_device_id == local_device_id), None)
             return SyncPackageResultDTO(
                 operation="IMPORT_ACK",
                 package_path=str(package_path),
-                events_count=cp.last_acknowledged_custody_sequence,
+                events_count=own.last_acknowledged_custody_sequence if own else 0,
+                remaining_count=self.count_pending_export_events(peer_id=peer_id),
             )
         finally:
             if should_close:
@@ -2406,10 +2435,18 @@ class SyncManagementService:
         SessionContext.require_permission(Permission.SYNC_RESOLVE_CONFLICT)
         session, should_close = self._get_session()
         try:
-            SyncReconciliationService(session).resolve_conflict(
-                conflict_id=conflict_id,
-                strategy=strategy,
-            )
+            recon = SyncReconciliationService(session)
+            conflict = recon.resolve_conflict(conflict_id=conflict_id, strategy=strategy)
+            # O que esperava atrás do conflito entra já: a Sede só repassa a fila que ela terminou (R19).
+            try:
+                recon.reconcile_origin_stream(conflict.predecessor_r_origin_device_id)
+            except (SyncCausalError, DatabaseUnderMaintenanceError, OperationalError) as exc:
+                if isinstance(exc, OperationalError) and not is_sqlite_contention(exc):
+                    raise
+                logger.warning("Conflito resolvido; a fila da estação fica para a próxima troca: %s", exc)
+                session.rollback()
+                return
+            self._resume_pending(session, recon)
         finally:
             if should_close:
                 session.close()

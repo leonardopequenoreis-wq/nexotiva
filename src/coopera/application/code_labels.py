@@ -153,6 +153,7 @@ SYNC_FIELD_LABELS: Mapping[tuple[str | None, str], Mapping[str, str]] = {
     ("Sale", "status"): SALE_STATUS_LABELS,
     (None, "payment_status"): PAYMENT_STATUS_LABELS,
     (None, "movement_type"): MOVEMENT_TYPE_LABELS,
+    (None, "custody_regime"): CUSTODY_REGIME_LABELS,
     ("InventoryMovement", "reference_type"): MOVEMENT_REFERENCE_LABELS,
     ("ProductionCost", "category"): COST_CATEGORY_LABELS,
     (None, "allocation_method"): ALLOCATION_METHOD_LABELS,
