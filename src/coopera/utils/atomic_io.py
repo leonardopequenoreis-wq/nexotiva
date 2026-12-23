@@ -16,6 +16,8 @@ import os
 import secrets
 from pathlib import Path
 
+from coopera.domain.exceptions import ValidationError
+
 
 def safe_create_temp_file(
     directory: str | Path,
@@ -49,3 +51,18 @@ def safe_create_temp_file(
     raise FileExistsError(
         f"Não foi possível alocar arquivo temporário exclusivo em '{target_dir}' após {max_attempts} tentativas."
     )
+
+
+def replace_export_file(tmp_name: str | Path, target: Path) -> None:
+    """Troca o arquivo exportado pelo novo; aberto em outro programa, diz à pessoa o que fazer (C14).
+
+    O Windows recusa a troca com "[WinError 5] Acesso negado" e o nome do temporário, que não ajudam.
+    """
+    try:
+        os.replace(tmp_name, target)
+    except PermissionError as exc:
+        program = "no leitor de PDF" if target.suffix.lower() == ".pdf" else "no Excel"
+        raise ValidationError(
+            f'O arquivo "{target.name}" parece estar aberto em outro programa. '
+            f"Feche o arquivo {program} e tente de novo, ou salve com outro nome."
+        ) from exc

@@ -56,8 +56,8 @@ Quando houver conexão, a ideia é que o cooperado possa enviar um arquivo cript
 ### 1. Clonar o repositório
 
 ```powershell
-git clone <url-do-repositorio>
-cd coopera
+git clone https://github.com/leonardopequenoreis-wq/nexotiva.git
+cd nexotiva
 ```
 
 ### 2. Criar e ativar o ambiente virtual

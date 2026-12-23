@@ -19,7 +19,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 
 from coopera.config import config
-from coopera.utils.atomic_io import safe_create_temp_file
+from coopera.utils.atomic_io import replace_export_file, safe_create_temp_file
 
 FORMULA_TRIGGER_CHARS = ("=", "+", "-", "@")
 LEADING_CONTROL_CHARS = ("\t", "\r", "\n")
@@ -69,7 +69,7 @@ def _atomic_save_workbook(wb: Workbook, target: Path) -> None:
     os.close(fd)
     try:
         wb.save(tmp_name)
-        os.replace(tmp_name, target)
+        replace_export_file(tmp_name, target)
     except Exception:
         try:
             os.unlink(tmp_name)
@@ -127,7 +127,7 @@ class ExportService:
                         else:
                             formatted_row.append(_sanitize_spreadsheet_text(cell))
                     writer.writerow(formatted_row)
-            os.replace(tmp_name, path)
+            replace_export_file(tmp_name, path)
         except Exception:
             try:
                 os.unlink(tmp_name)

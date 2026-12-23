@@ -8,7 +8,9 @@ O sistema funciona **sem internet**. Os dados ficam no próprio computador. Por 
 
 ## 1. Primeiro uso
 
-Na primeira vez que o sistema abre, aparece a tela **Configuração Inicial**. Ela grava o nome da cooperativa e cria o primeiro operador, que será o **Administrador**.
+Na primeira vez que o sistema abre, ele pergunta **Deseja inicializar a base de dados da Nexotiva agora?** Clique em **Sim**: o sistema prepara o lugar onde os dados vão ficar. Quem clica em **Não** fecha o programa sem criar nada, e a pergunta volta na próxima abertura.
+
+Depois aparece a tela **Configuração Inicial**. Ela grava o nome da cooperativa e cria o primeiro operador, que será o **Administrador**.
 
 1. Em **Nome da Cooperativa**, escreva o nome que deve aparecer no topo das telas e nos relatórios. **Cidade e UF** podem ficar para depois.
 2. Em **Nome Completo do Responsável**, escreva o nome de quem vai cuidar do sistema.
@@ -43,6 +45,10 @@ O perfil **Consulta / Fiscal** só olha: vê as telas, mas não grava nada. Quan
 
 ## 4. As telas, uma a uma
 
+**Como digitar números e datas.** Use a vírgula para os decimais e o ponto para o milhar: `1.234,56`. Valores em reais têm até 2 casas e quantidades, até 3. Um ponto seguido de três algarismos é milhar: `1.500` quer dizer mil e quinhentos. A data pode ser escrita `05/11/2026`, `5/11/26` ou `05112026`. O que o sistema não entende ele recusa e explica; nunca troca por outro valor.
+
+**Se aparecer um aviso ao salvar.** "Gravado" quer dizer que o registro já está guardado e só a tela não atualizou: não registre de novo. "Não foi gravado" quer dizer que nada mudou. Um traço (**—**) no lugar de um número quer dizer que o sistema não conseguiu ler aquele dado: não é zero.
+
 ### Painel Inicial
 
 É o resumo do dia: caixa, vendas, produção e avisos. Quando a última cópia de segurança passa de 7 dias, aparece o botão **Backup Rápido**. Os atalhos **+ Novo Cooperado** e **+ Novo Lançamento** levam direto aos cadastros mais usados.
@@ -69,6 +75,7 @@ Anota a colheita de cada cooperado, para os relatórios e indicadores.
 Controla o produto que chega para a cooperativa guardar, conferir ou vender.
 
 - A aba **Entregas** tem **Registrar entrega**, **Conferir**, **Corrigir**, **Recusar** e **Estornar**. Os campos com asterisco (*) são obrigatórios. Se o cooperado ainda não tem origem, use **Nova origem**.
+- Uma entrega recusada ou estornada sai da lista **A conferir**. Para consertar e enviar de novo, escolha **Todos os recebimentos** no filtro, selecione a entrega e clique em **Corrigir**.
 - A aba **Coleta & Expedição** cuida dos pontos de coleta e do transporte.
 - A aba **Qualidade** guarda as análises de qualidade.
 - A aba **Posição em custódia** mostra quanto de cada produto está guardado e de quem é. O que já foi liberado para venda sai desse número; pare o mouse sobre o saldo para ver quanto foi aceito e quanto foi liberado. Se aparecer o aviso **Confira a custódia**, a soma dos cooperados não bate com o estoque: veja as liberações em **Estoque → Custódia**. Quem usa mais de um computador deve liberar e estornar sempre no mesmo: a autorização de liberação não vai para os outros, e o limite por cooperado não a enxerga lá.
@@ -76,7 +83,7 @@ Controla o produto que chega para a cooperativa guardar, conferir ou vender.
 
 ### Análise Gerencial
 
-Gráficos e tabelas do período escolhido, com comparação com o ano anterior. **Exportar análise** gera uma planilha.
+Gráficos e tabelas do período escolhido, com comparação com o ano anterior. Mudou as datas? Clique em **Atualizar análise**. **Exportar análise** gera uma planilha.
 
 ### Planejamento
 
@@ -90,6 +97,15 @@ Entradas e saídas de dinheiro.
 - **Vincular Cooperado** liga um lançamento a um cooperado.
 - **Corrigir** e **Anular** consertam o lançamento selecionado e pedem o motivo. O anulado sai do caixa e dos relatórios, mas continua guardado, e a **Auditoria** mostra o valor anterior. Se o lançamento veio de uma venda, de um título ou de um custo, ou já foi conferido com o banco, a tela diz onde corrigir.
 - As abas são **Fluxo de Caixa**, **Títulos** (contas a pagar e a receber), **Contribuição** e **Conciliação** (comparar com o extrato do banco).
+- Os quadros do topo somam o período inteiro. Os filtros **Tipo** e **Vínculo** mudam só a lista. Em **Títulos** é igual: só o **Horizonte** muda os quadros.
+
+Para conferir o caixa com o banco, na aba **Conciliação**:
+
+1. Baixe o extrato no site do banco, de preferência em **OFX**. Se for **CSV**, a primeira linha precisa ter os nomes das colunas, e tem de haver pelo menos **Data** e **Valor**. Saída aparece com valor negativo ou com uma coluna **Tipo**.
+2. Clique em **Importar Extrato (OFX/CSV)** e escolha o arquivo. Os lançamentos aparecem como **Pendentes**.
+3. Selecione uma linha e clique em **Conciliar**. O sistema sugere os lançamentos do caixa e as baixas de títulos com o mesmo valor e até 3 dias de diferença. Escolha o certo e clique em **Conciliar**.
+4. Se não houver sugestão, faça antes o lançamento no **Fluxo de Caixa** ou a baixa em **Títulos** e tente de novo. **Ignorar** serve para o que não é da cooperativa e pede o motivo.
+5. Para rever o que já foi feito, troque a **Situação** para **Conciliados**. Se ligou a linha errada, use **Desvincular**.
 
 ### Vendas
 
@@ -110,16 +126,18 @@ Vendas da cooperativa e os recebimentos de cada venda.
 Saldo de cada produto.
 
 - **Entradas** soma o que chegou ao armazém e **Saídas**, o que saiu. A liberação de custódia não entra nessas contas: o produto só muda de dono, sem sair do armazém.
-- **Com saldo disponível** conta os produtos que podem ser vendidos agora: o que é da cooperativa e não está reservado. Produto só em custódia ou todo reservado aparece em **Estoque zerado ou crítico**.
+- **Com saldo disponível** conta os produtos que podem ser vendidos agora: o que é da cooperativa e não está reservado.
+- **Estoque baixo ou zerado** conta os produtos com até 10 (quilos, latas, sacas...) livres para vender, inclusive os que estão só em custódia ou todos reservados. O aviso **Estoque baixo** do Painel Inicial usa a mesma conta. Produto que nunca teve entrada não aparece.
 - **Contagem Física** confere o saldo com o que existe de fato no armazém. Se a contagem foi feita em outro dia, escolha essa data: o sistema compara com o saldo daquele dia e aplica só a diferença.
 - **+ Apontar Perda / Ajuste** registra perdas e acertos.
+- A aba **Entradas e saídas** mostra cada movimento: **+** é entrada e **-** é saída.
 - As abas **Custódia** e **Reservas** mostram o produto de terceiros guardado e o produto reservado para contratos.
 - Na aba **Custódia**, **+ Autorizar Liberação** passa o produto guardado em nome do cooperado para o estoque da cooperativa, que pode ser vendido. Se já houver preço fixado com pagamento em aberto, a liberação só pode ser revogada depois de cancelar o título em **Financeiro → Títulos**.
 - Produto inativo que ainda tem saldo continua na lista, marcado como inativo.
 
 ### Custos de Produção
 
-**+ Lançar Custo** registra os gastos (insumos, mão de obra, transporte). Esses valores alimentam os **Indicadores**. Os quadros do topo somam todo o histórico.
+**+ Lançar Custo** registra os gastos (insumos, mão de obra, transporte). Esses valores alimentam os **Indicadores**. Os quadros de valor, no topo, somam todo o histórico, mesmo com filtro; **Lançamentos** conta só o que está na lista.
 
 ### Indicadores
 
@@ -133,6 +151,8 @@ Primeiro escolha o período no topo. Depois use um dos cartões:
 - **extrato individual do cooperado**, em PDF, com as colheitas, as entregas, o que foi liberado, o que segue em custódia e a posição no último dia do período;
 - prestação de contas das contribuições;
 - bases para pesquisa **pseudonimizadas**, sem nome nem CPF (LGPD).
+
+Se o arquivo que você quer trocar estiver aberto no Excel ou no leitor de PDF, o sistema avisa. Feche o arquivo e tente de novo, ou salve com outro nome.
 
 A aba **Documentos & Pendências** guarda documentos da cooperativa e marca os vencidos. Há um filtro que mostra só pendências e vencimentos.
 
@@ -219,8 +239,10 @@ Guarde as duas folhas em lugares diferentes, longe do computador e do pendrive. 
 
 ### Restaurar uma cópia
 
-1. Escolha uma cópia na lista ou use **Selecionar Arquivo .coopera-backup...**.
-2. Clique em **Restaurar Cópia Selecionada**. Se a cópia for protegida e este computador não tiver a chave, digite as 7 palavras da folha indicada.
-3. Digite **RESTAURAR** para confirmar. Se a cópia veio de outra instalação, digite também a sua senha.
+1. Para uma cópia deste computador, escolha-a na lista e clique em **Restaurar Cópia Selecionada**. Para uma cópia do pendrive, clique em **Selecionar Arquivo .coopera-backup...** e escolha o arquivo: a restauração começa ali mesmo, sem passar pela lista.
+2. Se a cópia for protegida e este computador não tiver a chave, digite as 7 palavras da folha indicada.
+3. Confira na tela a data da cópia e o nome da cooperativa.
+4. Se a cópia veio de outra instalação, marque a caixa em que você confirma que ela é confiável e digite a sua senha.
+5. Digite **RESTAURAR** e clique em **Substituir e Restaurar Dados**.
 
 Antes de substituir os dados, o sistema confere o arquivo e cria uma **cópia de emergência** dos dados atuais. Assim, uma restauração errada também tem volta.

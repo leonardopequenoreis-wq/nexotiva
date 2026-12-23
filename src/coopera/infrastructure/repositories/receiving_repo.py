@@ -193,6 +193,14 @@ class ReceivingRepository(BaseRepository):
         )
         return {row[0]: row[1] or row[2] for row in rows}
 
+    def full_names_by_username(self, usernames: set[str]) -> dict[str, str]:
+        if not usernames:
+            return {}
+        rows = self.session.execute(
+            select(UserModel.username, UserModel.full_name).where(UserModel.username.in_(usernames))
+        )
+        return {row[0]: row[1] or row[0] for row in rows}
+
     def cooperative_identity(self) -> tuple[str, str | None] | None:
         row = self.session.execute(
             select(CooperativeModel.trade_name, CooperativeModel.cnpj)

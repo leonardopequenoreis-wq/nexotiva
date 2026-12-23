@@ -148,6 +148,8 @@ def configure_responsive_table(
     stretch_col: int | None = None,
 ) -> None:
     """Configura tabela com larguras mínimas garantidas, sem esmagamento em 980x620 e scroll horizontal sob demanda."""
+    # C11: por padrão o Qt prende o Tab dentro da tabela, célula a célula; as setas já fazem esse papel.
+    table.setTabKeyNavigation(False)
     header = table.horizontalHeader()
     header.setStretchLastSection(False)
     header.setMinimumSectionSize(min(min_widths.values(), default=75))
@@ -190,6 +192,14 @@ class SortableTableItem(QTableWidgetItem):
         if self._sort_key is not None and other_key is not None:
             return self._sort_key < other_key
         return super().__lt__(other)
+
+
+def code_sort_key(code: str | None) -> tuple[int, int, str]:
+    """Ordem de um código digitado: números pelo valor (9, 10, 100), depois textos, depois vazios."""
+    text = (code or "").strip()
+    if text.isdecimal():
+        return (0, int(text), text)
+    return (1, 0, text.casefold()) if text else (2, 0, "")
 
 
 def finalize_table_display(table: QTableWidget) -> None:

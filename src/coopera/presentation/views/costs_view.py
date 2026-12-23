@@ -192,7 +192,7 @@ class CostsView(QWidget):
         configure_responsive_table(
             self.table,
             {0: 88, 1: 120, 2: 145, 3: 112, 4: 180, 5: 125},
-            fit_content_cols=(0, 5),
+            fit_content_cols=(0, 3, 5),
             stretch_col=4,
         )
         self.table.setAlternatingRowColors(True)

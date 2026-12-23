@@ -37,6 +37,7 @@ from coopera.infrastructure.repositories.product_repo import ProductRepository
 from coopera.infrastructure.repositories.production_repo import ProductionRepository
 from coopera.infrastructure.repositories.sale_repo import SaleRepository
 from coopera.utils.formatting import (
+    NO_CATEGORY_LABEL,
     format_currency,
     format_date,
     format_local_datetime,
@@ -54,6 +55,11 @@ def _format_ptbr_decimal(value: Decimal, decimals: int) -> str:
     formatted = f"{value:,.{decimals}f}"
     integer_part, decimal_part = formatted.split(".")
     return f"{integer_part.replace(',', '.')},{decimal_part}"
+
+
+def _unit_name(unit: str | None) -> str:
+    """Unidade como na tela Produção (sum_production_by_unit): "KG" e "kg" são a mesma (B5)."""
+    return (unit or "").strip().lower() or "un."
 
 
 def _add_scaled_quantity(
@@ -365,7 +371,7 @@ class ReportService:
         members = self._build_member_display_map()
 
         for tx in transactions:
-            cat_name = html.escape(str(categories.get(tx.category_id, "Geral")), quote=True)
+            cat_name = html.escape(str(categories.get(tx.category_id, NO_CATEGORY_LABEL)), quote=True)
             mem_name = html.escape(str(members.get(tx.member_id, "—") if tx.member_id else "—"), quote=True)
             safe_description = html.escape(str(tx.description or ""), quote=True)
             type_str = "Entrada" if tx.transaction_type == TransactionType.ENTRADA else "Saída"
@@ -462,7 +468,7 @@ class ReportService:
         # Agrupamento físico por unidade original em aritmética inteira exata (REP-02 / REP02-G)
         volumes_by_unit: dict[str, tuple[int, int]] = {}
         for r in records:
-            u = r.unit.strip() if r.unit and r.unit.strip() else "un."
+            u = _unit_name(r.unit)
             volumes_by_unit[u] = _add_scaled_quantity(
                 volumes_by_unit.get(u, (0, 0)), r.quantity
             )
@@ -606,24 +612,31 @@ class ReportService:
         total_margin = summary.global_margin
         margin_pct = summary.global_margin_pct
 
+        # B8: valor de cem milhões para cima não quebra de linha e espremia as últimas colunas até uma
+        # letra por linha; nesse caso o quadro inteiro sai com letra menor.
+        amounts = [total_rev, total_costs, total_margin, avg_revenue]
+        amounts += [v for ind in indicators for v in (ind.revenue, ind.total_cost, ind.gross_margin)]
+        is_wide = max(len(format_currency(v)) for v in amounts) > 16
+        cell_size, card_size, name_width = ("6pt", "8pt", "14%") if is_wide else ("7.5pt", "11pt", "20%")
+
         summary_html = f"""
         <table width="100%" cellpadding="6" cellspacing="0" style="margin-bottom: 14px; font-family: sans-serif;">
             <tr>
                 <td width="25%" style="background-color: #E6F4EE; border-left: 4px solid #075E3B; padding: 8px;">
                     <div style="font-size: 7.5pt; color: #16472C; font-weight: bold;">RECEITA TOTAL</div>
-                    <div style="font-size: 11pt; color: #10331F; font-weight: bold; margin-top: 2px;">{format_currency(total_rev)}</div>
+                    <div style="font-size: {card_size}; color: #10331F; font-weight: bold; margin-top: 2px;">{format_currency(total_rev)}</div>
                 </td>
                 <td width="25%" style="background-color: #FEE2E2; border-left: 4px solid #B91C1C; padding: 8px;">
                     <div style="font-size: 7.5pt; color: #991B1B; font-weight: bold;">CUSTOS TOTAIS</div>
-                    <div style="font-size: 11pt; color: #7F1D1D; font-weight: bold; margin-top: 2px;">{format_currency(total_costs)}</div>
+                    <div style="font-size: {card_size}; color: #7F1D1D; font-weight: bold; margin-top: 2px;">{format_currency(total_costs)}</div>
                 </td>
                 <td width="25%" style="background-color: #FEF3C7; border-left: 4px solid #D97706; padding: 8px;">
                     <div style="font-size: 7.5pt; color: #92400E; font-weight: bold;">MARGEM GLOBAL</div>
-                    <div style="font-size: 11pt; color: #78350F; font-weight: bold; margin-top: 2px;">{format_currency(total_margin)} ({_format_ptbr_decimal(margin_pct, 2)}%)</div>
+                    <div style="font-size: {card_size}; color: #78350F; font-weight: bold; margin-top: 2px;">{format_currency(total_margin)} ({_format_ptbr_decimal(margin_pct, 2)}%)</div>
                 </td>
                 <td width="25%" style="background-color: #DBEAFE; border-left: 4px solid #1D4ED8; padding: 8px;">
                     <div style="font-size: 7.5pt; color: #1E40AF; font-weight: bold;">MÉDIA/COOP. ATIVO HOJE</div>
-                    <div style="font-size: 11pt; color: #1E3A8A; font-weight: bold; margin-top: 2px;">{format_currency(avg_revenue)}</div>
+                    <div style="font-size: {card_size}; color: #1E3A8A; font-weight: bold; margin-top: 2px;">{format_currency(avg_revenue)}</div>
                 </td>
             </tr>
         </table>
@@ -647,14 +660,14 @@ class ReportService:
 
             rows_html += f"""
             <tr>
-                <td style="padding: 5px 4px; border-bottom: 1px solid #E2E8F0; font-size: 7.5pt; font-weight: bold;">{product_label}</td>
-                <td align="right" style="padding: 5px 4px; border-bottom: 1px solid #E2E8F0; font-size: 7.5pt; white-space: nowrap;">{format_currency(ind.revenue)}</td>
-                <td align="right" style="padding: 5px 4px; border-bottom: 1px solid #E2E8F0; font-size: 7.5pt; white-space: nowrap;">{format_currency(ind.total_cost)}</td>
-                <td align="right" style="padding: 5px 4px; border-bottom: 1px solid #E2E8F0; font-size: 7.5pt;">{cup}</td>
-                <td align="right" style="padding: 5px 4px; border-bottom: 1px solid #E2E8F0; font-size: 7.5pt; font-weight: bold; white-space: nowrap;">{format_currency(ind.gross_margin)}</td>
-                <td align="right" style="padding: 5px 4px; border-bottom: 1px solid #E2E8F0; font-size: 7.5pt; white-space: nowrap;">{ind.formatted_gross_margin_pct}</td>
-                <td align="right" style="padding: 5px 4px; border-bottom: 1px solid #E2E8F0; font-size: 7.5pt;">{pe_str}</td>
-                <td align="center" style="padding: 5px 4px; border-bottom: 1px solid #E2E8F0; font-size: 7.5pt; color: {lucro_cor}; font-weight: bold;">{lucro_label}</td>
+                <td style="padding: 5px 4px; border-bottom: 1px solid #E2E8F0; font-size: {cell_size}; font-weight: bold;">{product_label}</td>
+                <td align="right" style="padding: 5px 4px; border-bottom: 1px solid #E2E8F0; font-size: {cell_size}; white-space: nowrap;">{format_currency(ind.revenue)}</td>
+                <td align="right" style="padding: 5px 4px; border-bottom: 1px solid #E2E8F0; font-size: {cell_size}; white-space: nowrap;">{format_currency(ind.total_cost)}</td>
+                <td align="right" style="padding: 5px 4px; border-bottom: 1px solid #E2E8F0; font-size: {cell_size};">{cup}</td>
+                <td align="right" style="padding: 5px 4px; border-bottom: 1px solid #E2E8F0; font-size: {cell_size}; font-weight: bold; white-space: nowrap;">{format_currency(ind.gross_margin)}</td>
+                <td align="right" style="padding: 5px 4px; border-bottom: 1px solid #E2E8F0; font-size: {cell_size}; white-space: nowrap;">{ind.formatted_gross_margin_pct}</td>
+                <td align="right" style="padding: 5px 4px; border-bottom: 1px solid #E2E8F0; font-size: {cell_size};">{pe_str}</td>
+                <td align="center" style="padding: 5px 4px; border-bottom: 1px solid #E2E8F0; font-size: {cell_size}; color: {lucro_cor}; font-weight: bold; white-space: nowrap;">{lucro_label}</td>
             </tr>
             """
 
@@ -662,14 +675,14 @@ class ReportService:
         <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse: collapse; font-family: sans-serif;">
             <thead>
                 <tr style="background-color: #075E3B; color: #FFFFFF;">
-                    <th width="20%" align="left" style="padding: 6px 4px; font-size: 7.5pt;">Produto / Cultura</th>
-                    <th width="12%" align="right" style="padding: 6px 4px; font-size: 7.5pt;">Receita</th>
-                    <th width="12%" align="right" style="padding: 6px 4px; font-size: 7.5pt;">Custo Total</th>
-                    <th width="12%" align="right" style="padding: 6px 4px; font-size: 7.5pt;">CUP</th>
-                    <th width="12%" align="right" style="padding: 6px 4px; font-size: 7.5pt;">Margem (R$)</th>
-                    <th width="9%" align="right" style="padding: 6px 4px; font-size: 7.5pt;">Margem (%)</th>
-                    <th width="11%" align="right" style="padding: 6px 4px; font-size: 7.5pt;">Pto. Equilíbrio</th>
-                    <th width="12%" align="center" style="padding: 6px 4px; font-size: 7.5pt;">Situação</th>
+                    <th width="{name_width}" align="left" style="padding: 6px 4px; font-size: {cell_size};">Produto / Cultura</th>
+                    <th width="12%" align="right" style="padding: 6px 4px; font-size: {cell_size};">Receita</th>
+                    <th width="12%" align="right" style="padding: 6px 4px; font-size: {cell_size};">Custo Total</th>
+                    <th width="12%" align="right" style="padding: 6px 4px; font-size: {cell_size};">CUP</th>
+                    <th width="12%" align="right" style="padding: 6px 4px; font-size: {cell_size};">Margem (R$)</th>
+                    <th width="9%" align="right" style="padding: 6px 4px; font-size: {cell_size};">Margem (%)</th>
+                    <th width="11%" align="right" style="padding: 6px 4px; font-size: {cell_size};">Pto. Equilíbrio</th>
+                    <th width="12%" align="center" style="padding: 6px 4px; font-size: {cell_size};">Situação</th>
                 </tr>
             </thead>
             <tbody>
@@ -858,7 +871,7 @@ class ReportService:
         unvalued_count = 0
         volumes_by_unit: dict[str, tuple[int, int]] = {}
         for r in records:
-            unit_key = r.unit.strip() if r.unit and r.unit.strip() else "un."
+            unit_key = _unit_name(r.unit)
             volumes_by_unit[unit_key] = _add_scaled_quantity(
                 volumes_by_unit.get(unit_key, (0, 0)), r.quantity
             )
@@ -991,7 +1004,7 @@ class ReportService:
             is_in = t.transaction_type == TransactionType.ENTRADA
             type_label = "Entrada" if is_in else "Saída / Repasse"
             color = "#15803D" if is_in else "#B91C1C"
-            cat_name = html.escape(str(categories.get(t.category_id, "Geral")), quote=True)
+            cat_name = html.escape(str(categories.get(t.category_id, NO_CATEGORY_LABEL)), quote=True)
             desc = html.escape(str(t.description), quote=True)
             fin_rows_html += f"""
             <tr>
@@ -1319,7 +1332,7 @@ class ReportService:
             [
                 t.transaction_date,
                 "Entrada" if t.transaction_type == TransactionType.ENTRADA else "Saída",
-                categories.get(t.category_id, "Geral"),
+                categories.get(t.category_id, NO_CATEGORY_LABEL),
                 t.description,
                 members.get(t.member_id, "") if t.member_id else "",
                 t.amount,
@@ -1385,7 +1398,7 @@ class ReportService:
             for r in records
         ]
 
-        distinct_units = sorted({(r.unit or "").strip() for r in records if (r.unit or "").strip()})
+        distinct_units = sorted({_unit_name(r.unit) for r in records if (r.unit or "").strip()})
         if len(distinct_units) == 1:
             total_qty: Decimal | str = sum(
                 (Decimal(str(r.quantity)) for r in records),

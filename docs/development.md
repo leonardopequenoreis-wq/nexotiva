@@ -127,6 +127,6 @@ python scripts/build_exe.py
 ```
 
 O comando produzirá:
-* Diretório: `dist/COOPERA/`
-* Arquivo executável: `dist/COOPERA/COOPERA.exe`
+* Diretório: `dist/Nexotiva/`
+* Arquivo executável: `dist/Nexotiva/Nexotiva.exe`
 * Recursos incluídos: `alembic.ini` e diretório de migrações embutido.

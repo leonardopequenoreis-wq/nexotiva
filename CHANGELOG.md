@@ -65,6 +65,11 @@ Este arquivo resume, para quem usa o Nexotiva, o que muda em cada versão e o qu
 - Correção: a conciliação bancária só aceita o mesmo valor e o mesmo sentido, não concilia o que foi estornado nem usa o mesmo dinheiro duas vezes.
 - Correção: estornar a retenção de uma contribuição não desfaz mais a de outra de mesmo valor, e cancelar o título devolve a contribuição para nova cobrança.
 - Correção: títulos recusam vencimento ou baixa antes da emissão e parcela de R$ 0,00; o caixa realizado não inclui lançamento com data futura; meio centavo sobe em todas as telas.
+- Correção: a data digitada é gravada exatamente como foi escrita ou recusada com explicação; antes, `05/11/2026` podia virar outra data sem aviso. A roda do mouse não muda mais data, número ou lista de quem só está rolando a tela.
+- Correção: número com casas a mais, letras ou espaços no meio é recusado com explicação, em vez de arredondado ou adivinhado. Datas anteriores a 2000 são recusadas nos lançamentos.
+- Correção: cooperado sem data de ingresso continua sem data ao ser editado; custo de produto inativado pode ser corrigido; laudos e contratos mostram duas casas (99,96% não aparece mais como 100%).
+- Painel e Estoque usam a mesma regra de **Estoque baixo ou zerado**; os quadros do Financeiro e dos Títulos dizem que não seguem os filtros; entradas e saídas do estoque mostram **+** e **-**.
+- Correção: a tecla Tab sai das tabelas; código e data ordenam pelo valor; arquivo aberto no Excel ou no leitor de PDF gera um aviso claro; a planilha da Análise Gerencial traz datas de verdade.
 - Auditoria ganha **Conferir Números**: o programa refaz as contas gravadas a partir dos registros e aponta o que não fecha, sem alterar nada.
 
 ## [0.9.4] — dezembro de 2026

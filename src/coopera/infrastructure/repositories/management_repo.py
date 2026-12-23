@@ -16,6 +16,7 @@ from coopera.infrastructure.database.models import (
     SaleModel,
 )
 from coopera.infrastructure.repositories.base_repo import BaseRepository
+from coopera.utils.formatting import NO_CATEGORY_LABEL
 
 
 class ManagementRepository(BaseRepository):
@@ -42,7 +43,7 @@ class ManagementRepository(BaseRepository):
             .order_by(tx.transaction_date, tx.id)
         )
         return [
-            LedgerRow(row[0], row[1], row[2], row[3] or "Sem categoria", row[4], row[5])
+            LedgerRow(row[0], row[1], row[2], row[3] or NO_CATEGORY_LABEL, row[4], row[5])
             for row in self.session.execute(stmt)
         ]
 

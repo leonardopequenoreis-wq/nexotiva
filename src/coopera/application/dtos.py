@@ -6,6 +6,7 @@
 Desacoplam totalmente os modelos ORM e as regras de domínio da camada de apresentação (PySide6).
 """
 
+import re
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -647,6 +648,13 @@ class SaleCreateDTO:
             self.payment_status = PaymentStatus(self.payment_status)
 
 
+# "venda 1dcd154c-aca2-…" ou "entrega 1dcd154c": exige letra, para não apagar número digitado pela pessoa.
+_INTERNAL_CODE_IN_NOTES = re.compile(
+    r"\b(venda|entrega) (?=[0-9-]*[a-f])[0-9a-f]{8}(?:-[0-9a-f]{4}){0,3}(?:-[0-9a-f]{12})?\b"
+)
+LOW_STOCK_THRESHOLD = Decimal("10.000")
+
+
 @dataclass
 class InventoryMovementDTO:
     """Movimentação de estoque para visualização."""
@@ -695,6 +703,16 @@ class InventoryMovementDTO:
         main_part = parts[0].replace(",", ".")
         dec_part = parts[1] if len(parts) > 1 else "0"
         return f"{main_part},{dec_part} {self.unit or 'unidade não informada'}"
+
+    @property
+    def signed_quantity_text(self) -> str:
+        """Quantidade com "+" na entrada e "-" na saída: o sentido não pode depender só da cor (C16)."""
+        return f"{'-' if self.is_exit else '+'}{self.formatted_quantity}"
+
+    @property
+    def notes_text(self) -> str:
+        """Observação sem o código interno que o sistema grava depois de "venda" ou "entrega"."""
+        return _INTERNAL_CODE_IN_NOTES.sub(r"\1", self.notes or "")
 
 
 @dataclass
@@ -764,7 +782,16 @@ class StockBalanceDTO:
 
     @property
     def is_low_stock(self) -> bool:
-        return self.balance <= Decimal("0.000")
+        """Regra única de estoque baixo, usada pelo Painel e pela tela Estoque (E14, 22/12/2026).
+
+        Conta o que pode ser vendido agora (próprio menos reservado). Produto que nunca teve
+        entrada nem saída não é aviso: ainda não começou a ser usado.
+
+        DECISÃO PENDENTE: o limite de 10 vale para qualquer unidade (kg, lata, saca); um limite por
+        produto depende da cooperativa.
+        """
+        moved = bool(self.total_entries or self.total_exits or self.balance)
+        return moved and self.available_balance <= LOW_STOCK_THRESHOLD
 
 
 @dataclass(frozen=True)

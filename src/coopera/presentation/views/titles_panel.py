@@ -75,6 +75,8 @@ from coopera.presentation.styles.palette import palette
 from coopera.utils.formatting import format_currency, format_member_display, plural
 from coopera.utils.validators import parse_decimal
 
+RECEIVABLE_CARD_NOTE = "No horizonte, sem os filtros"
+
 
 def title_action_reasons(sel, *, can_write: bool, has_retention: bool = False) -> dict[str, str]:
     """Motivo de cada ação de título estar desativada ("" quando vale) — Inc 150."""
@@ -824,28 +826,28 @@ class TitlesPanel(QWidget):
         self.card_realized = StatCard(
             title="Caixa Realizado",
             value="R$ 0,00",
-            subtitle="Saldo atual",
+            subtitle="Saldo de hoje, sem os filtros",
             icon="finance",
             variant="default",
         )
         self.card_receivable = StatCard(
             title="A Receber",
             value="R$ 0,00",
-            subtitle="No horizonte",
+            subtitle=RECEIVABLE_CARD_NOTE,
             icon="economic",
             variant="success",
         )
         self.card_payable = StatCard(
             title="A Pagar",
             value="R$ 0,00",
-            subtitle="No horizonte",
+            subtitle="No horizonte, sem os filtros",
             icon="costs",
             variant="danger",
         )
         self.card_projected = StatCard(
             title="Caixa Projetado",
             value="R$ 0,00",
-            subtitle="Realiz. + Rec. - Pag.",
+            subtitle="Caixa + a receber - a pagar, sem os filtros",
             icon="finance",
             variant="default",
         )
@@ -1054,15 +1056,18 @@ class TitlesPanel(QWidget):
         if sub is None:
             return
         if not self.sale_receivables:
-            sub.setText("No horizonte")
-            sub.setToolTip("No horizonte")
+            sub.setText(RECEIVABLE_CARD_NOTE)
+            sub.setToolTip(
+                "Títulos em aberto que vencem até o fim do horizonte, mais os vencidos. "
+                "Os filtros Tipo, Situação e Apenas vencidos mudam só a lista."
+            )
             return
         if any(r.remaining_amount is None for r in self.sale_receivables):
-            sub.setText("Só títulos — há vendas a conferir")
+            sub.setText("Só títulos, sem os filtros — há vendas a conferir")
             sub.setToolTip("Confira os saldos pendentes na seção de vendas antes de cobrar.")
             return
         total = sum((r.remaining_amount for r in self.sale_receivables), Decimal("0.00"))
-        sub.setText("Só títulos — vendas na seção abaixo")
+        sub.setText("Só títulos, sem os filtros — vendas na seção abaixo")
         sub.setToolTip(
             f"Este card soma só títulos. As vendas da cooperativa a receber ({format_currency(total)}) "
             "aparecem na seção abaixo e não viram título, para não contar duas vezes."
@@ -1116,12 +1121,13 @@ class TitlesPanel(QWidget):
                     QColor(palette.income_green if t.title_type == TitleType.RECEIVABLE else palette.expense_red)
                 )
 
-                parcel_suffix = (
-                    f" ({t.installment_number}/{t.total_installments})"
-                    if t.total_installments > 1
-                    else ""
-                )
-                desc_item = QTableWidgetItem(f"{t.description}{parcel_suffix}")
+                # A descrição gravada já traz a parcela; só o título de venda particular, que tem a
+                # descrição trocada na tela, precisa recebê-la aqui (C15).
+                parcel_suffix = f" ({t.installment_number}/{t.total_installments})"
+                description = t.description
+                if t.total_installments > 1 and not description.endswith(parcel_suffix):
+                    description += parcel_suffix
+                desc_item = QTableWidgetItem(description)
 
                 origin_lbl = code_labels.label(code_labels.TITLE_ORIGIN_LABELS, t.origin_type)
                 member_lbl = self._member_labels.get(t.member_id or "", "")

@@ -28,6 +28,7 @@ from coopera.presentation.components.date_field import DateField, dates_are_vali
 from coopera.presentation.components.export_paths import default_export_path
 from coopera.presentation.components.screen_feedback import reads_screen
 from coopera.presentation.components.table_utils import configure_responsive_table
+from coopera.presentation.components.wrapping_bar import WrappingBar
 from coopera.utils.formatting import format_currency, format_month, plural
 from coopera.utils.validators import fold_search_text
 
@@ -63,7 +64,8 @@ class ManagementView(QWidget):
         self.page = 0
         self.filtered = []
         layout = QVBoxLayout(self)
-        controls = QHBoxLayout()
+        controls = WrappingBar()
+        controls.setSpacing(8)
         today = QDate.currentDate()
         self.start = DateField(QDate(today.year(), 1, 1))
         self.end = DateField(today)

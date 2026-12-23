@@ -3,6 +3,8 @@
 
 """Visão completa do módulo de gestão de Cooperados."""
 
+from datetime import date
+
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
@@ -30,6 +32,8 @@ from coopera.presentation.components.screen_feedback import (
     try_save,
 )
 from coopera.presentation.components.table_utils import (
+    SortableTableItem,
+    code_sort_key,
     configure_responsive_table,
     finalize_table_display,
 )
@@ -141,6 +145,7 @@ class MembersView(QWidget):
         self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.setSortingEnabled(True)
+        self.table.sortByColumn(0, Qt.SortOrder.AscendingOrder)  # o padrão do Qt abre do maior para o menor
         self.table.verticalHeader().setVisible(False)
         self.table.setToolTip("Dica: dê duplo clique em um cooperado para abrir a Conta Individual.")
         self.table.doubleClicked.connect(self._on_table_double_clicked)
@@ -215,13 +220,15 @@ class MembersView(QWidget):
             self.table.setRowCount(0)
             self.table.setRowCount(len(self.current_members))
             for row, m in enumerate(self.current_members):
-                item_code = QTableWidgetItem(m.internal_code or "-")
+                item_code = SortableTableItem(m.internal_code or "-", code_sort_key(m.internal_code))
                 item_code.setData(Qt.ItemDataRole.UserRole, m)
                 item_name = QTableWidgetItem(m.name)
                 item_cpf = QTableWidgetItem(m.formatted_cpf or "-")
                 item_phone = QTableWidgetItem(m.formatted_phone or "-")
                 item_comm = QTableWidgetItem(m.community or "-")
-                item_date = QTableWidgetItem(m.formatted_admission_date or "-")
+                item_date = SortableTableItem(
+                    m.formatted_admission_date or "-", m.admission_date or date.min
+                )
                 item_status = QTableWidgetItem(m.status_label)
 
                 if m.is_active:

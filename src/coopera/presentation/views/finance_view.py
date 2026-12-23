@@ -61,7 +61,7 @@ from coopera.presentation.styles.palette import palette
 from coopera.presentation.views.bank_reconciliation_panel import BankReconciliationPanel
 from coopera.presentation.views.contribution_panel import ContributionPolicyPanel
 from coopera.presentation.views.titles_panel import TitlesPanel
-from coopera.utils.formatting import format_member_display, plural
+from coopera.utils.formatting import NO_CATEGORY_LABEL, format_member_display, plural
 
 
 class LinkTransactionMemberDialog(QDialog):
@@ -321,21 +321,21 @@ class FinanceView(QWidget):
         self.card_income = StatCard(
             title="Entradas do Período",
             value="R$ 0,00",
-            subtitle="Receitas realizadas",
+            subtitle="De todo o período, sem os filtros Tipo e Vínculo",
             icon="economic",
             variant="success",
         )
         self.card_expenses = StatCard(
             title="Saídas do Período",
             value="R$ 0,00",
-            subtitle="Custos e despesas",
+            subtitle="De todo o período, sem os filtros Tipo e Vínculo",
             icon="costs",
             variant="danger",
         )
         self.card_balance = StatCard(
             title="Saldo do Período",
             value="R$ 0,00",
-            subtitle="Superávit / Déficit",
+            subtitle="Entradas menos saídas de todo o período",
             icon="finance",
             variant="default",
         )
@@ -444,7 +444,7 @@ class FinanceView(QWidget):
         self.card_expenses.update_value(summary.formatted_expenses)
         self.card_balance.update_value(
             summary.formatted_balance,
-            "Superávit líquido" if summary.is_positive else "Déficit no período",
+            "Sobra em todo o período" if summary.is_positive else "Falta em todo o período",
         )
 
         # Obtém lista de transações
@@ -561,7 +561,7 @@ class FinanceView(QWidget):
             item_date = QTableWidgetItem(tx.formatted_date)
             item_type = QTableWidgetItem(tx.type_label)
             item_desc = QTableWidgetItem(tx.description)
-            item_cat = QTableWidgetItem(tx.category_name or "-")
+            item_cat = QTableWidgetItem(tx.category_name or NO_CATEGORY_LABEL)
             item_mem = QTableWidgetItem(mem_display)
             item_amt = QTableWidgetItem(tx.formatted_amount)
             item_amt.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)

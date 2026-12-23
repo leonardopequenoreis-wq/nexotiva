@@ -551,6 +551,7 @@ class ReceivingService:
         with get_session_factory()() as session:
             repo = ReceivingRepository(session=session)
             names = repo.user_names({row.collected_by_id} - {""})
+            full_names = repo.full_names_by_username({row.decision_by, row.reversed_by} - {None, ""})
             cooperative = repo.cooperative_identity()
         status = {
             ReceivingStatus.PENDING: "Provisório — aguardando conferência",
@@ -559,24 +560,19 @@ class ReceivingService:
             ReceivingStatus.REJECTED: "Definitivo — recusado",
             ReceivingStatus.REVERSED: "Estornado",
         }[row.status]
-        lot = row.lot_id or (
-            "Aguardando entrada" if row.status == ReceivingStatus.PENDING else "Sem entrada"
-        )
         fields = [
             ("Comprovante", row.id[:8].upper()),
-            ("Identificador completo", row.id),
             ("Situação", status),
-            ("Cooperado titular", f"{row.member_name} · {row.member_id[:8]}"),
+            ("Cooperado titular", row.member_name),
             ("Origem", row.origin_description),
             ("Produto", row.product_name),
             ("Data da entrega", row.occurred_on.strftime("%d/%m/%Y")),
             ("Registrado em", self._local_time(row.recorded_at)),
             ("Registrado por", names.get(row.collected_by_id)),
-            ("Lote", lot),
             ("Regime", "Custódia — o produto continua sendo do cooperado"),
         ]
         if row.previous_receipt_id:
-            fields.append(("Recebimento corrigido", row.previous_receipt_id))
+            fields.append(("Corrige o comprovante", row.previous_receipt_id[:8].upper()))
         for label, quantity in (
             ("Peso bruto", row.gross_quantity),
             ("Tara", row.tare_quantity),
@@ -592,10 +588,10 @@ class ReceivingService:
                 number = f"{quantity:,.3f}".translate(str.maketrans(",.", ".,"))
                 fields.append((label, f"{number} {row.unit}"))
         for label, value in (
-            ("Conferente", row.decision_by),
+            ("Conferente", full_names.get(row.decision_by, row.decision_by)),
             ("Conferido em", self._local_time(row.decision_at)),
             ("Motivo da conferência", row.decision_reason),
-            ("Responsável pelo estorno", row.reversed_by),
+            ("Responsável pelo estorno", full_names.get(row.reversed_by, row.reversed_by)),
             ("Estornado em", self._local_time(row.reversed_at)),
             ("Motivo do estorno", row.reversal_reason),
             ("Observação", row.notes),
@@ -624,7 +620,10 @@ class ReceivingService:
             "<!-- NEXOTIVA_LOGO --><h1>Comprovante de recebimento</h1>"
             f"{issuer}<table cellspacing='8'>{cells}</table>{signatures}"
             "<p style='font-size:9pt'>Comprovante interno de recebimento em custódia. "
-            "Não substitui nota fiscal nem documento oficial.</p></body></html>"
+            "Não substitui nota fiscal nem documento oficial.</p>"
+            f"<p style='font-size:7pt;color:#64748B'>Código completo para conferência: {escape(row.id)}"
+            f" · Cooperado {escape(row.member_id[:8].upper())}</p>"
+            "</body></html>"
         )
         return self.pdf_renderer.render_html_to_pdf(html, validate_safe_export_path(output_path))
 

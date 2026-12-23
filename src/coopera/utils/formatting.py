@@ -11,6 +11,9 @@ from decimal import ROUND_HALF_UP, Decimal
 _MONTH_ABBR = ("jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez")
 
 
+NO_CATEGORY_LABEL = "Sem categoria"  # um nome só, em tela, PDF e planilha, para o lançamento sem categoria
+
+
 def format_month(value: str) -> str:
     """Mostra um mês "AAAA-MM" como "jan/2026"; outro texto volta como veio."""
     match = re.fullmatch(r"(\d{4})-(\d{2})", value or "")
