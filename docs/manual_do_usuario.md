@@ -132,7 +132,9 @@ Saldo de cada produto.
 - **Com saldo disponível** conta os produtos que podem ser vendidos agora: o que é da cooperativa e não está reservado.
 - **Estoque baixo ou zerado** conta os produtos com até 10 (quilos, latas, sacas...) livres para vender, inclusive os que estão só em custódia ou todos reservados. O aviso **Estoque baixo** do Painel Inicial usa a mesma conta. Produto que nunca teve entrada não aparece.
 - **Contagem Física** confere o saldo com o que existe de fato no armazém. Se a contagem foi feita em outro dia, escolha essa data: o sistema compara com o saldo daquele dia e aplica só a diferença.
-- **+ Apontar Perda / Ajuste** registra perdas e acertos.
+- **+ Apontar Perda / Ajuste** registra perdas e acertos, com a data em que aconteceram.
+  - **Começando a usar o programa?** Lance o que já havia no armazém como **Ajuste de Estoque (Entrada / Sobra)**, com data anterior à primeira venda que você for registrar.
+  - Produto estragado é **Perda**. O **Ajuste (Saída / Falta)** corrige a quantidade que chegou; com ele, o custo se divide pelo que restou.
 - A aba **Entradas e saídas** mostra cada movimento: **+** é entrada e **-** é saída.
 - As abas **Custódia** e **Reservas** mostram o produto de terceiros guardado e o produto reservado para contratos.
 - Na aba **Custódia**, **+ Autorizar Liberação** passa o produto guardado em nome do cooperado para o estoque da cooperativa, que pode ser vendido. Se já houver preço fixado com pagamento em aberto, a liberação só pode ser revogada depois de cancelar o título em **Financeiro → Títulos**.

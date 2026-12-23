@@ -5,6 +5,7 @@
 
 from decimal import Decimal
 
+from PySide6.QtCore import QDate
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -20,6 +21,7 @@ from PySide6.QtWidgets import (
 
 from coopera.application.dtos import InventoryMovementCreateDTO, ProductDTO
 from coopera.domain.value_objects import MovementType
+from coopera.presentation.components.date_field import DateField, dates_are_valid
 from coopera.presentation.components.responsive_layout import make_dialog_scrollable
 from coopera.presentation.styles.palette import palette
 from coopera.utils.validators import parse_decimal, parse_quantity
@@ -65,6 +67,15 @@ class InventoryDialog(QDialog):
         for m_type, label in MOVEMENT_OPTIONS:
             self.type_combo.addItem(label, m_type)
         form_layout.addRow("Tipo de Operação *:", self.type_combo)
+
+        # Data: sem ela o estoque inicial entrava com a data de hoje, depois das vendas já lançadas
+        self.date_input = DateField()
+        self.date_input.setAccessibleName("Data da Movimentação")
+        self.date_input.setDate(QDate.currentDate())
+        self.date_input.setToolTip(
+            "Dia em que aconteceu. No estoque inicial, use uma data anterior à primeira venda lançada."
+        )
+        form_layout.addRow("Data *:", self.date_input)
 
         # Quantidade
         qty_layout = QHBoxLayout()
@@ -161,6 +172,9 @@ class InventoryDialog(QDialog):
                 self.cost_input.setFocus()
                 return
 
+        if not dates_are_valid(self, self.date_input):
+            return
+
         self.accept()
 
     def get_create_dto(self) -> InventoryMovementCreateDTO:
@@ -174,5 +188,6 @@ class InventoryDialog(QDialog):
             quantity=parse_quantity(self.qty_input.text()),
             unit=p.default_unit,
             unit_cost=cost,
+            movement_date=self.date_input.date().toPython(),
             notes=self.notes_input.toPlainText().strip() or None,
         )

@@ -475,10 +475,11 @@ class EconomicIndicatorsService:
                     # Sem unidade comparável não dá para separar vendido de guardado: desconta o custo inteiro.
                     sold_direct_cents[p_id] = represented_direct_cents[p_id]
                     unsold_cents[p_id] = 0
-                    if represented_direct_cents[p_id]:
+                    if represented_direct_cents[p_id] or represented_rev_cents[p_id]:
                         reconciliation_notes.append(
                             f"{represented_map[p_id].name}: há registros em unidades diferentes ou sem unidade. A "
-                            "margem descontou o custo inteiro do período, vendido ou não. Revise as unidades."
+                            "margem descontou o custo lançado no período, vendido ou não, e pode não bater com a dos "
+                            "outros meses. Revise as unidades."
                         )
                     continue
                 part = split.get(p_id, _ProductCost(Decimal(0), Decimal(0), without_goods=False))

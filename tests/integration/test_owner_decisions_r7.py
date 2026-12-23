@@ -9,6 +9,7 @@ from decimal import Decimal
 from uuid import uuid4
 
 import pytest
+from PySide6.QtCore import QDate
 from PySide6.QtWidgets import QApplication
 from sqlalchemy import text
 
@@ -25,6 +26,7 @@ from coopera.application.dtos import (
     SaleItemCreateDTO,
 )
 from coopera.domain.calculations import MonthlyCostFlow, charge_cost_of_sold
+from coopera.domain.exceptions import ValidationError
 from coopera.domain.money_dates import add_months
 from coopera.domain.value_objects import (
     AllocationMethod,
@@ -34,6 +36,7 @@ from coopera.domain.value_objects import (
     TitleOriginType,
     TitleType,
 )
+from coopera.presentation.dialogs.inventory_dialog import InventoryDialog
 from coopera.presentation.views.contracts_supply_panel import ContractsSupplyPanel
 from coopera.presentation.views.economic_view import EconomicView
 from coopera.presentation.views.titles_panel import TitleDialog
@@ -244,6 +247,26 @@ def test_opening_stock_does_not_push_cost_to_the_next_harvest(coop):
     assert _margins(coop, product, JAN, FEB) == [(0, 0), (D(200), D(300))]
 
 
+def test_adjustment_window_asks_for_the_date(coop):
+    """Estoque inicial lançado hoje pela janela, com a data de antes das vendas (juiz, conferência final)."""
+    product = coop.product("Cacau")
+    dialog = InventoryDialog([p for p in coop.svcs.product_service.list_products() if p.id == product])
+    assert dialog.date_input.date().toPython() == TODAY
+    dialog.type_combo.setCurrentIndex(dialog.type_combo.findData(MovementType.ENTRY_INVENTORY_ADJUSTMENT))
+    dialog.qty_input.setText("100")
+    dialog.date_input.setDate(QDate(2026, 1, 2))
+    dialog._on_save()
+    assert dialog.result() == dialog.DialogCode.Accepted
+    saved = coop.svcs.inventory_service.register_movement(dialog.get_create_dto())
+    assert saved.movement_date == date(2026, 1, 2)
+
+
+@pytest.mark.parametrize("day", [date(26, 1, 2), TODAY + timedelta(days=40)])
+def test_adjustment_refuses_a_date_that_makes_no_sense(coop, day):
+    with pytest.raises(ValidationError, match="da movimentação"):
+        _movement(coop, coop.product("Cacau"), "1", day)
+
+
 @pytest.mark.parametrize("cancelled", [False, True])
 def test_returned_goods_are_sold_again_without_new_cost(coop, cancelled):
     """100 kg vendidos, 30 devolvidos e revendidos (juiz, 2-B); se a venda é cancelada, eles contam uma vez só."""
@@ -292,6 +315,11 @@ def test_old_movement_without_date_or_unit(coop, db_session):
     summary = economic.get_economic_report_summary()
     assert (summary.cost_of_sold, summary.unsold_cost) == (D(500), 0)
     assert "unidades diferentes ou sem unidade" in summary.reconciliation_notes[0]
+    # O aviso também sai no mês que só tem a venda: a margem dele não mostra o custo dos outros meses.
+    db_session.execute(text("UPDATE production_costs SET cost_date = '2026-01-05'"))
+    db_session.commit()
+    [note] = economic.get_economic_report_summary(TODAY.replace(day=1), TODAY).reconciliation_notes
+    assert "unidades diferentes" in note
 
 
 @pytest.mark.parametrize("seed", [1, 2, 3])
