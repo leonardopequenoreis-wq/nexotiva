@@ -30,10 +30,12 @@ from coopera.application.dtos import (
     StockBalanceDTO,
 )
 from coopera.application.inventory_service import InventoryService
+from coopera.application.save_watch import SaveWatch
 from coopera.domain.device_identity import domain_error_title
 from coopera.domain.exceptions import CooperaDomainError
 from coopera.presentation.components.date_field import DateField, dates_are_valid
 from coopera.presentation.components.responsive_layout import install_responsive_dialog_fit
+from coopera.presentation.components.screen_feedback import report_failure
 from coopera.presentation.components.table_utils import (
     configure_responsive_table,
     finalize_table_display,
@@ -214,6 +216,7 @@ class PhysicalCountDialog(QDialog):
     def _on_apply(self) -> None:
         if not dates_are_valid(self, self.date_edit):
             return
+        watch = SaveWatch()
         try:
             items: list[PhysicalCountItemDTO] = []
             for row, pos in enumerate(self.positions):
@@ -237,5 +240,6 @@ class PhysicalCountDialog(QDialog):
             QMessageBox.warning(self, domain_error_title(exc), str(exc))
         except ValueError as exc:
             QMessageBox.warning(self, "Confira as quantidades", str(exc))
-        except Exception as exc:
-            QMessageBox.critical(self, "Erro na Contagem Física", str(exc))
+        except Exception:
+            if report_failure(self, watch):
+                self.accept()

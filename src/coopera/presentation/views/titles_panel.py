@@ -42,6 +42,7 @@ from coopera.application.dtos import (
     SaleReceivableDTO,
 )
 from coopera.application.member_service import MemberService
+from coopera.application.save_watch import SaveWatch
 from coopera.application.session_context import SessionContext
 from coopera.application.title_service import TitleService
 from coopera.domain.device_identity import domain_error_title
@@ -64,7 +65,11 @@ from coopera.presentation.components.responsive_layout import (
     make_dialog_scrollable,
     scrollable_page_layout,
 )
-from coopera.presentation.components.screen_feedback import reads_screen, warn_not_read
+from coopera.presentation.components.screen_feedback import (
+    reads_screen,
+    report_failure,
+    warn_not_read,
+)
 from coopera.presentation.components.stat_card import StatCard
 from coopera.presentation.components.table_utils import (
     configure_responsive_table,
@@ -244,6 +249,7 @@ class TitleDialog(QDialog):
         if not dates_are_valid(self, self.issue_date, self.due_date):
             return
 
+        watch = SaveWatch()
         try:
             issue_q = self.issue_date.date()
             due_q = self.due_date.date()
@@ -265,8 +271,9 @@ class TitleDialog(QDialog):
             QMessageBox.warning(self, domain_error_title(exc), str(exc))
         except ValueError as exc:
             QMessageBox.warning(self, "Valor Inválido", str(exc))
-        except Exception as exc:
-            QMessageBox.critical(self, "Erro ao Emitir Título", str(exc))
+        except Exception:
+            if report_failure(self, watch):
+                self.accept()
 
 
 class SettleTitleDialog(QDialog):
@@ -385,6 +392,7 @@ class SettleTitleDialog(QDialog):
         if not dates_are_valid(self, self.date_edit):
             return
 
+        watch = SaveWatch()
         try:
             qd = self.date_edit.date()
             dto = FinancialTitleSettlementCreateDTO(
@@ -403,8 +411,9 @@ class SettleTitleDialog(QDialog):
             QMessageBox.warning(self, domain_error_title(exc), str(exc))
         except ValueError as exc:
             QMessageBox.warning(self, "Valor Inválido", str(exc))
-        except Exception as exc:
-            QMessageBox.critical(self, "Erro ao Registrar Baixa", str(exc))
+        except Exception:
+            if report_failure(self, watch):
+                self.accept()
 
 
 RETAINABLE_STATUSES = (ContributionAssessmentStatus.CALCULATED, ContributionAssessmentStatus.RECOGNIZED)
@@ -528,6 +537,7 @@ class RetainContributionDialog(QDialog):
         if not dates_are_valid(self, self.date_edit):
             return
         qd = self.date_edit.date()
+        watch = SaveWatch()
         try:
             self.updated_assessment = self.contribution_service.retain_in_settlement(
                 command_id=self._command_id,
@@ -539,8 +549,9 @@ class RetainContributionDialog(QDialog):
         except CooperaDomainError as exc:
             self._command_id = f"ui-retain-{uuid4()}"
             QMessageBox.warning(self, domain_error_title(exc), str(exc))
-        except Exception as exc:
-            QMessageBox.critical(self, "Erro ao Reter Contribuição", str(exc))
+        except Exception:
+            if report_failure(self, watch):
+                self.accept()
 
 
 def can_reverse_retention_on(title: FinancialTitleDTO | None) -> bool:
@@ -658,6 +669,7 @@ class ReverseRetentionDialog(QDialog):
         if not dates_are_valid(self, self.date_edit):
             return
         qd = self.date_edit.date()
+        watch = SaveWatch()
         try:
             self.reversed_assessment = self.contribution_service.reverse_retention(
                 command_id=self._command_id,
@@ -669,8 +681,9 @@ class ReverseRetentionDialog(QDialog):
         except CooperaDomainError as exc:
             self._command_id = f"ui-unretain-{uuid4()}"
             QMessageBox.warning(self, domain_error_title(exc), str(exc))
-        except Exception as exc:
-            QMessageBox.critical(self, "Erro ao Estornar Retenção", str(exc))
+        except Exception:
+            if report_failure(self, watch):
+                self.accept()
 
 
 class TitlesPanel(QWidget):
@@ -1216,6 +1229,7 @@ class TitlesPanel(QWidget):
         sel = self._get_selected_title()
         if sel is None or not SessionContext.has_permission(Permission.FINANCE_WRITE):
             return
+        watch = SaveWatch()
         try:
             settlements = self.title_service.list_settlements(sel.id)
             reversed_ids = {
@@ -1251,8 +1265,8 @@ class TitlesPanel(QWidget):
                 self._on_cash_changed()
         except CooperaDomainError as exc:
             QMessageBox.warning(self, domain_error_title(exc), str(exc))
-        except Exception as exc:
-            QMessageBox.critical(self, "Erro ao Estornar Baixa", str(exc))
+        except Exception:
+            report_failure(self, watch)
 
     def cancel_selected_title(self) -> None:
         sel = self._get_selected_title()
@@ -1273,10 +1287,11 @@ class TitlesPanel(QWidget):
                 "Motivo Obrigatório",
                 "Informe o motivo do cancelamento do título para prosseguir.",
             )
+        watch = SaveWatch()
         try:
             self.title_service.cancel_title(sel.id, reason=reason.strip())
             self.refresh()
         except CooperaDomainError as exc:
             QMessageBox.warning(self, domain_error_title(exc), str(exc))
-        except Exception as exc:
-            QMessageBox.critical(self, "Erro ao Cancelar Título", str(exc))
+        except Exception:
+            report_failure(self, watch)

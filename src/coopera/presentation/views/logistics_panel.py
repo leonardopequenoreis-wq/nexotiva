@@ -35,6 +35,7 @@ from coopera.application.dtos import (
 from coopera.application.logistics_service import LogisticsService
 from coopera.application.member_service import MemberService
 from coopera.application.product_service import ProductService
+from coopera.application.save_watch import SaveWatch
 from coopera.application.session_context import SessionContext
 from coopera.domain.device_identity import domain_error_title
 from coopera.domain.exceptions import CooperaDomainError
@@ -54,6 +55,7 @@ from coopera.presentation.components.responsive_layout import (
 from coopera.presentation.components.screen_feedback import (
     reads_screen,
     refresh_after_save,
+    report_failure,
     try_save,
 )
 from coopera.presentation.components.searchable_combo import (
@@ -162,6 +164,7 @@ class GenerateReceivingDialog(QDialog):
         if not matched or not member_id:
             QMessageBox.warning(self, "Atenção", "Escolha o cooperado dono da produção coletada.")
             return
+        watch = SaveWatch()
         try:
             self.updated_schedule = self.logistics_service.create_receiving_from_collection(
                 self.schedule.id, member_id=member_id, notes=self.notes_input.text().strip()
@@ -169,8 +172,9 @@ class GenerateReceivingDialog(QDialog):
             self.accept()
         except CooperaDomainError as exc:
             QMessageBox.warning(self, domain_error_title(exc), str(exc))
-        except Exception as exc:
-            QMessageBox.critical(self, "Erro ao Gerar Recebimento", str(exc))
+        except Exception:
+            if report_failure(self, watch):
+                self.accept()
 
 
 class NewCollectionPointDialog(QDialog):
@@ -261,6 +265,7 @@ class NewCollectionPointDialog(QDialog):
                 "Selecione um cooperado da lista ou escolha 'Informar nome livre...'.",
             )
             return
+        watch = SaveWatch()
         try:
             self.created_point = self.logistics_service.create_collection_point(
                 CollectionPointCreateDTO(
@@ -274,8 +279,9 @@ class NewCollectionPointDialog(QDialog):
             self.accept()
         except CooperaDomainError as exc:
             QMessageBox.warning(self, domain_error_title(exc), str(exc))
-        except Exception as exc:
-            QMessageBox.critical(self, "Erro ao Salvar Ponto de Coleta", str(exc))
+        except Exception:
+            if report_failure(self, watch):
+                self.accept()
 
 
 class NewScheduleDialog(QDialog):
@@ -376,6 +382,7 @@ class NewScheduleDialog(QDialog):
             return
         qd = self.dt_sched.date()
 
+        watch = SaveWatch()
         try:
             self.created_schedule = self.logistics_service.create_schedule(
                 CollectionScheduleCreateDTO(
@@ -391,8 +398,9 @@ class NewScheduleDialog(QDialog):
             self.accept()
         except CooperaDomainError as exc:
             QMessageBox.warning(self, domain_error_title(exc), str(exc))
-        except Exception as exc:
-            QMessageBox.critical(self, "Erro ao Agendar Programação", str(exc))
+        except Exception:
+            if report_failure(self, watch):
+                self.accept()
 
 
 class CompleteScheduleDialog(QDialog):
@@ -459,13 +467,15 @@ class CompleteScheduleDialog(QDialog):
         except ValueError as exc:
             QMessageBox.warning(self, "Atenção", f"{exc}\n\nInforme um volume efetivo válido (ex.: 150,0).")
             return
+        watch = SaveWatch()
         try:
             self.updated_schedule = self.logistics_service.complete_schedule(self.schedule.id, qty)
             self.accept()
         except CooperaDomainError as exc:
             QMessageBox.warning(self, domain_error_title(exc), str(exc))
-        except Exception as exc:
-            QMessageBox.critical(self, "Erro ao Concluir Programação", str(exc))
+        except Exception:
+            if report_failure(self, watch):
+                self.accept()
 
 
 class LogisticsPanel(QWidget):

@@ -33,6 +33,7 @@ from coopera.domain.exceptions import CooperaDomainError
 from coopera.domain.value_objects import ContributionPolicyState, Permission, TitleStatus, TitleType
 from coopera.presentation.components.date_field import DateField, dates_are_valid
 from coopera.presentation.components.responsive_layout import make_dialog_scrollable
+from coopera.presentation.components.screen_feedback import reads_screen
 from coopera.presentation.components.stat_card import StatCard
 from coopera.presentation.components.table_utils import (
     configure_responsive_table,
@@ -263,6 +264,7 @@ class MemberAccountDialog(QDialog):
         self.end_date.setEnabled(checked)
         self.refresh()
 
+    @reads_screen
     def refresh(self) -> None:
         s_date: date | None = None
         e_date: date | None = None
@@ -284,9 +286,6 @@ class MemberAccountDialog(QDialog):
             self.statement = st
         except CooperaDomainError as exc:
             QMessageBox.warning(self, domain_error_title(exc), str(exc))
-            return
-        except Exception as exc:
-            QMessageBox.critical(self, "Erro ao Consultar Conta", str(exc))
             return
 
         self.card_pay_open.update_value(format_currency(st.total_payable_open))

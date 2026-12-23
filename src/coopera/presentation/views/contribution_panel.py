@@ -38,6 +38,7 @@ from coopera.application.dtos import (
     ContributionPolicyDTO,
 )
 from coopera.application.member_service import MemberService
+from coopera.application.save_watch import SaveWatch
 from coopera.application.session_context import SessionContext
 from coopera.domain.device_identity import domain_error_title
 from coopera.domain.exceptions import CooperaDomainError
@@ -54,7 +55,7 @@ from coopera.presentation.components.responsive_layout import (
     make_dialog_scrollable,
     scrollable_page_layout,
 )
-from coopera.presentation.components.screen_feedback import reads_screen
+from coopera.presentation.components.screen_feedback import reads_screen, report_failure
 from coopera.presentation.components.table_utils import (
     configure_responsive_table,
     finalize_table_display,
@@ -196,6 +197,7 @@ class ContributionPolicyDialog(QDialog):
     def _on_save(self) -> None:
         if not dates_are_valid(self, self.from_date, self.to_date):
             return
+        watch = SaveWatch()
         try:
             rate = Decimal("0.00") if self.exempt_check.isChecked() else parse_percent(self.rate_input.text().strip())
             fq = self.from_date.date()
@@ -220,8 +222,9 @@ class ContributionPolicyDialog(QDialog):
             QMessageBox.warning(self, domain_error_title(exc), str(exc))
         except ValueError as exc:
             QMessageBox.warning(self, "Confira o percentual", str(exc))
-        except Exception as exc:
-            QMessageBox.critical(self, "Erro ao Salvar Política", str(exc))
+        except Exception:
+            if report_failure(self, watch):
+                self.accept()
 
 
 class ContributionPolicyPanel(QWidget):
@@ -567,14 +570,15 @@ class ContributionPolicyPanel(QWidget):
         )
         if confirm != QMessageBox.StandardButton.Yes:
             return
+        watch = SaveWatch()
         try:
             eff_to = max(date.today(), sel.effective_from)
             self.contribution_service.close_policy(sel.id, effective_to=eff_to)
             self.refresh()
         except CooperaDomainError as exc:
             QMessageBox.warning(self, domain_error_title(exc), str(exc))
-        except Exception as exc:
-            QMessageBox.critical(self, "Erro ao Encerrar Política", str(exc))
+        except Exception:
+            report_failure(self, watch)
 
     def recognize_selected_assessment(self) -> None:
         sel = self._get_selected_assessment()
@@ -594,6 +598,7 @@ class ContributionPolicyPanel(QWidget):
         )
         if confirm != QMessageBox.StandardButton.Yes:
             return
+        watch = SaveWatch()
         try:
             self.contribution_service.recognize_assessment(
                 sel.id,
@@ -604,5 +609,5 @@ class ContributionPolicyPanel(QWidget):
                 self._on_title_created()
         except CooperaDomainError as exc:
             QMessageBox.warning(self, domain_error_title(exc), str(exc))
-        except Exception as exc:
-            QMessageBox.critical(self, "Erro ao Reconhecer Contribuição", str(exc))
+        except Exception:
+            report_failure(self, watch)

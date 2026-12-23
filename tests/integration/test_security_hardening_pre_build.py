@@ -522,7 +522,8 @@ def test_fsr_db_schema01_money01_auth02_keystore01_and_lic01(tmp_path):
     assert config.schema_version == "024_sale_ledger_sync_metadata"
 
     # MONEY-01: ROUND_HALF_UP em vez de banker's rounding (vírgula pt-BR e Decimal)
-    assert parse_decimal("2,345") == Decimal("2.35")
+    with pytest.raises(ValueError, match="no máximo 2 casas"):  # rodada 6: digitado não é arredondado calado
+        parse_decimal("2,345")
     assert parse_decimal(Decimal("2.345")) == Decimal("2.35")
     assert parse_decimal(Decimal("2.345")) == Decimal("2.35")
     rec = ProductionRecord(

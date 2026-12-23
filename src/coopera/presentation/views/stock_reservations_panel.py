@@ -37,6 +37,7 @@ from coopera.application.dtos import (
     StockReservationDTO,
 )
 from coopera.application.product_service import ProductService
+from coopera.application.save_watch import SaveWatch
 from coopera.application.session_context import SessionContext
 from coopera.application.stock_reservation_service import StockReservationService
 from coopera.domain.device_identity import domain_error_title
@@ -49,7 +50,7 @@ from coopera.presentation.components.responsive_layout import (
     keep_rows_visible,
     make_dialog_scrollable,
 )
-from coopera.presentation.components.screen_feedback import reads_screen
+from coopera.presentation.components.screen_feedback import reads_screen, report_failure
 from coopera.presentation.components.table_utils import (
     configure_responsive_table,
     finalize_table_display,
@@ -180,6 +181,7 @@ class StockReservationDialog(QDialog):
         if not dates_are_valid(self, self.exp_date):
             return
 
+        watch = SaveWatch()
         try:
             exp = None
             if self.has_exp_check.isChecked():
@@ -199,8 +201,9 @@ class StockReservationDialog(QDialog):
             self.accept()
         except CooperaDomainError as exc:
             QMessageBox.warning(self, domain_error_title(exc), str(exc))
-        except Exception as exc:
-            QMessageBox.critical(self, "Erro ao Criar Reserva", str(exc))
+        except Exception:
+            if report_failure(self, watch):
+                self.accept()
 
 
 class StockReservationsPanel(QWidget):
@@ -449,6 +452,7 @@ class StockReservationsPanel(QWidget):
         )
         if not ok:
             return
+        watch = SaveWatch()
         try:
             self.reservation_service.release_reservation(sel.id, reason=reason.strip())
             self.refresh()
@@ -456,5 +460,5 @@ class StockReservationsPanel(QWidget):
                 self._on_stock_changed()
         except CooperaDomainError as exc:
             QMessageBox.warning(self, domain_error_title(exc), str(exc))
-        except Exception as exc:
-            QMessageBox.critical(self, "Erro ao Liberar Reserva", str(exc))
+        except Exception:
+            report_failure(self, watch)

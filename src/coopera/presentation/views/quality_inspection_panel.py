@@ -29,6 +29,7 @@ from coopera.application.dtos import ProductDTO, QualityInspectionCreateDTO, Qua
 from coopera.application.member_service import MemberService
 from coopera.application.product_service import ProductService
 from coopera.application.quality_inspection_service import QualityInspectionService
+from coopera.application.save_watch import SaveWatch
 from coopera.application.session_context import SessionContext
 from coopera.domain.device_identity import domain_error_title
 from coopera.domain.exceptions import CooperaDomainError
@@ -40,7 +41,7 @@ from coopera.presentation.components.responsive_layout import (
     make_dialog_scrollable,
     scrollable_page_layout,
 )
-from coopera.presentation.components.screen_feedback import reads_screen
+from coopera.presentation.components.screen_feedback import reads_screen, report_failure
 from coopera.presentation.components.table_utils import (
     configure_responsive_table,
     finalize_table_display,
@@ -177,6 +178,7 @@ class QualityInspectionDialog(QDialog):
         if not dates_are_valid(self, self.dt_insp):
             return
         qd = self.dt_insp.date()
+        watch = SaveWatch()
         try:
             self.quality_service.record_inspection(
                 QualityInspectionCreateDTO(
@@ -192,8 +194,9 @@ class QualityInspectionDialog(QDialog):
             self.accept()
         except CooperaDomainError as exc:
             QMessageBox.warning(self, domain_error_title(exc), str(exc))
-        except Exception as exc:
-            QMessageBox.critical(self, "Erro Inesperado", f"Não foi possível salvar o laudo: {exc}")
+        except Exception:
+            if report_failure(self, watch):
+                self.accept()
 
 
 class QualityInspectionPanel(QWidget):
@@ -341,10 +344,11 @@ class QualityInspectionPanel(QWidget):
         it = self._selected()
         if it is None:
             return
+        watch = SaveWatch()
         try:
             self.quality_service.update_verdict(it.id, verdict)
             self.refresh()
         except CooperaDomainError as exc:
             QMessageBox.warning(self, domain_error_title(exc), str(exc))
-        except Exception as exc:
-            QMessageBox.critical(self, "Erro Inesperado", f"Não foi possível atualizar o laudo: {exc}")
+        except Exception:
+            report_failure(self, watch)

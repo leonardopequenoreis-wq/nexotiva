@@ -33,6 +33,7 @@ from coopera.domain.exceptions import ValidationError, WeakPasswordError
 from coopera.presentation.components.brand_logo import BrandLogo
 from coopera.presentation.components.password_visibility import create_show_password_checkbox
 from coopera.presentation.components.responsive_layout import make_dialog_scrollable
+from coopera.presentation.components.screen_feedback import plain_reason
 from coopera.presentation.styles.tokens import ACTIVE_THEME
 
 
@@ -270,7 +271,7 @@ class InitialSetupDialog(QDialog):
                 self,
                 "Dados da Cooperativa",
                 "O Administrador foi criado, mas os dados da cooperativa não foram gravados:\n"
-                f"{exc}\n\nVocê pode completá-los depois, no botão “Configurar”, ao lado do nome da cooperativa no topo da tela.",
+                f"{plain_reason(exc, 'Falha inesperada.')}\n\nVocê pode completá-los depois, no botão “Configurar”, ao lado do nome da cooperativa no topo da tela.",
             )
 
     @staticmethod
@@ -336,4 +337,4 @@ class InitialSetupDialog(QDialog):
         except (WeakPasswordError, ValidationError) as val_err:
             QMessageBox.warning(self, "Erro de Validação", str(val_err))
         except Exception as exc:
-            QMessageBox.critical(self, "Erro na Inicialização", f"Não foi possível concluir o cadastro: {exc}")
+            QMessageBox.critical(self, "Erro na Inicialização", f"Não foi possível concluir o cadastro. {plain_reason(exc)}")

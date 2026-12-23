@@ -207,7 +207,7 @@ def test_tables_sort_by_value_and_date(coop):
     stock = InventoryView(coop.svcs.inventory_service, coop.svcs.product_service)
     stock.refresh()
     assert column(stock.table_balances, 4) == ["871,0 kg", "9,0 kg"]
-    assert column(stock.table_kardex, 3)[0] == "2.000,0 kg"
+    assert column(stock.table_kardex, 3)[0] == "+2.000,0 kg"
 
     day = TODAY.replace(day=1)
     from coopera.presentation.components.table_utils import SortableTableItem
