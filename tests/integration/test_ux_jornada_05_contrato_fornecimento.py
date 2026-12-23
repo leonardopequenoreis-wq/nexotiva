@@ -240,7 +240,7 @@ def test_j5_happy_path_contrato_coleta_recebimento_vinculo_e_saldos(
     monkeypatch.setattr(QDialog, "exec", _exec_new_commitment)
     contracts_panel._on_new_commitment()
     assert contracts_panel.table_balance.rowCount() == 1
-    assert "60" in contracts_panel.table_balance.item(0, _col(contracts_panel.table_balance, "Oferta Prevista")).text()
+    assert "60" in contracts_panel.table_balance.item(0, _col(contracts_panel.table_balance, "A Chegar (Cooperados)")).text()
 
     # 2a. TECNICO cria ponto de coleta comunitário (_on_new_point -> NewCollectionPointDialog)
     _login(UserRole.TECNICO)
