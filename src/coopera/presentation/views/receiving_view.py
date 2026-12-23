@@ -37,6 +37,7 @@ from coopera.application.receiving_contracts import (
     ReceivingDTO,
     ReceivingProposalDTO,
 )
+from coopera.application.save_watch import SaveWatch
 from coopera.application.session_context import SessionContext
 from coopera.domain.exceptions import CooperaDomainError, ValidationError
 from coopera.domain.receiving import ReceivingStatus
@@ -44,6 +45,7 @@ from coopera.domain.value_objects import Permission
 from coopera.presentation.components.action_state import set_action_state
 from coopera.presentation.components.export_paths import default_export_path
 from coopera.presentation.components.responsive_layout import make_dialog_scrollable
+from coopera.presentation.components.screen_feedback import reads_screen, report_failure
 from coopera.presentation.components.table_utils import configure_responsive_table
 from coopera.presentation.components.wrapping_bar import WrappingBar
 from coopera.presentation.styles.palette import palette
@@ -336,14 +338,18 @@ class _ProposalDialog(_ExplicitDialog):
             self, "Nova origem", "Nome da unidade produtiva ou comunidade", text=self._unmatched_origin
         )
         if ok:
+            watch = SaveWatch()
             try:
                 origin = self.view.service.create_origin(member_id, text)
                 self._refresh_origins()
                 self.origin.setCurrentIndex(self.origin.findData(origin.id))
             except (ValueError, CooperaDomainError) as exc:
                 QMessageBox.warning(self, "Origem da produção", str(exc))
+            except Exception:
+                report_failure(self, watch)
 
     def _submit(self):
+        watch = SaveWatch()
         try:
             product = self.product.currentData()
             missing = missing_proposal_fields(self.member.currentData(), self.origin.currentData(), product)
@@ -372,6 +378,9 @@ class _ProposalDialog(_ExplicitDialog):
             self.accept()
         except (ValueError, CooperaDomainError) as exc:
             QMessageBox.warning(self, "Recebimento", str(exc))
+        except Exception:
+            if report_failure(self, watch):
+                self.accept()
 
 
 class _DecisionDialog(_ExplicitDialog):
@@ -489,6 +498,7 @@ class _DecisionDialog(_ExplicitDialog):
             self.refused.setText("Confira a quantidade aceita")
 
     def _submit(self):
+        watch = SaveWatch()
         try:
             if self.reverse:
                 self.view.service.reverse(
@@ -517,6 +527,9 @@ class _DecisionDialog(_ExplicitDialog):
             self.accept()
         except (ValueError, CooperaDomainError) as exc:
             QMessageBox.warning(self, self.windowTitle(), str(exc))
+        except Exception:
+            if report_failure(self, watch):
+                self.accept()
 
 
 class ReceivingView(QWidget):
@@ -674,6 +687,14 @@ class ReceivingView(QWidget):
         elif self.quality_panel is not None and self.tabs.widget(index) is self.quality_panel:
             self.quality_panel.refresh()
 
+    def clear_unread(self) -> None:
+        self.rows = []
+        self.positions = []
+        self.position_summary.setText("Total em custódia: —")
+        self.position_warning.setVisible(False)
+        self._update_actions()
+
+    @reads_screen
     def refresh_position(self) -> None:
         allowed = SessionContext.has_permission(Permission.RECEIVING_READ)
         self.positions = self.service.custody_position() if allowed else []
@@ -792,6 +813,7 @@ class ReceivingView(QWidget):
             self.quality_panel._update_buttons()
         self._update_actions()
 
+    @reads_screen
     def refresh(self) -> None:
         current_idx = self.tabs.currentIndex()
         current_widget = self.tabs.widget(current_idx)

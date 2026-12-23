@@ -21,12 +21,15 @@ from coopera.application.session_context import SessionContext
 from coopera.application.user_service import UserService
 from coopera.domain.device_identity import domain_error_title
 from coopera.domain.exceptions import (
-    CannotDeactivateLastAdminError,
-    CannotDemoteLastAdminError,
     CooperaDomainError,
 )
 from coopera.domain.value_objects import Permission
 from coopera.presentation.components.action_state import set_action_state
+from coopera.presentation.components.screen_feedback import (
+    reads_screen,
+    refresh_after_save,
+    try_save,
+)
 from coopera.presentation.components.table_utils import (
     configure_responsive_table,
     finalize_table_display,
@@ -173,6 +176,10 @@ class UsersView(QWidget):
             self.input_search.blockSignals(False)
         self._clear_data("Nenhum operador carregado.")
 
+    def clear_unread(self) -> None:
+        self._clear_data("Não foi possível carregar os operadores.")
+
+    @reads_screen
     def refresh(self) -> None:
         """Recarrega a lista de operadores a partir do banco de dados."""
         if not SessionContext.has_permission(Permission.USER_MANAGE):
@@ -188,10 +195,6 @@ class UsersView(QWidget):
         except CooperaDomainError as exc:
             self._clear_data("Seu perfil de acesso não permite consultar operadores.")
             QMessageBox.warning(self, domain_error_title(exc, "Acesso Restrito"), str(exc))
-            return
-        except Exception as exc:
-            self._clear_data("Não foi possível carregar os operadores.")
-            QMessageBox.critical(self, "Erro ao Listar Operadores", f"Falha na consulta: {exc}")
             return
 
         self._filter_table(self.input_search.text())
@@ -286,15 +289,10 @@ class UsersView(QWidget):
             dto = getattr(dialog, "result_create_dto", None)
             if not dto:
                 break
-            try:
-                self.user_service.create_user(dto)
+            if try_save(self, self.user_service.create_user, dto, refused="Não Permitido"):
                 QMessageBox.information(self, "Sucesso", f"Operador '{dto.username}' cadastrado com sucesso.")
-                self.refresh()
+                refresh_after_save(self, self.refresh)
                 break
-            except CooperaDomainError as err:
-                QMessageBox.warning(self, "Não Permitido", str(err))
-            except Exception as exc:
-                QMessageBox.critical(self, "Erro", f"Não foi possível criar o operador: {exc}")
 
     def _edit_user(self) -> None:
         user = self._get_selected_user()
@@ -307,15 +305,10 @@ class UsersView(QWidget):
             dto = getattr(dialog, "result_update_dto", None)
             if not dto:
                 break
-            try:
-                self.user_service.update_user(dto)
+            if try_save(self, self.user_service.update_user, dto, refused="Não Permitido"):
                 QMessageBox.information(self, "Sucesso", f"Dados do operador '{user.username}' atualizados.")
-                self.refresh()
+                refresh_after_save(self, self.refresh)
                 break
-            except (CannotDemoteLastAdminError, CooperaDomainError) as err:
-                QMessageBox.warning(self, "Não Permitido", str(err))
-            except Exception as exc:
-                QMessageBox.critical(self, "Erro", f"Não foi possível atualizar o operador: {exc}")
 
     def _reset_password(self) -> None:
         user = self._get_selected_user()
@@ -327,19 +320,14 @@ class UsersView(QWidget):
         if dialog.exec() == ResetPasswordDialog.DialogCode.Accepted:
             pwd = dialog.temporary_password
             if pwd:
-                try:
-                    self.user_service.reset_password(user.id, pwd)
+                if try_save(self, self.user_service.reset_password, user.id, pwd, refused="Não Permitido"):
                     QMessageBox.information(
                         self,
                         "Senha Redefinida",
                         f"A nova senha temporária para '{user.username}' foi registrada com sucesso.\n"
                         "No próximo acesso, o operador será obrigado a definir uma nova senha.",
                     )
-                    self.refresh()
-                except CooperaDomainError as err:
-                    QMessageBox.warning(self, "Não Permitido", str(err))
-                except Exception as exc:
-                    QMessageBox.critical(self, "Erro", f"Não foi possível redefinir a senha: {exc}")
+                    refresh_after_save(self, self.refresh)
 
     def _toggle_active(self) -> None:
         user = self._get_selected_user()
@@ -357,15 +345,8 @@ class UsersView(QWidget):
         if resp != QMessageBox.StandardButton.Yes:
             return
 
-        try:
-            if user.is_active:
-                self.user_service.deactivate_user(user.id)
-                QMessageBox.information(self, "Sucesso", f"Operador '{user.username}' inativado.")
-            else:
-                self.user_service.activate_user(user.id)
-                QMessageBox.information(self, "Sucesso", f"Operador '{user.username}' reativado.")
-            self.refresh()
-        except CannotDeactivateLastAdminError as err:
-            QMessageBox.warning(self, "Ação Bloqueada", str(err))
-        except Exception as exc:
-            QMessageBox.critical(self, "Erro", f"Não foi possível alterar a situação: {exc}")
+        change = self.user_service.deactivate_user if user.is_active else self.user_service.activate_user
+        if try_save(self, change, user.id, refused="Ação Bloqueada"):
+            done = "inativado" if user.is_active else "reativado"
+            QMessageBox.information(self, "Sucesso", f"Operador '{user.username}' {done}.")
+            refresh_after_save(self, self.refresh)

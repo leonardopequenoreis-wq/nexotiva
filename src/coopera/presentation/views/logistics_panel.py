@@ -51,6 +51,11 @@ from coopera.presentation.components.responsive_layout import (
     make_dialog_scrollable,
     scrollable_page_layout,
 )
+from coopera.presentation.components.screen_feedback import (
+    reads_screen,
+    refresh_after_save,
+    try_save,
+)
 from coopera.presentation.components.searchable_combo import (
     configure_searchable_combo,
     resolve_combo_data,
@@ -657,6 +662,7 @@ class LogisticsPanel(QWidget):
             gen_reason = ""
         set_action_state(self.btn_gen_receiving, can_gen, gen_reason)
 
+    @reads_screen
     def refresh(self) -> None:
         if not SessionContext.has_any_permission(
             Permission.PRODUCTION_READ, Permission.INVENTORY_READ, Permission.SALES_READ
@@ -769,8 +775,5 @@ class LogisticsPanel(QWidget):
         )
         if not ok:
             return
-        try:
-            self.logistics_service.cancel_schedule(sc.id, reason)
-            self.refresh()
-        except CooperaDomainError as exc:
-            QMessageBox.warning(self, domain_error_title(exc), str(exc))
+        if try_save(self, self.logistics_service.cancel_schedule, sc.id, reason):
+            refresh_after_save(self, self.refresh)

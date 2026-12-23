@@ -224,6 +224,21 @@ class StatCard(QFrame):
             self.sub_label.setText(new_subtitle)
             self.sub_label.setToolTip(new_subtitle)
 
+    def mark_unread(self) -> None:
+        """Não deu para ler: "—" no lugar do valor, e o subtítulo (que pode ter número) também sai."""
+        self.update_value("—")
+        if hasattr(self, "sub_label") and not hasattr(self, "_subtitle_before_unread"):
+            self._subtitle_before_unread = self.sub_label.text()
+            self.sub_label.setText("Sem leitura agora")
+            self.sub_label.setToolTip("Sem leitura agora")
+
+    def clear_unread(self) -> None:
+        """Devolve o subtítulo escondido por ``mark_unread``, antes de uma nova leitura."""
+        subtitle = self.__dict__.pop("_subtitle_before_unread", None)
+        if subtitle is not None:
+            self.sub_label.setText(subtitle)
+            self.sub_label.setToolTip(subtitle)
+
     def set_value(self, new_value: str, new_subtitle: str = "") -> None:
         """Alias de update_value para compatibilidade com views existentes."""
         self.update_value(new_value, new_subtitle)

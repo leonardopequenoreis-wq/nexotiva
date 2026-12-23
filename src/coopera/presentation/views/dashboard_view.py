@@ -3,6 +3,7 @@
 
 """Visão principal de Dashboard com indicadores e resumos reais."""
 
+import logging
 from decimal import Decimal
 
 from PySide6.QtCore import Qt, Signal
@@ -29,6 +30,7 @@ from coopera.presentation.components.responsive_layout import (
     keep_rows_visible,
     scrollable_page_layout,
 )
+from coopera.presentation.components.screen_feedback import reads_screen
 from coopera.presentation.components.stat_card import StatCard
 from coopera.presentation.components.table_utils import (
     configure_responsive_table,
@@ -36,6 +38,8 @@ from coopera.presentation.components.table_utils import (
 )
 from coopera.presentation.styles.palette import palette
 from coopera.utils.formatting import format_currency, format_date, format_member_display, plural
+
+logger = logging.getLogger(__name__)
 
 
 class DashboardView(QWidget):
@@ -256,6 +260,17 @@ class DashboardView(QWidget):
             btn.deleteLater()
         self._drilldown_buttons.clear()
 
+    def clear_unread(self) -> None:
+        """Sem leitura: nenhum alerta antigo, atalho ou "ainda não há registros" fica na tela."""
+        self.alerts_label.setText("")
+        self.alerts_box.setVisible(False)
+        self.btn_quick_backup.setVisible(False)
+        self.tx_empty_state.setVisible(False)
+        self.mem_empty_state.setVisible(False)
+        for btn in self._drilldown_buttons:
+            btn.setVisible(False)
+
+    @reads_screen
     def refresh(self) -> None:
         """Recarrega os indicadores reais a partir do banco de dados."""
         metrics: DashboardMetricsDTO = self.dashboard_service.get_metrics()
@@ -356,7 +371,8 @@ class DashboardView(QWidget):
             try:
                 actionable_alerts = actionable_fn()
             except Exception:
-                actionable_alerts = []
+                logger.exception("Falha ao verificar os alertas do Painel.")
+                alert_lines.insert(0, "Não foi possível verificar os alertas. Pode haver aviso que não aparece aqui.")
         for al in actionable_alerts:
             alert_lines.append(al.message)
 

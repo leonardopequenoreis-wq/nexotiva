@@ -171,13 +171,15 @@ class DashboardService:
                     days_open = max(0, (ref - s_day).days)
                     is_overdue = (
                         s.payment_status == PaymentStatus.OVERDUE
-                        or days_open >= OVERDUE_DAYS_THRESHOLD
+                        or days_open > OVERDUE_DAYS_THRESHOLD
                     )
                     progress = s.payment_progress()
                     if progress is None or s.id in conflicts:
                         unverified_receivables_count += 1
                         continue
                     remaining = progress[1]
+                    if remaining <= Decimal("0.00"):
+                        continue  # venda de R$ 0,00 não tem nada a receber
                     total_receivable_amount += remaining
                     if is_overdue:
                         overdue_receivables_count += 1

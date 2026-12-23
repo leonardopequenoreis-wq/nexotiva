@@ -28,8 +28,6 @@ from coopera.application.member_service import MemberService
 from coopera.application.product_service import ProductService
 from coopera.application.production_service import ProductionService
 from coopera.application.session_context import SessionContext
-from coopera.domain.device_identity import domain_error_title
-from coopera.domain.exceptions import CooperaDomainError
 from coopera.domain.value_objects import Permission
 from coopera.presentation.components.action_state import set_action_state
 from coopera.presentation.components.brand_logo import load_sidebar_icon
@@ -38,6 +36,11 @@ from coopera.presentation.components.readable_tooltip import as_wrapped_tooltip
 from coopera.presentation.components.responsive_layout import (
     keep_rows_visible,
     scrollable_page_layout,
+)
+from coopera.presentation.components.screen_feedback import (
+    reads_screen,
+    refresh_after_save,
+    try_save,
 )
 from coopera.presentation.components.stat_card import StatCard
 from coopera.presentation.components.table_utils import (
@@ -306,6 +309,11 @@ class ProductionView(QWidget):
         self.status_bar.setText("Nenhum registro de produção carregado.")
         self._apply_financial_visibility()
 
+    def clear_unread(self) -> None:
+        self.current_records = []
+        self.status_bar.setText("Colheitas não carregadas.")
+
+    @reads_screen
     def _on_filter_changed(self) -> None:
         start_date, end_date = self._get_current_period()
         product_id = self.filter_product_combo.currentData()
@@ -327,6 +335,7 @@ class ProductionView(QWidget):
         )
         self._populate_table()
 
+    @reads_screen
     def refresh(self) -> None:
         self._load_products_filter()
         set_action_state(
@@ -407,16 +416,15 @@ class ProductionView(QWidget):
                     if p.is_active or p.id == record.product_id]
         dialog = ProductionDialog(members=members, products=products, parent=self, record=record)
         while dialog.exec():
-            try:
-                self.production_service.correct_production(
-                    record.id, dialog.get_dto(), reason=dialog.reason_input.text()
-                )
-                self.refresh()
+            if try_save(
+                self,
+                lambda: self.production_service.correct_production(
+                        record.id, dialog.get_dto(), reason=dialog.reason_input.text()
+                    ),
+                refused="Erro ao Corrigir",
+            ):
+                refresh_after_save(self, self.refresh)
                 break
-            except CooperaDomainError as e:
-                QMessageBox.warning(self, domain_error_title(e, "Erro ao Corrigir"), str(e))
-            except Exception as e:
-                QMessageBox.critical(self, "Erro Inesperado", f"Não foi possível corrigir a colheita: {e}")
 
     def annul_selected(self) -> None:
         """Tira das contas a colheita selecionada, com motivo (C7)."""
@@ -431,11 +439,12 @@ class ProductionView(QWidget):
         )
         if reason is None:
             return
-        try:
-            self.production_service.annul_production(record.id, reason=reason)
-            self.refresh()
-        except CooperaDomainError as e:
-            QMessageBox.warning(self, domain_error_title(e, "Erro ao Anular"), str(e))
+        if try_save(
+            self,
+            self.production_service.annul_production, record.id, reason=reason,
+            refused="Erro ao Anular",
+        ):
+            refresh_after_save(self, self.refresh)
 
     def _update_correction_actions(self) -> None:
         can_write = SessionContext.has_permission(Permission.PRODUCTION_WRITE)
@@ -489,17 +498,12 @@ class ProductionView(QWidget):
         dialog = ProductionDialog(members=members, products=products, parent=self)
         while dialog.exec():
             dto = dialog.get_dto()
-            try:
-                self.production_service.record_production(dto)
+            if try_save(self, self.production_service.record_production, dto, refused="Erro ao Registrar"):
                 QMessageBox.information(
                     self, "Sucesso", f"Colheita registrada.\n\n{PRODUCTION_NOT_STOCK_HINT}"
                 )
-                self.refresh()
+                refresh_after_save(self, self.refresh)
                 break
-            except CooperaDomainError as e:
-                QMessageBox.warning(self, domain_error_title(e, "Erro ao Registrar"), str(e))
-            except Exception as e:
-                QMessageBox.critical(self, "Erro Inesperado", f"Não foi possível registrar a produção: {e}")
 
     def open_products_catalog_modal(self) -> None:
         modal = QDialog(self)

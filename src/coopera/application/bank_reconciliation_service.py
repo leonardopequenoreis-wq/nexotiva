@@ -18,7 +18,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from coopera.application.dtos import (
     BankReconciliationSuggestionDTO,
@@ -52,10 +52,17 @@ from coopera.infrastructure.database.models import (
     FinancialTitleModel,
     FinancialTitleSettlementModel,
     FinancialTransactionModel,
+    SalePaymentModel,
+    SalePaymentReversalModel,
 )
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
+from coopera.utils.formatting import format_currency
 
 ZERO = Decimal("0.00")
+_REVERSED_MESSAGE = (
+    "Este recebimento ou pagamento foi estornado e não pode ser conciliado. Escolha outro lançamento ou, "
+    "se o banco também devolveu o dinheiro, use Ignorar e escreva o motivo."
+)
 
 
 # S11 (Inc 157): limites técnicos contra arquivo enorme ou malformado. Um extrato mensal real tem
@@ -294,24 +301,8 @@ class BankReconciliationService:
             d_min = entry.occurred_on - timedelta(days=date_tolerance_days)
             d_max = entry.occurred_on + timedelta(days=date_tolerance_days)
 
-            already_matched_txs = set(
-                s.execute(
-                    select(BankStatementEntryModel.matched_transaction_id).where(
-                        BankStatementEntryModel.deleted_at.is_(None),
-                        BankStatementEntryModel.reconciliation_status == BankReconciliationStatus.MATCHED.value,
-                        BankStatementEntryModel.matched_transaction_id.is_not(None),
-                    )
-                ).scalars().all()
-            )
-            already_matched_stts = set(
-                s.execute(
-                    select(BankStatementEntryModel.matched_title_settlement_id).where(
-                        BankStatementEntryModel.deleted_at.is_(None),
-                        BankStatementEntryModel.reconciliation_status == BankReconciliationStatus.MATCHED.value,
-                        BankStatementEntryModel.matched_title_settlement_id.is_not(None),
-                    )
-                ).scalars().all()
-            )
+            already_matched_txs, already_matched_stts = self._matched_ids(s)
+            reversed_txs, reversed_stts = self._reversed_ids(s)
 
             expected_tx_type = (
                 TransactionType.ENTRADA.value
@@ -334,7 +325,7 @@ class BankReconciliationService:
             hidden_titles = hidden_private_title_ids(s)
             suggestions: list[BankReconciliationSuggestionDTO] = []
             for tx in txs:
-                if tx.id in already_matched_txs:
+                if tx.id in already_matched_txs or tx.id in reversed_txs:
                     continue
                 suggestions.append(
                     BankReconciliationSuggestionDTO(
@@ -365,7 +356,7 @@ class BankReconciliationService:
                 )
             ).all()
             for stt, title in stts:
-                if stt.id in already_matched_stts or title.id in hidden_titles:
+                if stt.id in already_matched_stts or stt.id in reversed_stts or title.id in hidden_titles:
                     continue
                 suggestions.append(
                     BankReconciliationSuggestionDTO(
@@ -380,6 +371,64 @@ class BankReconciliationService:
 
             suggestions.sort(key=lambda x: (x.days_diff, x.target_kind))
             return suggestions
+
+    @staticmethod
+    def _matched_ids(s: Session) -> tuple[set[str], set[str]]:
+        """Lançamentos e baixas já conciliados.
+
+        A baixa de título e o lançamento de caixa dela são o mesmo dinheiro (D07, 22/12/2026): conciliar
+        um dos dois ocupa o outro. Vale também para o que foi conciliado antes desta regra.
+        """
+        entry = BankStatementEntryModel
+        rows = s.execute(
+            select(entry.matched_transaction_id, entry.matched_title_settlement_id).where(
+                entry.deleted_at.is_(None),
+                entry.reconciliation_status == BankReconciliationStatus.MATCHED.value,
+            )
+        ).all()
+        txs = {tx_id for tx_id, _ in rows if tx_id}
+        stts = {stt_id for _, stt_id in rows if stt_id}
+        links = s.execute(
+            select(FinancialTitleSettlementModel.id, FinancialTitleSettlementModel.financial_transaction_id).where(
+                FinancialTitleSettlementModel.financial_transaction_id.is_not(None)
+            )
+        ).all()
+        same_money = [(stt_id, tx_id) for stt_id, tx_id in links if stt_id in stts or tx_id in txs]
+        return txs | {tx_id for _, tx_id in same_money}, stts | {stt_id for stt_id, _ in same_money}
+
+    @staticmethod
+    def _reversed_ids(s: Session) -> tuple[set[str], set[str]]:
+        """Lançamentos e baixas estornados, de títulos e de vendas: aquele dinheiro não vale mais."""
+        reversal = aliased(FinancialTitleSettlementModel)
+        titles = s.execute(
+            select(FinancialTitleSettlementModel.id, FinancialTitleSettlementModel.financial_transaction_id)
+            .join(reversal, reversal.reversed_settlement_id == FinancialTitleSettlementModel.id)
+            .where(reversal.deleted_at.is_(None), reversal.is_reversal.is_(True))
+        ).all()
+        sales = s.execute(
+            select(SalePaymentModel.financial_transaction_id)
+            .join(SalePaymentReversalModel, SalePaymentReversalModel.payment_id == SalePaymentModel.id)
+            .where(SalePaymentReversalModel.deleted_at.is_(None))
+        ).scalars()
+        return {tx_id for _, tx_id in titles if tx_id} | {tx_id for tx_id in sales if tx_id}, {i for i, _ in titles}
+
+    @staticmethod
+    def _check_same_money(entry: BankStatementEntryModel, amount: Decimal, is_income: bool) -> None:
+        """Só concilia quando o banco e o caixa têm o mesmo sentido e o mesmo valor."""
+        bank_income = entry.direction == BankEntryDirection.CREDIT.value
+        if bank_income != is_income:
+            names = {True: "uma entrada", False: "uma saída"}
+            raise ValidationError(
+                f"No banco é {names[bank_income]} e no caixa é {names[is_income]}. "
+                "Escolha um lançamento do mesmo tipo."
+            )
+        in_bank = Decimal(str(entry.amount)).quantize(Decimal("0.01"))
+        in_cash = Decimal(str(amount)).quantize(Decimal("0.01"))
+        if in_bank != in_cash:
+            raise ValidationError(
+                f"O valor no banco ({format_currency(in_bank)}) é diferente do valor no caixa "
+                f"({format_currency(in_cash)}). Escolha um lançamento do mesmo valor."
+            )
 
     def reconcile_entry(
         self,
@@ -412,20 +461,18 @@ class BankReconciliationService:
                     raise EntityNotFoundError("Lançamento de extrato não encontrado.")
                 if entry.reconciliation_status == BankReconciliationStatus.MATCHED.value:
                     raise ValidationError("Este lançamento de extrato já está conciliado.")
+                matched_txs, matched_stts = self._matched_ids(s)
+                reversed_txs, reversed_stts = self._reversed_ids(s)
 
                 if transaction_id:
                     tx = s.get(FinancialTransactionModel, transaction_id)
                     if tx is None or tx.deleted_at is not None:
                         raise EntityNotFoundError("Lançamento financeiro não encontrado.")
-                    dup = s.execute(
-                        select(BankStatementEntryModel).where(
-                            BankStatementEntryModel.deleted_at.is_(None),
-                            BankStatementEntryModel.reconciliation_status == BankReconciliationStatus.MATCHED.value,
-                            BankStatementEntryModel.matched_transaction_id == transaction_id,
-                        )
-                    ).scalar_one_or_none()
-                    if dup is not None:
+                    if transaction_id in matched_txs:
                         raise ValidationError("Este lançamento financeiro já está conciliado com outro item do extrato.")
+                    if transaction_id in reversed_txs:
+                        raise ValidationError(_REVERSED_MESSAGE)
+                    self._check_same_money(entry, tx.amount, tx.transaction_type == TransactionType.ENTRADA.value)
 
                 if settlement_id:
                     stt = s.get(FinancialTitleSettlementModel, settlement_id)
@@ -435,15 +482,16 @@ class BankReconciliationService:
                         or stt.title_id in hidden_private_title_ids(s)
                     ):
                         raise EntityNotFoundError("Baixa de título não encontrada.")
-                    dup = s.execute(
-                        select(BankStatementEntryModel).where(
-                            BankStatementEntryModel.deleted_at.is_(None),
-                            BankStatementEntryModel.reconciliation_status == BankReconciliationStatus.MATCHED.value,
-                            BankStatementEntryModel.matched_title_settlement_id == settlement_id,
-                        )
-                    ).scalar_one_or_none()
-                    if dup is not None:
+                    if settlement_id in matched_stts:
                         raise ValidationError("Esta baixa de título já está conciliada com outro item do extrato.")
+                    if stt.is_reversal or settlement_id in reversed_stts:
+                        raise ValidationError(_REVERSED_MESSAGE)
+                    if transaction_id and stt.financial_transaction_id != transaction_id:
+                        raise ValidationError(
+                            "O lançamento e a baixa escolhidos não são o mesmo dinheiro. Escolha só um dos dois."
+                        )
+                    title = s.get(FinancialTitleModel, stt.title_id)
+                    self._check_same_money(entry, stt.amount, title.title_type == TitleType.RECEIVABLE.value)
 
                 now = utc_now()
                 entry.reconciliation_status = BankReconciliationStatus.MATCHED.value

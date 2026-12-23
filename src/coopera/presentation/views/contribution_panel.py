@@ -54,6 +54,7 @@ from coopera.presentation.components.responsive_layout import (
     make_dialog_scrollable,
     scrollable_page_layout,
 )
+from coopera.presentation.components.screen_feedback import reads_screen
 from coopera.presentation.components.table_utils import (
     configure_responsive_table,
     finalize_table_display,
@@ -424,6 +425,10 @@ class ContributionPolicyPanel(QWidget):
         """Limpa políticas, apurações e seleções ao encerrar ou trocar sessão."""
         self._clear_data("Políticas e contribuições não carregadas.")
 
+    def clear_unread(self) -> None:
+        self._clear_data("Não foi possível carregar as políticas de contribuição no momento.")
+
+    @reads_screen
     def refresh(self) -> None:
         if not SessionContext.has_permission(Permission.FINANCE_READ):
             self._clear_data("Seu perfil de acesso não permite consultar políticas e contribuições.")
@@ -458,9 +463,6 @@ class ContributionPolicyPanel(QWidget):
             self.current_assessments = self.contribution_service.list_assessments()
         except CooperaDomainError:
             self._clear_data("Seu perfil de acesso não permite consultar políticas e contribuições.")
-            return
-        except Exception:
-            self._clear_data("Não foi possível carregar as políticas de contribuição no momento.")
             return
 
         self._populate_policies()

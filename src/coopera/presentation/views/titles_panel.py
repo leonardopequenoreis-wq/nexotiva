@@ -64,6 +64,7 @@ from coopera.presentation.components.responsive_layout import (
     make_dialog_scrollable,
     scrollable_page_layout,
 )
+from coopera.presentation.components.screen_feedback import reads_screen, warn_not_read
 from coopera.presentation.components.stat_card import StatCard
 from coopera.presentation.components.table_utils import (
     configure_responsive_table,
@@ -985,6 +986,11 @@ class TitlesPanel(QWidget):
                 widget.blockSignals(False)
         self._clear_data("Nenhum título carregado.")
 
+    def clear_unread(self) -> None:
+        self._clear_data("Não foi possível carregar os títulos financeiros no momento.")
+        self.empty_state.setVisible(False)
+
+    @reads_screen
     def refresh(self) -> None:
         if not SessionContext.has_permission(Permission.FINANCE_READ):
             self._clear_data("Seu perfil de acesso não permite consultar títulos financeiros.")
@@ -1017,19 +1023,13 @@ class TitlesPanel(QWidget):
         except CooperaDomainError:
             self._clear_data("Seu perfil de acesso não permite consultar títulos financeiros.")
             return
-        except Exception:
-            self._clear_data("Não foi possível carregar os títulos financeiros no momento.")
-            return
 
         self._populate_table()
         self._populate_sale_receivables()
         self._update_action_states()
 
     def _populate_sale_receivables(self) -> None:
-        try:
-            self.sale_receivables = self.title_service.list_sale_receivables()
-        except Exception:
-            self.sale_receivables = []
+        self.sale_receivables = self.title_service.list_sale_receivables()
         self.sales_table.setRowCount(len(self.sale_receivables))
         for row, r in enumerate(self.sale_receivables):
             cells = (
@@ -1190,7 +1190,8 @@ class TitlesPanel(QWidget):
         try:
             members = self.member_service.list_members(include_inactive=False)
         except Exception:
-            members = []
+            warn_not_read(self, "a lista de cooperados")
+            return
         dlg = TitleDialog(self.title_service, members, parent=self)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self.refresh()

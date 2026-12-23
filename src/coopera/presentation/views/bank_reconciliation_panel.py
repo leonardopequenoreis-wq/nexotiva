@@ -42,6 +42,7 @@ from coopera.presentation.components.responsive_layout import (
     keep_rows_visible,
     scrollable_page_layout,
 )
+from coopera.presentation.components.screen_feedback import reads_screen
 from coopera.presentation.components.table_utils import (
     configure_responsive_table,
     finalize_table_display,
@@ -355,6 +356,11 @@ class BankReconciliationPanel(QWidget):
             "" if not is_unmatched else "Somente lançamentos conciliados ou ignorados podem ser desvinculados.",
         )
 
+    def clear_unread(self) -> None:
+        self._entries = []
+        self.empty_state.setVisible(False)
+
+    @reads_screen
     def refresh(self) -> None:
         if not SessionContext.has_permission(Permission.FINANCE_READ):
             self._entries = []

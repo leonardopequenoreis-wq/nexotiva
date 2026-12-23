@@ -37,12 +37,14 @@ from coopera.application.dtos import (
     SalePaymentLedgerDTO,
 )
 from coopera.application.sale_service import SaleService
+from coopera.application.save_watch import SaveWatch
 from coopera.application.session_context import SessionContext
 from coopera.domain.device_identity import domain_error_title
 from coopera.domain.exceptions import CooperaDomainError
 from coopera.domain.value_objects import Permission
 from coopera.presentation.components.action_state import set_action_state
 from coopera.presentation.components.readable_tooltip import plain_tooltip
+from coopera.presentation.components.screen_feedback import report_failure
 from coopera.presentation.components.table_utils import (
     configure_responsive_table,
     finalize_table_display,
@@ -440,12 +442,16 @@ class SalePaymentsDialog(QDialog):
         )
         if dlg.exec() != QDialog.DialogCode.Accepted:
             return
+        watch = SaveWatch()
         try:
             self.ledger = self.sale_service.reverse_sale_payment(
                 entry.id, reason=dlg.reason, receipt_reference=dlg.receipt
             )
         except CooperaDomainError as exc:
             QMessageBox.warning(self, domain_error_title(exc, "Estorno não registrado"), str(exc))
+            return
+        except Exception:
+            self.changed = report_failure(self, watch) or self.changed
             return
         self.changed = True
         self._populate()
@@ -468,10 +474,14 @@ class SalePaymentsDialog(QDialog):
         )
         if dlg.exec() != QDialog.DialogCode.Accepted:
             return
+        watch = SaveWatch()
         try:
             self.ledger = self.sale_service.compensate_duplicate_reversal(entry.id, reason=dlg.reason)
         except CooperaDomainError as exc:
             QMessageBox.warning(self, domain_error_title(exc, "Compensação não registrada"), str(exc))
+            return
+        except Exception:
+            self.changed = report_failure(self, watch) or self.changed
             return
         self.changed = True
         self._populate()
@@ -518,10 +528,14 @@ class SalePaymentsDialog(QDialog):
         )
         if dlg.exec() != QDialog.DialogCode.Accepted:
             return
+        watch = SaveWatch()
         try:
             self.ledger = self.sale_service.confirm_distinct_payments(entry.id, other_id, reason=dlg.reason)
         except CooperaDomainError as exc:
             QMessageBox.warning(self, domain_error_title(exc, "Conferência não registrada"), str(exc))
+            return
+        except Exception:
+            self.changed = report_failure(self, watch) or self.changed
             return
         self.changed = True
         self._populate()

@@ -20,11 +20,14 @@ from PySide6.QtWidgets import (
 from coopera.application.dtos import ProductDTO
 from coopera.application.product_service import ProductService
 from coopera.application.session_context import SessionContext
-from coopera.domain.device_identity import domain_error_title
-from coopera.domain.exceptions import CooperaDomainError
 from coopera.domain.value_objects import Permission
 from coopera.presentation.components.action_state import set_action_state
 from coopera.presentation.components.empty_state import EmptyState
+from coopera.presentation.components.screen_feedback import (
+    reads_screen,
+    refresh_after_save,
+    try_save,
+)
 from coopera.presentation.components.table_utils import (
     configure_responsive_table,
     finalize_table_display,
@@ -126,12 +129,20 @@ class ProductsView(QWidget):
         self.status_bar.setStyleSheet(f"color: {palette.text_secondary}; font-size: 12px;")
         layout.addWidget(self.status_bar)
 
+    def clear_unread(self) -> None:
+        self.current_products = []
+        self.empty_state.setVisible(False)
+        self.status_bar.setText("Produtos não carregados.")
+        self._update_buttons_state()
+
+    @reads_screen
     def _on_search_changed(self) -> None:
         q = self.search_input.text().strip()
         active = self.active_only_check.isChecked()
         self.current_products = self.product_service.search_products(q, active_only=active)
         self._populate_table()
 
+    @reads_screen
     def refresh(self) -> None:
         self._on_search_changed()
 
@@ -215,15 +226,10 @@ class ProductsView(QWidget):
         dialog = ProductDialog(parent=self)
         while dialog.exec():
             dto = dialog.get_create_dto()
-            try:
-                self.product_service.create_product(dto)
+            if try_save(self, self.product_service.create_product, dto, refused="Erro ao Cadastrar"):
                 QMessageBox.information(self, "Sucesso", f"Produto '{dto.name}' cadastrado!")
-                self.refresh()
+                refresh_after_save(self, self.refresh)
                 break
-            except CooperaDomainError as e:
-                QMessageBox.warning(self, domain_error_title(e, "Erro ao Cadastrar"), str(e))
-            except Exception as e:
-                QMessageBox.critical(self, "Erro Inesperado", f"Não foi possível cadastrar o produto: {e}")
 
     def open_edit_product_dialog(self) -> None:
         if not SessionContext.has_permission(Permission.PRODUCTION_WRITE):
@@ -238,12 +244,7 @@ class ProductsView(QWidget):
         )
         while dialog.exec():
             dto = dialog.get_update_dto()
-            try:
-                self.product_service.update_product(dto)
+            if try_save(self, self.product_service.update_product, dto, refused="Erro ao Atualizar"):
                 QMessageBox.information(self, "Sucesso", "Produto atualizado com sucesso!")
-                self.refresh()
+                refresh_after_save(self, self.refresh)
                 break
-            except CooperaDomainError as e:
-                QMessageBox.warning(self, domain_error_title(e, "Erro ao Atualizar"), str(e))
-            except Exception as e:
-                QMessageBox.critical(self, "Erro Inesperado", f"Não foi possível atualizar o produto: {e}")

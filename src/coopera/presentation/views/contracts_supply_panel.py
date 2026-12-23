@@ -56,6 +56,7 @@ from coopera.presentation.components.responsive_layout import (
     make_dialog_scrollable,
     scrollable_page_layout,
 )
+from coopera.presentation.components.screen_feedback import reads_screen
 from coopera.presentation.components.searchable_combo import (
     configure_searchable_combo,
     resolve_combo_data,
@@ -761,6 +762,7 @@ class ContractsSupplyPanel(QWidget):
             link_reason = ""
         set_action_state(self.btn_link_sale, can_link, link_reason)
 
+    @reads_screen
     def refresh(self) -> None:
         if not SessionContext.has_any_permission(Permission.SALES_READ, Permission.REPORT_VIEW):
             self._contracts = []

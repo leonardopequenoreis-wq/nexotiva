@@ -16,7 +16,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import date
+from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from hashlib import sha256
 from uuid import UUID, uuid4
@@ -62,6 +62,8 @@ from coopera.utils.validators import parse_decimal, parse_percent
 
 ZERO = Decimal("0.00")
 HUNDRED = Decimal("100.00")
+# A baixa e a auditoria de uma retenção saem na mesma transação; mais que isto indica relógio alterado.
+OLD_RETENTION_MAX_GAP = timedelta(minutes=1)
 VALID_POLICY_MODALITIES = {m.value for m in CommercialModality} | {"ALL"}
 
 
@@ -144,15 +146,37 @@ class ContributionService:
             if title_id in by_title and settled
         }
 
+    @staticmethod
+    def _release_dead_title(session: Session, row: ContributionAssessmentModel) -> None:
+        """Solta a contribuição reconhecida cujo título foi cancelado: não há cobrança em aberto."""
+        if row.status != ContributionAssessmentStatus.RECOGNIZED.value or row.title_id is None:
+            return
+        title = session.get(FinancialTitleModel, row.title_id)
+        if title is not None and title.status == TitleStatus.CANCELLED.value:
+            row.status = ContributionAssessmentStatus.CALCULATED.value
+            row.title_id = None
+
     @classmethod
     def assessment_dtos(
         cls, session: Session, rows: list[ContributionAssessmentModel]
     ) -> list[ContributionAssessmentDTO]:
-        """Apurações para leitura; a que foi recebida por inteiro aparece como paga."""
+        """Apurações para leitura; a que foi recebida por inteiro aparece como paga.
+
+        A que ficou presa a um título cancelado (bases anteriores a 22/12/2026) aparece como calculada,
+        pronta para ser cobrada ou retida (D13).
+        """
         received = cls._received_by_title(session, rows)
+        cancelled = set(session.execute(
+            select(FinancialTitleModel.id).where(
+                FinancialTitleModel.origin_type == TitleOriginType.CONTRIBUTION.value,
+                FinancialTitleModel.status == TitleStatus.CANCELLED.value,
+            )
+        ).scalars())
         dtos = []
         for row in rows:
             dto = cls._to_assessment_dto(row)
+            if row.status == ContributionAssessmentStatus.RECOGNIZED.value and row.title_id in cancelled:
+                dto = replace(dto, status=ContributionAssessmentStatus.CALCULATED, title_id=None)
             if dto.computed_amount > ZERO and received.get(row.id, ZERO) == dto.computed_amount:
                 dto = replace(dto, status=ContributionAssessmentStatus.PAID)
             dtos.append(dto)
@@ -475,6 +499,18 @@ class ContributionService:
                     raise ValidationError(
                         "Esta contribuição ainda está pendente de preço; confirme o preço antes de reconhecer."
                     )
+                self._release_dead_title(s, row)
+                if row.status == ContributionAssessmentStatus.RETAINED.value:
+                    raise ValidationError(
+                        "Esta contribuição já foi retida em um acerto e não pode ser cobrada de novo. "
+                        "Se a retenção foi um engano, use \"Estornar Retenção\" em Títulos."
+                    )
+                if row.status != ContributionAssessmentStatus.CALCULATED.value and not (
+                    create_receivable_title and row.title_id is None
+                ):
+                    raise ValidationError(
+                        "Esta contribuição já foi reconhecida. Se há um título, acompanhe o recebimento em Títulos."
+                    )
 
                 computed = Decimal(str(row.computed_amount)).quantize(Decimal("0.01"))
                 if create_receivable_title and computed > ZERO and row.title_id is None:
@@ -585,6 +621,8 @@ class ContributionService:
                     raise ValidationError("Esta contribuição já foi retida em um acerto.")
                 if row.status == ContributionAssessmentStatus.PAID.value:
                     raise ValidationError("Esta contribuição já foi paga.")
+                self._release_dead_title(s, row)
+                previous_status = row.status
                 if row.modality != CommercialModality.COOP_LED.value:
                     raise ValidationError(
                         "Só é possível reter no acerto a contribuição de venda da cooperativa; nas demais "
@@ -618,13 +656,13 @@ class ContributionService:
                 receivable = s.get(FinancialTitleModel, row.title_id) if row.title_id else None
                 if receivable is not None and receivable.deleted_at is None:
                     rec_settled = Decimal(str(receivable.settled_amount)).quantize(Decimal("0.01"))
-                    if receivable.status == TitleStatus.CANCELLED.value or rec_settled != ZERO:
+                    if rec_settled != ZERO:
                         raise ValidationError(
-                            "O título desta contribuição já tem recebimento ou foi cancelado; não é possível reter."
+                            "O título desta contribuição já tem recebimento; não é possível reter."
                         )
 
                 reason = self._retention_reasons(row)[0]
-                self.title_service.settle_title(
+                payable_st = self.title_service.settle_title(
                     FinancialTitleSettlementCreateDTO(
                         title_id=payable.id, command_id=payable_cmd, settlement_date=retention_date,
                         amount=amount, payment_method=PaymentMethod.OUTRO, record_in_finance=False,
@@ -656,6 +694,8 @@ class ContributionService:
                         "modality": row.modality,
                         "retained_amount": str(amount),
                         "payable_title_id": payable.id,
+                        "payable_settlement_id": payable_st.id,
+                        "previous_status": previous_status,
                         "retention_date": retention_date.isoformat(),
                     },
                     session=s,
@@ -686,8 +726,8 @@ class ContributionService:
             ).scalars().all()
             found = []
             for row in rows:
-                st = self._active_retention_settlement(s, row, payable_side=True)
-                if st is not None and st.title_id == payable_title_id:
+                _, details = self._last_retention(s, row)
+                if details.get("payable_title_id") == payable_title_id:
                     found.append(self._to_assessment_dto(row))
             return found
 
@@ -695,7 +735,7 @@ class ContributionService:
     def _retention_reasons(row: ContributionAssessmentModel) -> tuple[str, str]:
         """Motivo gravado na baixa da retenção: o texto atual e o anterior a 22/12/2026.
 
-        A baixa é reencontrada por este texto (``_active_retention_settlement``). Até 22/12/2026 o valor
+        As retenções antigas são reencontradas por este texto (``_old_retention_settlement``). Até 22/12/2026 o valor
         era gravado com ponto ("R$ 5.00"); as retenções daquela época continuam estornáveis porque a
         busca aceita os dois. Grava-se sempre o primeiro.
         """
@@ -703,7 +743,8 @@ class ContributionService:
         prefix = f"{RETENTION_REASON_PREFIX} ({row.policy_name or 'Política'}) — "
         return prefix + format_currency(amount), f"{prefix}R$ {amount:.2f}"
 
-    def _assessment_audit_details(self, s: Session, assessment_id: str) -> list[dict]:
+    def _assessment_audit(self, s: Session, assessment_id: str) -> list[tuple[datetime, dict]]:
+        """Registros de auditoria da contribuição, do mais antigo ao mais novo."""
         out = []
         for log in self.audit_repo.list_for_entity("ContributionAssessment", assessment_id, session=s):
             try:
@@ -711,42 +752,83 @@ class ContributionService:
             except ValueError:
                 continue
             if isinstance(d, dict):
-                out.append(d)
+                out.append((log.timestamp, d))
         return out
+
+    def _last_retention(self, s: Session, row: ContributionAssessmentModel) -> tuple[datetime | None, dict]:
+        """Momento e detalhes da retenção mais recente, gravados na mesma transação da baixa."""
+        return next(
+            (
+                entry for entry in reversed(self._assessment_audit(s, row.id))
+                if entry[1].get("status") == ContributionAssessmentStatus.RETAINED.value
+            ),
+            (None, {}),
+        )
 
     def _active_retention_settlement(
         self, s: Session, row: ContributionAssessmentModel, *, payable_side: bool
     ) -> FinancialTitleSettlementModel | None:
-        """Baixa por compensação ainda não estornada que a retenção desta contribuição gerou.
+        """Baixa por compensação ainda não estornada que a retenção vigente desta contribuição gerou.
 
-        Lado do acerto: os títulos a pagar vêm da auditoria da retenção (``payable_title_id``), gravada
-        na mesma transação. Lado da contribuição: o título a receber da própria apuração.
+        Lado do acerto: o id da baixa gravado na auditoria da retenção (D05, 22/12/2026: a procura pelo
+        texto do motivo desfazia a retenção de outra contribuição de mesmo valor). Lado da contribuição:
+        a baixa do título a receber dela, que não é dividido com nenhuma outra.
         """
         if payable_side:
-            title_ids = {
-                d["payable_title_id"] for d in self._assessment_audit_details(s, row.id)
-                if d.get("status") == ContributionAssessmentStatus.RETAINED.value and d.get("payable_title_id")
-            }
+            when, details = self._last_retention(s, row)
+            settlement_id = details.get("payable_settlement_id")
+            if settlement_id:
+                found = s.get(FinancialTitleSettlementModel, settlement_id)
+            else:
+                found = self._old_retention_settlement(s, row, when, details.get("payable_title_id"))
+            candidates = [] if found is None else [found]
         else:
-            title_ids = {row.title_id} if row.title_id else set()
-        if not title_ids:
-            return None
+            candidates = self._retention_candidates(s, row, row.title_id)
         reversed_ids = set(s.execute(
             select(FinancialTitleSettlementModel.reversed_settlement_id).where(
-                FinancialTitleSettlementModel.title_id.in_(title_ids),
+                FinancialTitleSettlementModel.title_id.in_({st.title_id for st in candidates}),
                 FinancialTitleSettlementModel.is_reversal.is_(True),
             )
         ).scalars().all())
-        candidates = s.execute(
+        return next((st for st in candidates if st.id not in reversed_ids), None)
+
+    def _retention_candidates(
+        self, s: Session, row: ContributionAssessmentModel, title_id: str | None
+    ) -> list[FinancialTitleSettlementModel]:
+        """Baixas do título com o motivo desta retenção, da mais nova para a mais antiga."""
+        return list(s.execute(
             select(FinancialTitleSettlementModel).where(
-                FinancialTitleSettlementModel.title_id.in_(title_ids),
+                FinancialTitleSettlementModel.title_id == title_id,
                 FinancialTitleSettlementModel.is_reversal.is_(False),
                 FinancialTitleSettlementModel.financial_transaction_id.is_(None),
                 # O texto da baixa já traz a política e o valor retido (ver retain_in_settlement).
                 FinancialTitleSettlementModel.reason.in_(self._retention_reasons(row)),
             ).order_by(FinancialTitleSettlementModel.created_at.desc())
-        ).scalars().all()
-        return next((st for st in candidates if st.id not in reversed_ids), None)
+        ).scalars())
+
+    def _old_retention_settlement(
+        self, s: Session, row: ContributionAssessmentModel, when: datetime | None, title_id: str | None
+    ) -> FinancialTitleSettlementModel | None:
+        """Baixa de uma retenção anterior a 22/12/2026, cuja auditoria não guardava o id da baixa.
+
+        A baixa e a auditoria eram gravadas na mesma transação, a baixa primeiro. Entre várias de mesmo
+        valor, a certa é a última gravada até o momento da auditoria. Sem uma resposta única, recusa.
+        """
+        candidates = self._retention_candidates(s, row, title_id)
+        if len(candidates) <= 1:
+            return candidates[0] if candidates else None
+        before = [st for st in candidates if when is not None and st.created_at <= when]
+        if (
+            not before
+            or when - before[0].created_at > OLD_RETENTION_MAX_GAP
+            or (len(before) > 1 and before[1].created_at == before[0].created_at)
+        ):
+            raise ValidationError(
+                "Este acerto tem mais de uma retenção de mesmo valor, feita em versão anterior, e não dá para "
+                "saber com certeza qual é a desta contribuição. Nada foi alterado. Confira as baixas do acerto "
+                "com o responsável financeiro."
+            )
+        return before[0]
 
     def reverse_retention(
         self,
@@ -812,7 +894,10 @@ class ContributionService:
                     raise ValidationError("Esta contribuição não está retida em um acerto; não há o que estornar.")
                 payable_st = self._active_retention_settlement(s, row, payable_side=True)
                 if payable_st is None:
-                    raise ValidationError("Não foi encontrada a baixa da retenção desta contribuição no acerto.")
+                    raise ValidationError(
+                        "A baixa da retenção desta contribuição não está mais ativa no acerto. "
+                        "Nada foi alterado. Confira as baixas do acerto antes de continuar."
+                    )
                 receivable_st = self._active_retention_settlement(s, row, payable_side=False)
 
                 self.title_service.reverse_settlement(
@@ -825,9 +910,13 @@ class ContributionService:
                         reversal_date=reversal_date, session=s, allow_retention_compensation=True,
                     )
 
-                was_recognized = row.title_id is not None or any(
-                    d.get("status") == ContributionAssessmentStatus.RECOGNIZED.value
-                    for d in self._assessment_audit_details(s, row.id)
+                history = [d for _, d in self._assessment_audit(s, row.id)]
+                previous_status = self._last_retention(s, row)[1].get("previous_status")
+                was_recognized = (
+                    previous_status == ContributionAssessmentStatus.RECOGNIZED.value
+                    if previous_status
+                    else row.title_id is not None
+                    or any(d.get("status") == ContributionAssessmentStatus.RECOGNIZED.value for d in history)
                 )
                 row.status = (
                     ContributionAssessmentStatus.RECOGNIZED.value

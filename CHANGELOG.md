@@ -58,6 +58,13 @@ Este arquivo resume, para quem usa o Nexotiva, o que muda em cada versão e o qu
 - Correção: a **Auditoria** mostra valores e quantidades no formato brasileiro. Antes, 500,25 kg aparecia como 500.250.
 - Correção: o formulário de colheita não apaga mais o total digitado e pergunta quando o total não bate com quantidade × preço. O de lançamento pergunta antes de fechar com dados não gravados.
 - Correção: editar um custo não desfaz mais a ligação dele com o lançamento de caixa.
+- Correção: gravação confirmada nunca é apresentada como falha. Se só a tela não atualizar, o aviso diz "Gravado", e o formulário não reabre: antes, confirmar de novo duplicava venda, recebimento, caixa, custo ou colheita.
+- Correção: quando os dados não podem ser lidos, a tela mostra "—" e um aviso, em vez de zeros ou números antigos. Quando algo não é gravado, a tela sempre avisa, sem texto técnico.
+- Correção: operador inativado continua na lista e pode ser reativado; restaurar uma cópia pela segunda vez no mesmo programa aberto volta a funcionar.
+- Correção: a venda avisa quando há um item digitado e não adicionado, e pergunta antes de registrar um recebimento igual (mesmo valor e data).
+- Correção: a conciliação bancária só aceita o mesmo valor e o mesmo sentido, não concilia o que foi estornado nem usa o mesmo dinheiro duas vezes.
+- Correção: estornar a retenção de uma contribuição não desfaz mais a de outra de mesmo valor, e cancelar o título devolve a contribuição para nova cobrança.
+- Correção: títulos recusam vencimento ou baixa antes da emissão e parcela de R$ 0,00; o caixa realizado não inclui lançamento com data futura; meio centavo sobe em todas as telas.
 - Auditoria ganha **Conferir Números**: o programa refaz as contas gravadas a partir dos registros e aponta o que não fecha, sem alterar nada.
 
 ## [0.9.4] — dezembro de 2026

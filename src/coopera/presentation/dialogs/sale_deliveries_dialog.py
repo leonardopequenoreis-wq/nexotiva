@@ -62,7 +62,7 @@ from coopera.presentation.components.table_utils import (
     finalize_table_display,
 )
 from coopera.presentation.styles.palette import palette
-from coopera.utils.formatting import format_quantity
+from coopera.utils.formatting import format_currency, format_quantity
 from coopera.utils.validators import parse_quantity
 
 
@@ -161,6 +161,16 @@ class SaleDeliveryEventDialog(QDialog):
         form.addRow("Observações:", self.notes_input)
 
         layout.addLayout(form)
+
+        # DECISÃO PENDENTE: se a devolução deve reduzir o valor da venda. Até lá, a tela avisa (D03).
+        self.value_notice = QLabel(
+            f"A devolução muda só o estoque: não muda o valor da venda, que continua em "
+            f"{format_currency(self.sale.total_amount)}. Se o comprador não vai pagar pelo que devolveu, "
+            "cancele a venda e registre outra com a quantidade certa."
+        )
+        self.value_notice.setWordWrap(True)
+        self.value_notice.setVisible(self.delivery_type == SaleDeliveryType.RETURN)
+        layout.addWidget(self.value_notice)
 
         btn_bar = QHBoxLayout()
         btn_bar.addStretch(1)

@@ -3,8 +3,6 @@
 
 """Serviço de aplicação para gestão de operadores e perfis de acesso."""
 
-from datetime import UTC, datetime
-
 from coopera.application.corrections import changed_fields, snapshot
 from coopera.application.dtos import UserCreateDTO, UserDTO, UserUpdateDTO
 from coopera.application.session_context import SessionContext
@@ -58,19 +56,26 @@ class UserService:
     def get_user(self, user_id: str) -> UserDTO | None:
         """Busca operador pelo ID (requer USER_MANAGE)."""
         SessionContext.require_permission(Permission.USER_MANAGE)
-        user = self.user_repo.get_by_id(user_id)
+        user = self.user_repo.get_by_id(user_id, include_removed=True)
         return self._to_dto(user) if user else None
+
+    def _refuse_repeated_login(self, username: str) -> None:
+        existing = self.user_repo.get_by_username(username, include_removed=True)
+        if existing is None:
+            return
+        if existing.is_active:
+            raise DuplicateEntityError(f"Já existe um operador cadastrado com o login '{username}'.")
+        raise DuplicateEntityError(
+            f"Já existe um operador inativo com o login '{username}'. Para ele voltar a entrar, "
+            "selecione-o na lista e clique em \"Inativar / Ativar\"."
+        )
 
     def create_user(self, dto: UserCreateDTO) -> UserDTO:
         """Cadastra um novo operador garantindo unicidade case-insensitive e troca de senha compulsória."""
         SessionContext.require_permission(Permission.USER_MANAGE)
 
         clean_username = dto.username.strip()
-        existing = self.user_repo.get_by_username(clean_username)
-        if existing:
-            raise DuplicateEntityError(
-                f"Já existe um operador cadastrado com o login '{clean_username}'."
-            )
+        self._refuse_repeated_login(clean_username)
 
         pwd = dto.initial_password or dto.password
         PasswordHasher.validate_password_policy(pwd)
@@ -90,6 +95,7 @@ class UserService:
         try:
             self.user_repo.begin_write()
             operator = SessionContext.require_permission(Permission.USER_MANAGE)
+            self._refuse_repeated_login(clean_username)
             saved = self.user_repo.add(new_user, commit=False)
             self.audit_repo.log(
                 action=AuditAction.CREATE,
@@ -119,7 +125,7 @@ class UserService:
         try:
             self.user_repo.begin_write()
             operator = SessionContext.require_permission(Permission.USER_MANAGE)
-            user = self.user_repo.get_by_id(dto.id)
+            user = self.user_repo.get_by_id(dto.id, include_removed=True)
             if not user:
                 raise EntityNotFoundError(f"Operador {dto.id} não encontrado.")
 
@@ -139,6 +145,7 @@ class UserService:
             user.full_name = dto.full_name.strip()
             user.role = dto.role
             user.is_active = dto.is_active
+            user.deleted_at = None
             user.validate()
             user.mark_updated()
 
@@ -173,7 +180,7 @@ class UserService:
         try:
             self.user_repo.begin_write()
             operator = SessionContext.require_permission(Permission.USER_MANAGE)
-            user = self.user_repo.get_by_id(user_id)
+            user = self.user_repo.get_by_id(user_id, include_removed=True)
             if not user:
                 raise EntityNotFoundError(f"Operador {user_id} não encontrado.")
 
@@ -190,7 +197,6 @@ class UserService:
                 )
 
             user.is_active = False
-            user.deleted_at = datetime.now(UTC)
             user.mark_updated()
 
             saved = self.user_repo.update(user, commit=False)
@@ -218,7 +224,7 @@ class UserService:
         try:
             self.user_repo.begin_write()
             operator = SessionContext.require_permission(Permission.USER_MANAGE)
-            user = self.user_repo.get_by_id(user_id)
+            user = self.user_repo.get_by_id(user_id, include_removed=True)
             if not user:
                 raise EntityNotFoundError(f"Operador {user_id} não encontrado.")
             user.is_active = True
@@ -250,7 +256,7 @@ class UserService:
         try:
             self.user_repo.begin_write()
             operator = SessionContext.require_permission(Permission.USER_MANAGE)
-            user = self.user_repo.get_by_id(user_id)
+            user = self.user_repo.get_by_id(user_id, include_removed=True)
             if not user:
                 raise EntityNotFoundError(f"Operador {user_id} não encontrado.")
             PasswordHasher.validate_password_policy(temporary_password)

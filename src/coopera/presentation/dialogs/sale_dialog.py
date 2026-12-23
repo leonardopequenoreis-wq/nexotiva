@@ -518,6 +518,18 @@ class SaleDialog(QDialog):
             QMessageBox.warning(self, "Itens Obrigatórios", "Adicione pelo menos um item à venda antes de confirmar.")
             return
 
+        if self.qty_input.text().strip() or self.price_input.text().strip():
+            reply = QMessageBox.question(
+                self,
+                "Item não adicionado",
+                "Há um item digitado que não foi adicionado à venda. Para incluí-lo, volte e clique em Adicionar.\n\n"
+                "Continuar sem ele?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if reply != QMessageBox.StandardButton.Yes:
+                return
+
         total = self._compute_total()
         count = len(self.items_data)
         item_word = "item" if count == 1 else "itens"

@@ -24,7 +24,10 @@ class UserRepository(BaseRepository):
     """Encapsula operações de banco de dados para a entidade User."""
 
     def _to_domain(self, model: UserModel) -> User:
-        """Converte UserModel para a entidade de domínio User."""
+        """Converte UserModel para a entidade de domínio User.
+
+        Versões até 22/12/2026 inativavam gravando ``deleted_at``: esse operador é sempre inativo.
+        """
         return User(
             id=model.id,
             created_at=model.created_at,
@@ -37,7 +40,7 @@ class UserRepository(BaseRepository):
             full_name=model.full_name,
             role=UserRole(model.role),
             password_hash=model.password_hash,
-            is_active=model.is_active,
+            is_active=model.is_active and model.deleted_at is None,
             must_change_password=model.must_change_password,
             last_login_at=model.last_login_at,
             session_generation=model.session_generation,
@@ -63,30 +66,28 @@ class UserRepository(BaseRepository):
             session_generation=entity.session_generation,
         )
 
-    def get_by_id(self, user_id: str) -> User | None:
-        """Busca operador pelo UUID primário."""
-        stmt = select(UserModel).where(
-            UserModel.id == user_id,
-            UserModel.deleted_at.is_(None),
-        )
+    def get_by_id(self, user_id: str, *, include_removed: bool = False) -> User | None:
+        """Busca operador pelo UUID primário (``include_removed``: também o inativado com ``deleted_at``)."""
+        stmt = select(UserModel).where(UserModel.id == user_id)
+        if not include_removed:
+            stmt = stmt.where(UserModel.deleted_at.is_(None))
         model = self.session.execute(stmt.execution_options(populate_existing=True)).scalar_one_or_none()
         return self._to_domain(model) if model else None
 
-    def get_by_username(self, username: str) -> User | None:
-        """Busca operador por login com comparação case-insensitive."""
+    def get_by_username(self, username: str, *, include_removed: bool = False) -> User | None:
+        """Busca operador por login com comparação case-insensitive (``include_removed`` como em ``get_by_id``)."""
         clean_user = username.strip().lower()
-        stmt = select(UserModel).where(
-            func.lower(UserModel.username) == clean_user,
-            UserModel.deleted_at.is_(None),
-        )
+        stmt = select(UserModel).where(func.lower(UserModel.username) == clean_user)
+        if not include_removed:
+            stmt = stmt.where(UserModel.deleted_at.is_(None))
         model = self.session.execute(stmt.execution_options(populate_existing=True)).scalar_one_or_none()
         return self._to_domain(model) if model else None
 
     def list_all(self, include_inactive: bool = False) -> list[User]:
-        """Lista todos os operadores cadastrados."""
-        stmt = select(UserModel).where(UserModel.deleted_at.is_(None))
+        """Lista os operadores; com ``include_inactive``, também os inativados com ``deleted_at``."""
+        stmt = select(UserModel)
         if not include_inactive:
-            stmt = stmt.where(UserModel.is_active.is_(True))
+            stmt = stmt.where(UserModel.is_active.is_(True), UserModel.deleted_at.is_(None))
         stmt = stmt.order_by(UserModel.full_name.asc())
         models = self.session.execute(stmt).scalars().all()
         return [self._to_domain(m) for m in models]
@@ -129,10 +130,7 @@ class UserRepository(BaseRepository):
 
     def update(self, user: User, commit: bool = True) -> User:
         """Atualiza os dados de um operador existente."""
-        stmt = select(UserModel).where(
-            UserModel.id == user.id,
-            UserModel.deleted_at.is_(None),
-        )
+        stmt = select(UserModel).where(UserModel.id == user.id)
         model = self.session.execute(stmt.execution_options(populate_existing=True)).scalar_one_or_none()
         if not model:
             raise ValueError(f"Operador {user.id} não encontrado para atualização.")

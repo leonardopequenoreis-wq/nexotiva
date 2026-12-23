@@ -39,6 +39,7 @@ from coopera.presentation.components.action_state import set_action_state
 from coopera.presentation.components.background_task import NonClosableProgressDialog, ReportWorker
 from coopera.presentation.components.brand_logo import load_sidebar_icon
 from coopera.presentation.components.export_paths import default_export_path
+from coopera.presentation.components.screen_feedback import reads_screen
 from coopera.presentation.components.searchable_combo import (
     configure_searchable_combo,
     resolve_combo_data,
@@ -509,6 +510,7 @@ class ReportsView(QWidget):
             self.documents_panel._update_buttons()
         self._update_action_states()
 
+    @reads_screen
     def refresh(self) -> None:
         """Atualiza os seletores de cooperados (inativos marcados) e o estado das ações conforme RBAC."""
         selected_id, _ = resolve_combo_data(self.member_combo)
@@ -520,10 +522,7 @@ class ReportsView(QWidget):
             self.member_combo.addItem("Todos os Cooperados", None)
             self.individual_member_combo.clear()
             self.individual_member_combo.addItem("Selecione um cooperado...", None)
-            try:
-                members = self.member_service.list_members(include_inactive=True)
-            except Exception:
-                members = []
+            members = self.member_service.list_members(include_inactive=True)
             name_counts: dict[str, int] = {}
             for m in members:
                 key = (m.name or "").strip().lower()

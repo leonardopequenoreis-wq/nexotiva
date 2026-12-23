@@ -37,6 +37,7 @@ from coopera.presentation.components.responsive_layout import (
     keep_rows_visible,
     scrollable_page_layout,
 )
+from coopera.presentation.components.screen_feedback import reads_screen
 from coopera.presentation.components.searchable_combo import (
     configure_searchable_combo,
     resolve_combo_data,
@@ -187,6 +188,7 @@ class DocumentsPanel(QWidget):
             reason=delete_reason,
         )
 
+    @reads_screen
     def refresh(self) -> None:
         if not SessionContext.has_any_permission(
             Permission.MEMBER_READ, Permission.SALES_READ, Permission.FINANCE_READ, Permission.REPORT_VIEW

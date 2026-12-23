@@ -26,6 +26,7 @@ from coopera.domain.exceptions import CooperaDomainError
 from coopera.domain.value_objects import Permission
 from coopera.presentation.components.cash_chart import CashChart
 from coopera.presentation.components.export_paths import default_export_path
+from coopera.presentation.components.screen_feedback import reads_screen
 from coopera.presentation.components.table_utils import configure_responsive_table
 from coopera.utils.formatting import format_currency, format_month, plural
 from coopera.utils.validators import fold_search_text
@@ -145,6 +146,7 @@ class ManagementView(QWidget):
         scroll.setWidget(body)
         layout.addWidget(scroll)
 
+    @reads_screen
     def refresh(self) -> None:
         self.export_button.setEnabled(SessionContext.has_permission(Permission.REPORT_EXPORT))
         try:
@@ -217,10 +219,19 @@ class ManagementView(QWidget):
             self.status.setText("Período alterado. Atualize a análise antes de exportar.")
 
     def reset_session(self) -> None:
-        self.report = None
-        self.selected_month = ""
         self.search.clear()
         self.kind.setCurrentIndex(0)
+        today = QDate.currentDate()
+        self.start.setDate(QDate(today.year(), 1, 1))
+        self.end.setDate(today)
+        self.clear_unread()
+
+    def clear_unread(self) -> None:
+        """Tira da tela a análise anterior (troca de usuário ou falha de leitura)."""
+        self.report = None
+        self.selected_month = ""
+        self.filtered = []
+        self.status.clear()
         self.summary.clear()
         self.chart.set_points(())
         for table in (self.months, self.ranking, self.details):

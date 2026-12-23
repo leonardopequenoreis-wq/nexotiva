@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import date
 from decimal import Decimal
 from uuid import uuid4
@@ -60,6 +61,7 @@ from coopera.presentation.components.responsive_layout import (
     make_dialog_scrollable,
     scrollable_page_layout,
 )
+from coopera.presentation.components.screen_feedback import reads_screen
 from coopera.presentation.components.stat_card import StatCard
 from coopera.presentation.components.table_utils import (
     configure_responsive_table,
@@ -68,6 +70,8 @@ from coopera.presentation.components.table_utils import (
 from coopera.presentation.styles.palette import palette
 from coopera.utils.formatting import format_currency, format_member_display, format_quantity, plural
 from coopera.utils.validators import parse_decimal, parse_quantity
+
+logger = logging.getLogger(__name__)
 
 
 class CommercialOperationDialog(QDialog):
@@ -550,13 +554,15 @@ class OperationDeliveriesDialog(QDialog):
             min_height=340,
         )
 
-    def _assessments(self) -> dict[str, ContributionAssessmentDTO]:
+    def _assessments(self) -> dict[str, ContributionAssessmentDTO] | None:
+        """Contribuições por entrega; ``None`` quando não deu para ler (diferente de não haver)."""
         if self.contribution_service is None or not SessionContext.has_permission(Permission.FINANCE_READ):
             return {}
         try:
             rows = self.contribution_service.list_assessments(member_id=self.operation.member_id)
         except Exception:
-            return {}
+            logger.exception("Falha ao ler as contribuições da operação.")
+            return None
         return {a.operation_id: a for a in rows if a.operation_type == "CommercialOperationDelivery"}
 
     @staticmethod
@@ -798,6 +804,10 @@ class CommercialOperationsPanel(QWidget):
         )
         self._clear_data("Nenhuma operação carregada.")
 
+    def clear_unread(self) -> None:
+        self._clear_data("Não foi possível carregar as operações comerciais no momento.")
+
+    @reads_screen
     def refresh(self) -> None:
         can_write = SessionContext.has_permission(Permission.SALES_WRITE)
         set_action_state(
@@ -837,6 +847,7 @@ class CommercialOperationsPanel(QWidget):
 
         self._load_operations()
 
+    @reads_screen
     def _load_operations(self) -> None:
         if not SessionContext.has_any_permission(Permission.SALES_READ, Permission.FINANCE_READ):
             self._clear_data("Seu perfil de acesso não permite consultar operações comerciais.")
@@ -850,9 +861,6 @@ class CommercialOperationsPanel(QWidget):
             )
         except CooperaDomainError:
             self._clear_data("Seu perfil de acesso não permite consultar estas operações comerciais.")
-            return
-        except Exception:
-            self._clear_data("Não foi possível carregar as operações comerciais no momento.")
             return
 
         total_gross = sum((op.gross_amount for op in self.current_operations), Decimal("0.00"))

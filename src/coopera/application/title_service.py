@@ -30,6 +30,7 @@ from coopera.domain.money_dates import check_money_date
 from coopera.domain.value_objects import (
     AuditAction,
     CommercialModality,
+    ContributionAssessmentStatus,
     PaymentMethod,
     PaymentStatus,
     Permission,
@@ -46,6 +47,7 @@ from coopera.infrastructure.database.models import (
     BuyerModel,
     CommercialOperationModel,
     ContributionAssessmentModel,
+    FinancialCategoryModel,
     FinancialTitleModel,
     FinancialTitleSettlementModel,
     PriceFixationModel,
@@ -54,7 +56,7 @@ from coopera.infrastructure.database.models import (
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
 from coopera.infrastructure.repositories.finance_repo import FinanceRepository
 from coopera.infrastructure.repositories.title_repo import TitleRepository
-from coopera.utils.formatting import format_currency
+from coopera.utils.formatting import format_currency, plural
 from coopera.utils.validators import parse_decimal
 
 ZERO = Decimal("0.00")
@@ -71,6 +73,11 @@ def _split_installments_cent_exact(total_amount: Decimal, installments: int) -> 
     ``sum(parcelas) == total_amount`` sem perda nem arredondamento flutuante.
     """
     total_cents = int((total_amount * 100).to_integral_exact())
+    if installments > total_cents:
+        raise ValidationError(  # D11: uma parcela de R$ 0,00 nunca poderia ser baixada
+            f"O valor de {format_currency(total_amount)} permite no máximo {total_cents} "
+            f"{plural(total_cents, 'parcela', 'parcelas')}, de R$ 0,01 cada. Diminua o número de parcelas."
+        )
     base_cents, remainder = divmod(total_cents, installments)
     return [
         (Decimal(base_cents + (1 if idx < remainder else 0)) / Decimal(100)).quantize(Decimal("0.01"))
@@ -276,6 +283,14 @@ class TitleService:
         """
         return next((c for c in cats if (c.name or "").casefold().startswith("outras")), cats[0])
 
+    @staticmethod
+    def _check_category(s: Session, category_id: str, tx_type: TransactionType) -> None:
+        """Conta a pagar só aceita categoria de saída; conta a receber, só de entrada (D21)."""
+        category = s.get(FinancialCategoryModel, category_id)
+        if category is None or category.deleted_at is not None or category.category_type != tx_type.value:
+            kind = "entrada" if tx_type == TransactionType.ENTRADA else "saída"
+            raise ValidationError(f"Escolha uma categoria de {kind} para esta baixa.")
+
     def settlement_categories(self, title: FinancialTitleDTO) -> tuple[list[tuple[str, str]], str | None]:
         """Categorias do caixa para a baixa deste título e a sugerida; só leitura, não cria nenhuma."""
         SessionContext.require_permission(Permission.FINANCE_READ)
@@ -312,6 +327,11 @@ class TitleService:
             raise ValidationError("O intervalo entre parcelas deve estar entre 0 e 365 dias.")
         if type(dto.issue_date) is not date or type(dto.first_due_date) is not date:
             raise ValidationError("Informe datas válidas de emissão e vencimento.")
+        if dto.first_due_date < dto.issue_date:  # D14
+            raise ValidationError(
+                f"A data do vencimento ({dto.first_due_date.strftime('%d/%m/%Y')}) não pode ser anterior à data "
+                f"da emissão ({dto.issue_date.strftime('%d/%m/%Y')}). Confira o ano."
+            )
 
         amounts = _split_installments_cent_exact(total, dto.installments)
         operator_name = SessionContext.get_current_username()
@@ -556,6 +576,11 @@ class TitleService:
             if title.status == TitleStatus.SETTLED.value:
                 raise ValidationError("Este título já está integralmente liquidado.")
 
+            check_money_date(  # D14
+                dto.settlement_date, date.today(),
+                what="da baixa", not_before=title.issue_date, not_before_label="da emissão do título",
+            )
+
             orig = Decimal(str(title.original_amount)).quantize(Decimal("0.01"))
             settled = Decimal(str(title.settled_amount)).quantize(Decimal("0.01"))
             remaining = (orig - settled).quantize(Decimal("0.01"))
@@ -571,6 +596,8 @@ class TitleService:
                     if title.title_type == TitleType.RECEIVABLE.value
                     else TransactionType.SAIDA
                 )
+                if dto.category_id:
+                    self._check_category(s, dto.category_id, tx_type)
                 cat_id = dto.category_id or self._default_category_id(s, tx_type, title.origin_type)
                 fin_tx = FinancialTransaction(
                     transaction_date=dto.settlement_date,
@@ -854,6 +881,7 @@ class TitleService:
                     },
                     session=s,
                 )
+                self._release_contribution(s, title, clean_reason, operator_name, operator_id)
                 # E3 (22/12/2026): sem a dívida, o preço fixado que a gerou também deixa de valer.
                 for fixation in s.execute(
                     select(PriceFixationModel).where(
@@ -882,13 +910,45 @@ class TitleService:
                 s.rollback()
                 raise
 
+    def _release_contribution(
+        self, s: Session, title: FinancialTitleModel, reason: str, user: str, user_id: str | None
+    ) -> None:
+        """Sem o título, a contribuição volta a "Calculada": pode ser cobrada de novo ou retida (D13)."""
+        if title.origin_type != TitleOriginType.CONTRIBUTION.value:
+            return
+        for row in s.execute(
+            select(ContributionAssessmentModel).where(
+                ContributionAssessmentModel.title_id == title.id,
+                ContributionAssessmentModel.status == ContributionAssessmentStatus.RECOGNIZED.value,
+                ContributionAssessmentModel.deleted_at.is_(None),
+            )
+        ).scalars():
+            row.status = ContributionAssessmentStatus.CALCULATED.value
+            row.title_id = None
+            row.updated_at = title.updated_at
+            row.version += 1
+            self.audit_repo.log(
+                action=AuditAction.UPDATE,
+                entity_name="ContributionAssessment",
+                entity_id=row.id,
+                user=user,
+                user_id=user_id,
+                details={"status": row.status, "modality": row.modality, "reason": f"Título cancelado: {reason}"},
+                session=s,
+            )
+
     def get_projected_cash_flow(
         self,
         *,
         as_of: date | None = None,
         horizon_days: int = 30,
     ) -> ProjectedCashFlowDTO:
-        """Apura saldo realizado de caixa separado de recebíveis/pagáveis previstos e vencidos (F03)."""
+        """Apura saldo realizado de caixa separado de recebíveis/pagáveis previstos e vencidos (F03).
+
+        Realizado = entradas − saídas até a data de referência. O lançamento com data posterior, dentro
+        do horizonte, é previsto: soma em a receber ou a pagar até o dia dele chegar (D15, 22/12/2026).
+        Projetado = realizado + a receber − a pagar.
+        """
         SessionContext.require_permission(Permission.FINANCE_READ)
         ref_date = as_of or date.today()
         if type(horizon_days) is not int or not 1 <= horizon_days <= 3650:
@@ -896,16 +956,20 @@ class TitleService:
         horizon_end = ref_date + timedelta(days=horizon_days)
 
         with self._create_session() as s:
-            txs = FinanceRepository(session=s).list_transactions()
-            realized = sum(
-                (tx.amount if tx.transaction_type == TransactionType.ENTRADA else -tx.amount for tx in txs),
-                ZERO,
-            ).quantize(Decimal("0.01"))
-
+            realized = ZERO
             overdue_rec = ZERO
             upcoming_rec = ZERO
             overdue_pay = ZERO
             upcoming_pay = ZERO
+            for tx in FinanceRepository(session=s).list_transactions(end_date=horizon_end):
+                is_income = tx.transaction_type == TransactionType.ENTRADA
+                if tx.transaction_date <= ref_date:
+                    realized += tx.amount if is_income else -tx.amount
+                elif is_income:
+                    upcoming_rec += tx.amount
+                else:
+                    upcoming_pay += tx.amount
+            realized = realized.quantize(Decimal("0.01"))
 
             # Os cards somam também os títulos de venda particular, sem detalhe: mesma regra do
             # alerta de vencidos ("Manter o total", 13/12/2026) e da prestação de contas; o total
