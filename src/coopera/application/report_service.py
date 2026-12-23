@@ -709,7 +709,7 @@ class ReportService:
 
         rule_html = f"""
         <div style="margin-top: 8px; font-size: 8pt; color: #475569; font-family: sans-serif;">
-            Margem = Receita − Custo Vendido (custo direto médio por unidade até o fim do período × quantidade vendida,
+            Margem = Receita − Custo Vendido (custo direto médio por unidade no mês da venda × quantidade vendida,
             mais a parte dos custos indiretos). Custo do que ainda não foi vendido: <b>{format_currency(summary.unsold_cost)}</b>.
         </div>
         """
@@ -1513,7 +1513,7 @@ class ReportService:
         if outside_revenue or outside_costs or outside_margin or outside_unsold:
             rows.append(
                 [
-                    "Fora das linhas acima (custo indireto não rateado ou produto excluído)",
+                    "Fora das linhas acima (custo indireto não rateado, produto excluído ou inativo)",
                     "", outside_revenue, outside_costs, "", outside_revenue - outside_margin, outside_margin, "", "", "",
                     outside_unsold,
                 ]

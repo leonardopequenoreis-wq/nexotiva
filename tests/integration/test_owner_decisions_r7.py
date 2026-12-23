@@ -23,7 +23,7 @@ from coopera.application.dtos import (
     SaleDeliveryCreateDTO,
     SaleItemCreateDTO,
 )
-from coopera.domain.calculations import calculate_cost_of_sold
+from coopera.domain.calculations import MonthlyCostFlow, charge_cost_of_sold
 from coopera.domain.money_dates import add_months
 from coopera.domain.value_objects import (
     AllocationMethod,
@@ -166,15 +166,105 @@ def test_screen_shows_the_new_columns(coop):
     assert view.card_total_cost.sub_label.text() == "R$ 300,00 ainda não vendido"
 
 
-def test_cost_of_sold_never_exceeds_the_cost_that_exists():
+def _margins(coop, product, *periods):
+    rows = [coop.month(product, period) for period in periods]
+    return [(row.cost_of_sold, row.unsold_cost) for row in rows]
+
+
+@pytest.mark.parametrize(
+    ("january", "february"), [("500", "1000"), ("1000", "100")], ids=["custo sobe", "custo cai"]
+)
+def test_each_harvest_is_charged_once(coop, january, february):
+    """Colheu e vendeu tudo em cada mês: cada mês desconta o seu custo, nem mais nem menos (juiz, casos A e B)."""
+    product = coop.product("Cacau")
+    coop.stock_up(product, "200")
+    for (day, _), cost in ((JAN, january), (FEB, february)):
+        coop.harvest_on(product, "100", day)
+        coop.cost_on(product, cost, day)
+        coop.sell_on(product, "100", "20", day)
+    # A entrega no armazém tem a data de hoje; até lá vale a colheita.
+    assert _margins(coop, product, JAN, FEB) == [(D(january), 0), (D(february), 0)]
+    assert coop.indicator(product).cost_of_sold == D(january) + D(february)
+
+
+def test_cost_of_the_next_harvest_waits_and_is_pointed_out(coop):
+    """Janeiro vendeu tudo; o adubo de fevereiro é da próxima safra e não vira custo de janeiro (juiz, caso C)."""
+    product = coop.product("Cacau")
+    coop.stock_up(product, "100")
+    coop.harvest_on(product, "100", JAN[0])
+    coop.cost_on(product, "500", JAN[0])
+    coop.sell_on(product, "100", "20", JAN[0])
+    assert coop.svcs.economic_service.get_economic_report_summary().reconciliation_notes == []
+    coop.cost_on(product, "1000", FEB[0])
+    assert _margins(coop, product, JAN, FEB) == [(D(500), 0), (0, D(1000))]
+    total = coop.svcs.economic_service.get_economic_report_summary()
+    assert (total.global_margin, total.unsold_cost) == (D(1500), D(1000))
+    [note] = total.reconciliation_notes
+    assert "R$ 1.000,00 de custo sem produto para vender" in note and "corrija a data" in note
+
+
+def test_cost_paid_days_after_the_sale_belongs_to_the_same_month(coop):
+    product = coop.product("Cacau")
+    coop.stock_up(product, "100")
+    coop.harvest_on(product, "100", JAN[0])
+    coop.sell_on(product, "100", "20", JAN[0])
+    coop.cost_on(product, "90", JAN[1])
+    assert _margins(coop, product, JAN) == [(D(90), 0)]
+
+
+def test_period_that_starts_in_the_middle_of_the_month(coop):
+    product = coop.product("Cacau")
+    coop.stock_up(product, "100")
+    coop.harvest_on(product, "100", date(2026, 1, 2))
+    coop.cost_on(product, "500", date(2026, 1, 2))
+    coop.sell_on(product, "30", "8", date(2026, 1, 10))
+    coop.sell_on(product, "20", "8", date(2026, 1, 20))
+    get = coop.svcs.economic_service.get_indicators_by_product
+    halves = [get(product, date(2026, 1, a), date(2026, 1, b)).cost_of_sold for a, b in ((1, 15), (16, 31))]
+    assert halves == [D(150), D(100)]
+
+
+@pytest.mark.parametrize("seed", [1, 2, 3])
+def test_months_add_up_to_the_whole_history(coop, seed):
+    """Colheitas, custos e vendas sorteados: a soma dos meses é o histórico, e nenhum centavo some."""
+    draw = random.Random(seed)  # noqa: S311 - sorteio de teste
+    product = coop.product("Cacau")
+    coop.stock_up(product, "2000")
+    months = [(date(2026, m, 1), add_months(date(2026, m, 1), 1) - timedelta(days=1)) for m in range(1, 7)]
+    spent = D(0)
+    for first, _ in months:
+        for _ in range(3):
+            day = first + timedelta(days=draw.randrange(28))
+            kind = draw.choice(["colheita", "custo", "venda"])
+            if kind == "colheita":
+                coop.harvest_on(product, str(draw.randrange(1, 90)), day)
+            elif kind == "custo":
+                amount = D(draw.randrange(1, 90000)) / 100
+                spent += amount
+                coop.cost_on(product, str(amount), day)
+            else:
+                coop.sell_on(product, str(draw.randrange(1, 60)), "7.77", day)
+    get = coop.svcs.economic_service.get_indicators_by_product
+    rows, last = [get(product, *month) for month in months], get(product, None, months[-1][1])
+    assert sum(row.gross_margin for row in rows) == last.gross_margin
+    assert last.cost_of_sold + last.unsold_cost == spent and rows[-1].unsold_cost == last.unsold_cost
+    assert all(row.cost_of_sold >= 0 and row.unsold_cost >= 0 for row in rows)
+
+
+def test_monthly_charge_never_loses_a_cent():
     draw = random.Random(7)  # noqa: S311 - sorteio de teste
-    for _ in range(2000):
-        cost, supplied = D(draw.randrange(10**7)) / 100, D(draw.randrange(10**6)) / 1000
-        before, now = D(draw.randrange(10**6)) / 1000, D(draw.randrange(10**6)) / 1000
-        value = calculate_cost_of_sold(cost, supplied, before + now, now)
-        assert 0 <= value <= cost and value == value.quantize(D("0.01"))
-    assert calculate_cost_of_sold(D(500), D(0), D(40), D(40)) == D(500)
-    assert calculate_cost_of_sold(D(500), D(0), D(0), D(0)) == 0
+    for _ in range(1500):
+        months = [
+            MonthlyCostFlow(
+                cost=D(draw.choice([0, draw.randrange(10**6)])) / 100,
+                available=D(draw.choice([0, draw.randrange(-2000, 10**5)])) / 1000,
+                sold=D(draw.choice([0, draw.randrange(10**5)])) / 1000,
+            )
+            for _ in range(8)
+        ]
+        left, _ = charge_cost_of_sold(months)
+        assert sum(month.charged for month in months) + left == sum(month.cost for month in months)
+        assert left >= 0 and all(month.charged >= 0 for month in months)
 
 
 # ---------------------------------------------------------------- decisão 4: Balanço de Oferta

@@ -21,13 +21,14 @@ from coopera.application.dtos import EconomicIndicatorsDTO, EconomicReportSummar
 from coopera.application.session_context import SessionContext
 from coopera.domain import calculations
 from coopera.domain.calculations import (
+    MonthlyCostFlow,
     _cents_to_decimal,
     calculate_allocated_indirect_costs_global,
     calculate_average_revenue_per_member,
     calculate_break_even,
-    calculate_cost_of_sold,
     calculate_gross_margin,
     calculate_unit_production_cost,
+    charge_cost_of_sold,
     validate_exact_cent_amount,
 )
 from coopera.domain.value_objects import CostCategory, Permission
@@ -59,14 +60,13 @@ def describe_break_even_split() -> str:
     )
 
 
-@dataclass
-class _Accumulated:
-    """Somas por produto desde o primeiro registro até o fim do período."""
+@dataclass(frozen=True)
+class _ProductCost:
+    """Custo direto de um produto separado entre o vendido no período e o que ainda não foi vendido."""
 
-    direct_cents: dict[str, int]
-    harvested: dict[str, Decimal]
-    sold: dict[str, Decimal]
-    unit_pending: set[str]
+    sold: Decimal
+    unsold: Decimal
+    without_goods: bool  # sobrou custo, mas tudo o que havia já foi vendido
 
 
 class EconomicIndicatorsService:
@@ -237,29 +237,83 @@ class EconomicIndicatorsService:
                 + "\n".join(f"  • {v}" for v in violations)
             )
 
-    def _accumulated_until(self, end_date: date | None, represented: dict) -> "_Accumulated":
-        """Custo direto, colhido e vendido por produto, do primeiro registro até ``end_date``."""
-        result = _Accumulated({}, {}, {}, set())
+    def _split_direct_costs(
+        self, start_date: date | None, end_date: date | None, represented: dict, sales, items_by_sale, records, costs
+    ) -> tuple[dict[str, _ProductCost], set[str]]:
+        """Separa o custo direto de cada produto, mês a mês, do primeiro registro até ``end_date``.
 
-        def add(target: dict[str, Decimal], p_id: str, unit: str | None, quantity: Decimal) -> None:
+        Devolve também os produtos com unidades misturadas, para os quais não há como separar. A colheita e a
+        entrega dela são registros da mesma mercadoria: vale a maior das duas somas, nunca as duas juntas.
+        """
+        if start_date is not None:  # os meses anteriores dizem quanto custo ainda restava
+            sales = self.sale_repo.list_confirmed_by_date_range(start_date=None, end_date=end_date)
+            items_by_sale = self.sale_repo.get_items_by_sale_ids([sale.id for sale in sales])
+            records = self.production_repo.list_records(start_date=None, end_date=end_date)
+            costs = self.cost_repo.list_all(start_date=None, end_date=end_date)
+
+        mixed: set[str] = set()
+        flows: dict[str, dict[tuple[int, int], MonthlyCostFlow]] = {}
+        harvested: dict[str, dict[tuple[int, int], Decimal]] = {}
+        arrived: dict[str, dict[tuple[int, int], Decimal]] = {}
+        before_start: dict[str, Decimal] = {}  # vendido no mês do início, mas antes do período
+
+        def flow(p_id: str, day: date) -> MonthlyCostFlow:
+            return flows.setdefault(p_id, {}).setdefault((day.year, day.month), MonthlyCostFlow())
+
+        def same_unit(p_id: str, unit: str | None) -> bool:
             product = represented.get(p_id)
             if product and (unit or "").strip().casefold() != product.default_unit.strip().casefold():
-                result.unit_pending.add(p_id)
-            else:
-                target[p_id] = target.get(p_id, Decimal("0.000")) + quantity
+                mixed.add(p_id)
+                return False
+            return True
 
-        sales = self.sale_repo.list_confirmed_by_date_range(start_date=None, end_date=end_date)
-        for items in self.sale_repo.get_items_by_sale_ids([sale.id for sale in sales]).values():
-            for item in items:
-                add(result.sold, item.product_id, item.unit, item.quantity)
-        for rec in self.production_repo.list_records(start_date=None, end_date=end_date):
-            add(result.harvested, rec.product_id, rec.unit, rec.quantity)
-        for cost in self.cost_repo.list_all(start_date=None, end_date=end_date):
+        def add(target: dict, p_id: str, day: date, quantity: Decimal) -> None:
+            flow(p_id, day)
+            months = target.setdefault(p_id, {})
+            months[day.year, day.month] = months.get((day.year, day.month), Decimal(0)) + quantity
+
+        for sale in sales:
+            for item in items_by_sale.get(sale.id, []):
+                if same_unit(item.product_id, item.unit):
+                    flow(item.product_id, sale.sale_date).sold += item.quantity
+                    if start_date and sale.sale_date < start_date and (
+                        (sale.sale_date.year, sale.sale_date.month) == (start_date.year, start_date.month)
+                    ):
+                        before_start[item.product_id] = before_start.get(item.product_id, Decimal(0)) + item.quantity
+        for rec in records:
+            if same_unit(rec.product_id, rec.unit):
+                add(harvested, rec.product_id, rec.production_date, rec.quantity)
+        for p_id, unit, day, quantity in self.inventory_repo.list_arrivals(end_date):
+            if same_unit(p_id, unit):
+                add(arrived, p_id, day, quantity)
+        for cost in costs:
             method = getattr(cost.allocation_method, "value", cost.allocation_method)
             if method == "DIRECT" and cost.product_id:
                 cents = validate_exact_cent_amount(cost.amount, f"Custo direto '{cost.description}'")
-                result.direct_cents[cost.product_id] = result.direct_cents.get(cost.product_id, 0) + cents
-        return result
+                flow(cost.product_id, cost.cost_date).cost += _cents_to_decimal(cents)
+
+        first = (start_date.year, start_date.month) if start_date else (0, 0)
+        result: dict[str, _ProductCost] = {}
+        for p_id, by_month in flows.items():
+            harvest_total = arrival_total = known = Decimal(0)
+            for key in sorted(by_month):
+                harvest_total += harvested.get(p_id, {}).get(key, Decimal(0))
+                arrival_total += arrived.get(p_id, {}).get(key, Decimal(0))
+                by_month[key].available = max(harvest_total, arrival_total) - known
+                known = max(harvest_total, arrival_total)
+            left, quantity = charge_cost_of_sold(by_month[key] for key in sorted(by_month))
+            sold = sum((month.charged for key, month in by_month.items() if key >= first), Decimal("0.00"))
+            if p_id in before_start:  # período que começa no meio do mês: tira a parte vendida antes dele
+                month = by_month[first]
+                sold -= (month.charged * before_start[p_id] / month.sold).quantize(
+                    Decimal("0.01"), rounding=ROUND_HALF_UP
+                )
+            result[p_id] = _ProductCost(
+                sold=sold,
+                unsold=left,
+                without_goods=left > 0 and quantity <= 0 and any(month.sold > 0 for month in by_month.values()),
+            )
+        return result, mixed
 
     # ------------------------------------------------------------------
     # Engine Central de Apuração Econômica Reconciliada
@@ -407,39 +461,27 @@ class EconomicIndicatorsService:
                 allocation_result.unallocated_indirect
             )
 
-            # 5b. Custo do que foi vendido: custo médio acumulado até o fim do período
-            to_date = _Accumulated(
-                direct_cents={**represented_direct_cents, **soft_deleted_direct_by_product},
-                harvested=produced_qty_by_product,
-                sold=quantity_sold_by_product,
-                unit_pending=sale_unit_pending | production_unit_pending,
+            # 5b. Custo do que foi vendido: vai com o produto para o mês da venda
+            split, mixed_units = self._split_direct_costs(
+                start_date, end_date, represented_map, sales, items_by_sale, records, all_costs
             )
-            if start_date is not None:
-                to_date = self._accumulated_until(end_date, represented_map)
-            arrived: dict[str, Decimal] = {}
-            for p_id, unit, quantity in self.inventory_repo.arrived_totals(end_date):
-                product = represented_map.get(p_id)
-                if product and (unit or "").strip().casefold() != product.default_unit.strip().casefold():
-                    to_date.unit_pending.add(p_id)
-                    continue
-                arrived[p_id] = arrived.get(p_id, Decimal("0.000")) + quantity
             sold_direct_cents: dict[str, int] = {}
             unsold_cents: dict[str, int] = {}
             for p_id in (*represented_map, *soft_deleted_map):
-                period_cents = represented_direct_cents.get(p_id, soft_deleted_direct_by_product.get(p_id, 0))
-                if p_id in to_date.unit_pending:
+                if p_id in mixed_units:
                     # Sem unidade comparável não dá para separar vendido de guardado: desconta o custo inteiro.
-                    sold_direct_cents[p_id], unsold_cents[p_id] = period_cents, 0
+                    sold_direct_cents[p_id] = represented_direct_cents[p_id]
+                    unsold_cents[p_id] = 0
                     continue
-                cost = _cents_to_decimal(to_date.direct_cents.get(p_id, 0))
-                supplied = max(to_date.harvested.get(p_id, Decimal(0)), arrived.get(p_id, Decimal(0)))
-                sold = to_date.sold.get(p_id, Decimal(0))
-                sold_direct_cents[p_id] = validate_exact_cent_amount(
-                    calculate_cost_of_sold(cost, supplied, sold, quantity_sold_by_product.get(p_id, Decimal(0)))
-                )
-                unsold_cents[p_id] = validate_exact_cent_amount(
-                    cost - calculate_cost_of_sold(cost, supplied, sold, sold)
-                )
+                part = split.get(p_id, _ProductCost(Decimal(0), Decimal(0), without_goods=False))
+                sold_direct_cents[p_id] = validate_exact_cent_amount(part.sold)
+                unsold_cents[p_id] = validate_exact_cent_amount(part.unsold)
+                if part.without_goods and p_id in represented_map:
+                    reconciliation_notes.append(
+                        f"{represented_map[p_id].name}: há {format_currency(part.unsold)} de custo sem produto para "
+                        "vender. Se for da próxima safra, está certo. Se for de produto já vendido, corrija a data do "
+                        "custo para o mês da venda."
+                    )
 
             # 6. Construção dos indicadores dos produtos representados
             indicators: list[EconomicIndicatorsDTO] = []
