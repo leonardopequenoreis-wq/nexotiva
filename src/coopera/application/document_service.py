@@ -18,7 +18,7 @@ from sqlalchemy import and_, select
 from sqlalchemy.orm import Session
 
 from coopera.application.dtos import OperationalDocumentCreateDTO, OperationalDocumentDTO
-from coopera.application.member_privacy import visible_text
+from coopera.application.member_privacy import one_cpf_check, visible_text
 from coopera.application.session_context import SessionContext
 from coopera.application.sync.local_mutation_coordinator import LocalSyncMutationCoordinator
 from coopera.domain.entities import utc_now
@@ -383,6 +383,7 @@ class DocumentService:
                 s.rollback()
                 raise
 
+    @one_cpf_check()
     def list_documents(
         self,
         *,

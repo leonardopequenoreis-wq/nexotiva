@@ -13,7 +13,7 @@ from coopera.application.dtos import (
     TransactionCreateDTO,
     TransactionDTO,
 )
-from coopera.application.member_privacy import visible_cpf
+from coopera.application.member_privacy import one_cpf_check, visible_cpf
 from coopera.application.session_context import SessionContext
 from coopera.application.title_service import mask_private_cash, private_cash_labels
 from coopera.domain.entities import FinancialCategory, FinancialTransaction
@@ -101,6 +101,7 @@ class FinanceService:
             is_refund=entity.id in self.finance_repo.reversal_ids() if is_refund is None else is_refund,
         )
 
+    @one_cpf_check()
     def _to_dtos_batch(self, txs: list[FinancialTransaction]) -> list[TransactionDTO]:
         if not txs:
             return []

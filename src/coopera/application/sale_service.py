@@ -1404,12 +1404,12 @@ class SaleService:
         sale = self.sale_repo.get_by_id(sale_id)
         return self._to_dto(sale) if sale else None
 
-    def _to_dtos_batch(self, sales: list[Sale]) -> list[SaleDTO]:
+    def _to_dtos_batch(self, sales: list[Sale], *, with_items: bool = True) -> list[SaleDTO]:
         if not sales:
             return []
         buyers_by_id = {b.id: b.name for b in self.buyer_repo.list_all(include_inactive=True)}
         products_by_id = {p.id: p.name for p in self.product_repo.list_all(include_inactive=True)}
-        items_by_sale = self.sale_repo.get_items_by_sale_ids([s.id for s in sales])
+        items_by_sale = self.sale_repo.get_items_by_sale_ids([s.id for s in sales]) if with_items else {}
         dtos: list[SaleDTO] = []
         for sale in sales:
             buyer_name = buyers_by_id.get(sale.buyer_id, "Comprador Desconhecido")
@@ -1434,17 +1434,22 @@ class SaleService:
             )
         return dtos
 
-    def list_sales(self, include_cancelled: bool = False) -> list[SaleDTO]:
-        """Lista todas as vendas."""
+    def list_sales(self, include_cancelled: bool = False, *, since: date | None = None) -> list[SaleDTO]:
+        """Lista as vendas; ``since`` limita às feitas desse dia em diante."""
         SessionContext.require_permission(Permission.SALES_READ)
-        sales = self.sale_repo.list_all(include_cancelled=include_cancelled)
+        sales = self.sale_repo.list_all(include_cancelled=include_cancelled, since=since)
         return self._to_dtos_batch(sales)
 
-    def list_sales_by_buyer(self, buyer_id: str) -> list[SaleDTO]:
-        """Lista vendas de um comprador específico."""
+    def list_sales_by_buyer(self, buyer_id: str, *, since: date | None = None) -> list[SaleDTO]:
+        """Lista vendas de um comprador específico; ``since`` limita às feitas desse dia em diante."""
         SessionContext.require_permission(Permission.SALES_READ)
-        sales = self.sale_repo.list_by_buyer(buyer_id)
+        sales = self.sale_repo.list_by_buyer(buyer_id, since=since)
         return self._to_dtos_batch(sales)
+
+    def list_sales_before(self, before: date, buyer_id: str | None = None) -> list[SaleDTO]:
+        """Vendas anteriores a ``before``, sem os itens: servem para a tela contar o que ficou fora da lista."""
+        SessionContext.require_permission(Permission.SALES_READ)
+        return self._to_dtos_batch(self.sale_repo.list_before(before, buyer_id), with_items=False)
 
     def list_sales_by_date_range(self, start_date: date, end_date: date) -> list[SaleDTO]:
         """Lista vendas dentro de um intervalo de datas."""

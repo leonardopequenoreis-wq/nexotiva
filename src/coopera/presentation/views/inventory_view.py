@@ -3,6 +3,7 @@
 
 """Visão de Controle de Estoque Físico e Livro Razão Kardex (v0.3)."""
 
+from collections.abc import Callable
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -37,6 +38,7 @@ from coopera.application.stock_reservation_service import StockReservationServic
 from coopera.domain.value_objects import Permission
 from coopera.presentation.components.action_state import set_action_state
 from coopera.presentation.components.brand_logo import load_tab_icon
+from coopera.presentation.components.lazy_tabs import LazyTabs
 from coopera.presentation.components.readable_tooltip import as_wrapped_tooltip
 from coopera.presentation.components.responsive_layout import (
     keep_rows_visible,
@@ -309,6 +311,11 @@ class InventoryView(QWidget):
             )
             self.tabs.addTab(self.reservations_panel, "Reservas")
         layout.addWidget(self.tabs)
+        loaders: dict[QWidget, Callable[[], object]] = {self.tab_kardex: self._refresh_kardex}
+        for panel in (self.custody_panel, self.reservations_panel):
+            if panel is not None:
+                loaders[panel] = panel.refresh
+        self._lazy = LazyTabs(self, self.tabs, loaders)
 
     def _kardex_start_date(self) -> date | None:
         period = self.kardex_period_combo.currentData()
@@ -343,6 +350,7 @@ class InventoryView(QWidget):
 
     def reset_session(self) -> None:
         """Limpa filtros, abas internas, tabelas e subpainéis de estoque ao encerrar ou trocar sessão."""
+        self._lazy.forget()
         self.tabs.setCurrentIndex(0)
         self.kardex_period_combo.blockSignals(True)
         try:
@@ -374,7 +382,10 @@ class InventoryView(QWidget):
 
     @reads_screen
     def refresh(self) -> None:
-        """Carrega saldos atuais e histórico de movimentações."""
+        """Carrega os saldos (que alimentam os cartões) e a aba à vista; as outras são lidas quando abertas."""
+        self._lazy.refresh(self._refresh_balances)
+
+    def _refresh_balances(self) -> None:
         can_write = SessionContext.has_permission(Permission.INVENTORY_WRITE)
         no_profile = "Seu perfil de acesso não permite alterar o estoque."
         set_action_state(self.btn_new_adjustment, can_write, no_profile)
@@ -385,10 +396,7 @@ class InventoryView(QWidget):
         self._populate_balances(stock_positions)
         self.empty_balances.setVisible(not stock_positions)
 
-        # 2. Histórico Kardex (filtrado por período selecionado)
-        self._refresh_kardex()
-
-        # 3. Cards
+        # 2. Cards
         stock_positions = [s for s in stock_positions if s.is_active]
         total_p = len(stock_positions)
         # U5 (Inc 225): conta o que pode ser vendido agora (próprio menos reservado), o mesmo
@@ -399,10 +407,6 @@ class InventoryView(QWidget):
         self.card_total_items.set_value(str(total_p))
         self.card_in_stock.set_value(str(in_stock_p))
         self.card_low_stock.set_value(str(low_stock_p))
-        if self.custody_panel is not None:
-            self.custody_panel.refresh()
-        if self.reservations_panel is not None:
-            self.reservations_panel.refresh()
 
     def _populate_balances(self, positions: list[StockBalanceDTO]) -> None:
         products_by_id = {

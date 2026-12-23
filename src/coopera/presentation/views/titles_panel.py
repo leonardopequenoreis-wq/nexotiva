@@ -60,6 +60,7 @@ from coopera.domain.value_objects import (
 from coopera.presentation.components.action_state import set_action_state
 from coopera.presentation.components.date_field import DateField, dates_are_valid
 from coopera.presentation.components.empty_state import EmptyState
+from coopera.presentation.components.period_combo import PeriodCombo
 from coopera.presentation.components.responsive_layout import (
     keep_rows_visible,
     make_dialog_scrollable,
@@ -717,6 +718,7 @@ class TitlesPanel(QWidget):
         self.member_service = member_service
         self._on_cash_changed = on_cash_changed
         self.current_titles: list[FinancialTitleDTO] = []
+        self._only_older_titles = False
         self._member_labels: dict[str, str] = {}
         self._init_ui()
 
@@ -754,6 +756,18 @@ class TitlesPanel(QWidget):
         self.status_combo.currentIndexChanged.connect(self.refresh)
         status_lbl.setBuddy(self.status_combo)
         filter_bar.addWidget(self.status_combo)
+
+        period_lbl = QLabel("Período:")
+        period_lbl.setStyleSheet(f"font-weight: 600; color: {palette.text_primary}; margin-left: 8px;")
+        filter_bar.addWidget(period_lbl)
+        self.period_combo = PeriodCombo("Período dos títulos", "Em aberto e ano atual")
+        self.period_combo.setToolTip(
+            "O que está em aberto aparece sempre, de qualquer ano. "
+            "\"Todo o histórico\" mostra também os quitados e cancelados de anos anteriores."
+        )
+        self.period_combo.currentIndexChanged.connect(self.refresh)
+        period_lbl.setBuddy(self.period_combo)
+        filter_bar.addWidget(self.period_combo)
 
         self.overdue_check = QCheckBox("Apenas vencidos")
         self.overdue_check.setAccessibleName("Filtrar apenas títulos vencidos")
@@ -1001,6 +1015,7 @@ class TitlesPanel(QWidget):
 
     def reset_session(self) -> None:
         """Limpa filtros, cards e tabelas de títulos ao encerrar ou trocar sessão."""
+        self.period_combo.choose_silently(all_history=False)
         for widget in (self.type_combo, self.status_combo, self.overdue_check, self.horizon_combo):
             widget.blockSignals(True)
         try:
@@ -1038,6 +1053,12 @@ class TitlesPanel(QWidget):
                 title_type=TitleType(raw_type) if raw_type is not None else None,
                 status=TitleStatus(raw_status) if raw_status is not None else None,
                 overdue_as_of=overdue_ref,
+                closed_since=self.period_combo.start(),
+            )
+            self._only_older_titles = (
+                not self.current_titles
+                and self.period_combo.start() is not None
+                and bool(self.title_service.list_titles())
             )
             horizon_days = int(self.horizon_combo.currentData() or 30)
             proj = self.title_service.get_projected_cash_flow(horizon_days=horizon_days)
@@ -1191,6 +1212,7 @@ class TitlesPanel(QWidget):
         has_filter = (
             self.type_combo.currentData() is not None
             or self.status_combo.currentData() is not None
+            or self._only_older_titles
         )
         self.table.setVisible(n > 0)
         self.empty_state.setVisible(n == 0)
@@ -1198,7 +1220,7 @@ class TitlesPanel(QWidget):
             if has_filter:
                 self.empty_state.title_label.setText("Nenhum título para os filtros atuais")
                 self.empty_state.description_label.setText(
-                    "Ajuste os filtros de tipo ou situação para consultar outros títulos financeiros."
+                    "Ajuste os filtros de tipo, situação ou período para consultar outros títulos financeiros."
                 )
             elif can_write:
                 self.empty_state.title_label.setText("Nenhum título financeiro registrado")

@@ -100,6 +100,7 @@ Entradas e saídas de dinheiro.
 - As abas são **Fluxo de Caixa**, **Títulos** (contas a pagar e a receber), **Contribuição** e **Conciliação** (comparar com o extrato do banco).
 - Num título com várias parcelas, elas vencem **todo mês, no mesmo dia**; se o mês for mais curto, no último dia dele. Para outro prazo, escolha **A cada tantos dias** em **Vencem** e informe o **Intervalo**.
 - Os quadros do topo somam o período inteiro. Os filtros **Tipo** e **Vínculo** mudam só a lista. Em **Títulos** é igual: só o **Horizonte** muda os quadros.
+- Em **Títulos**, o que está em aberto aparece sempre, de qualquer ano. Os títulos quitados ou cancelados em anos anteriores só aparecem com **Todo o histórico** em **Período**.
 
 Para conferir o caixa com o banco, na aba **Conciliação**:
 
@@ -113,6 +114,8 @@ Para conferir o caixa com o banco, na aba **Conciliação**:
 ### Vendas
 
 Vendas da cooperativa e os recebimentos de cada venda.
+
+A lista e os quadros do topo começam no **ano atual**. Se houver vendas mais antigas, uma linha acima da lista diz quantas são e quantas ainda têm valor a receber ou pagamento a conferir. Para vê-las, escolha **Todo o histórico** em **Período**.
 
 - **+ Nova Venda** pede o comprador, a data, os itens e o **Status de Pagamento**:
   - **Aguardando Pagamento**: a venda fica em aberto até o dinheiro chegar.

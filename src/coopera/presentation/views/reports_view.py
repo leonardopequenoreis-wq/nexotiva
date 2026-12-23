@@ -7,9 +7,8 @@ import calendar
 from collections.abc import Callable
 from datetime import date
 
-from PySide6.QtCore import QDate, QEventLoop, QSize, Qt
+from PySide6.QtCore import QDate, QSize, Qt
 from PySide6.QtWidgets import (
-    QApplication,
     QComboBox,
     QFileDialog,
     QFrame,
@@ -35,7 +34,7 @@ from coopera.domain.device_identity import domain_error_title
 from coopera.domain.exceptions import CooperaDomainError
 from coopera.domain.value_objects import Permission
 from coopera.presentation.components.action_state import set_action_state
-from coopera.presentation.components.background_task import NonClosableProgressDialog, ReportWorker
+from coopera.presentation.components.background_task import run_in_background
 from coopera.presentation.components.brand_logo import load_sidebar_icon
 from coopera.presentation.components.date_field import DateField, dates_are_valid
 from coopera.presentation.components.export_paths import default_export_path
@@ -611,27 +610,7 @@ class ReportsView(QWidget):
         A chamada só retorna no fim, mas a janela continua respondendo: em períodos longos o Windows
         mostrava "Não está respondendo" e a pessoa podia fechar o programa.
         """
-        worker = ReportWorker(action, SessionContext.get_current_user())
-        progress = NonClosableProgressDialog(message, None, 0, 0, self)
-        progress.setWindowTitle("Gerando Relatório")
-        progress.setWindowModality(Qt.WindowModality.WindowModal)
-        progress.setCancelButton(None)
-        progress.setMinimumDuration(0)
-        waiting = QEventLoop()
-        worker.finished.connect(waiting.quit)
-        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-        try:
-            progress.show()
-            worker.start()
-            waiting.exec()
-        finally:
-            worker.wait()
-            progress.allow_close = True
-            progress.close()
-            progress.deleteLater()
-            QApplication.restoreOverrideCursor()
-        if worker.error is not None:
-            raise worker.error
+        run_in_background(self, "Gerando Relatório", message, action)
 
     @staticmethod
     def _suggest_filename(

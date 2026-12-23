@@ -36,7 +36,10 @@ from coopera.domain.exceptions import (
 )
 from coopera.domain.value_objects import Permission
 from coopera.presentation.components.action_state import set_action_state
-from coopera.presentation.components.background_task import NonClosableProgressDialog
+from coopera.presentation.components.background_task import (
+    NonClosableProgressDialog,
+    run_in_background,
+)
 from coopera.presentation.components.brand_logo import load_sidebar_icon
 from coopera.presentation.components.responsive_layout import (
     CompactTableWidget,
@@ -782,7 +785,12 @@ class BackupView(QWidget):
 
     def _run_quick_backup(self) -> None:
         try:
-            meta = self.backup_service.create_auto_backup_if_stale()
+            meta = run_in_background(
+                self,
+                "Cópia de segurança",
+                "Fazendo a cópia de segurança. Aguarde...",
+                self.backup_service.create_auto_backup_if_stale,
+            )
             if meta is None:
                 QMessageBox.information(
                     self,

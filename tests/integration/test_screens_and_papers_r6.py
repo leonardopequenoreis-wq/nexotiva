@@ -37,6 +37,7 @@ from coopera.presentation.views.management_view import ManagementView
 from coopera.presentation.views.members_view import MembersView
 from coopera.presentation.views.titles_panel import TitlesPanel
 from tests.integration.test_numbers_on_paper_r6 import _Coop, _Renderer, _sell_everything
+from tests.open_tabs import open_every_tab
 
 D = Decimal
 TODAY = date.today()
@@ -174,6 +175,7 @@ def test_installment_number_appears_once(coop):
 def _inventory(coop):
     view = InventoryView(coop.svcs.inventory_service, coop.svcs.product_service)
     view.refresh()
+    open_every_tab(view)
     return view
 
 

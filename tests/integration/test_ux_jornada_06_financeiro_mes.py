@@ -66,6 +66,7 @@ from coopera.presentation.views.finance_view import (
     FinanceView,
     LinkTransactionMemberDialog,
 )
+from tests.open_tabs import open_every_tab
 
 D = Decimal
 
@@ -468,6 +469,7 @@ def test_j6_deviations_and_permissions(db_session, tmp_path: Path, monkeypatch, 
         bank_reconciliation_service=svcs.bank_reconciliation_service,
     )
     finance_view.refresh()
+    open_every_tab(finance_view)
     costs_view = CostsView(svcs.cost_service, svcs.product_service)
     costs_view.refresh()
     assert not finance_view.btn_new_tx.isEnabled()
@@ -751,6 +753,7 @@ def test_j6_04_disabled_actions_explain_why_in_finance_reconciliation_and_costs(
         bank_reconciliation_service=svcs.bank_reconciliation_service,
     )
     finance_view.refresh()
+    open_every_tab(finance_view)
     recon_panel = finance_view.bank_reconciliation_panel
     costs_view = CostsView(svcs.cost_service, svcs.product_service)
     costs_view.refresh()
@@ -780,6 +783,7 @@ def test_j6_04_disabled_actions_explain_why_in_finance_reconciliation_and_costs(
     # Perfil CONSULTA: botões de escrita desabilitados explicam falta de permissão
     _login(UserRole.CONSULTA)
     finance_view.refresh()
+    open_every_tab(finance_view)
     costs_view.refresh()
     for btn in (
         finance_view.btn_new_tx,

@@ -305,6 +305,7 @@ def test_sales_view_flags_review_and_dialog_follows_profile(test_engine):
         s.commit()
 
     view = SalesView(sv.sale_service, sv.buyer_service, sv.product_service)
+    view.period_combo.choose_silently(all_history=True)  # as vendas do teste têm data fixa ou antiga
     view.refresh()
     view.table.selectRow(0)
     QApplication.processEvents()

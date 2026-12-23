@@ -29,6 +29,7 @@ from coopera.domain.value_objects import (
     TitleType,
 )
 from tests.integration.test_numbers_on_paper_r6 import _Coop, _Renderer, _sell_everything
+from tests.open_tabs import open_every_tab
 
 D = Decimal
 TODAY = date.today()
@@ -206,6 +207,7 @@ def test_tables_sort_by_value_and_date(coop):
     assert column(sales.table, 3) == ["R$ 1.020,00", "R$ 100,00", "R$ 9,00"]
     stock = InventoryView(coop.svcs.inventory_service, coop.svcs.product_service)
     stock.refresh()
+    open_every_tab(stock)
     assert column(stock.table_balances, 4) == ["871,0 kg", "9,0 kg"]
     assert column(stock.table_kardex, 3)[0] == "+2.000,0 kg"
 

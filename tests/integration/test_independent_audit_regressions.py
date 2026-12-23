@@ -25,6 +25,7 @@ from coopera.application.dtos import (
 from coopera.domain.value_objects import BuyerType, MovementType, TransactionType
 from coopera.infrastructure.database.migration_service import run_database_migrations
 from coopera.utils.validators import parse_decimal, parse_quantity
+from tests.open_tabs import open_every_tab
 
 
 def test_f02_parse_decimal_ptbr_thousands_and_parse_quantity_3_decimals():
@@ -921,6 +922,7 @@ def test_ux_performance_optimizations_and_quick_wins(
     inv_view = InventoryView(inventory_service=inventory_service, product_service=product_service)
     try:
         inv_view.refresh()
+        open_every_tab(inv_view)
         assert inv_view.table_balances.isSortingEnabled() is True
         assert inv_view.table_kardex.isSortingEnabled() is True
         for col in range(5):

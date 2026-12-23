@@ -43,6 +43,7 @@ from coopera.presentation.main_window import MainWindow
 from coopera.presentation.views.commercial_operations_panel import CommercialOperationDialog
 from coopera.presentation.views.contribution_panel import ContributionPolicyDialog
 from coopera.presentation.views.titles_panel import SettleTitleDialog, TitleDialog
+from tests.open_tabs import open_every_tab
 
 
 def _ensure_qapp() -> QApplication:
@@ -305,6 +306,7 @@ def test_i2_desktop_ui_rbac_readonly_consulta(db_session, monkeypatch):
     window.sidebar.buttons["finance"].click()
     app.processEvents()
     assert window.view_finance.titles_panel is not None
+    open_every_tab(window.view_finance)
     assert window.view_finance.titles_panel.btn_new_title.isEnabled() is False
     assert window.view_finance.titles_panel.btn_settle.isEnabled() is False
     assert window.view_finance.contribution_panel is not None
@@ -314,6 +316,7 @@ def test_i2_desktop_ui_rbac_readonly_consulta(db_session, monkeypatch):
     window.sidebar.buttons["sales"].click()
     app.processEvents()
     assert window.view_sales.commercial_panel is not None
+    open_every_tab(window.view_sales)
     assert window.view_sales.commercial_panel.btn_new_op.isEnabled() is False
 
     # CONSULTA ainda pode consultar Conta Individual (leitura)

@@ -9,6 +9,7 @@ tabelas detalhadas e seções para assinaturas de dirigentes e membros do consel
 
 import html
 from collections import Counter
+from collections.abc import Sequence
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -18,7 +19,7 @@ from coopera.application.dtos import cash_type_label, classify_economic_status, 
 from coopera.application.economic_indicators_service import EconomicIndicatorsService
 from coopera.application.export_service import ExportService, validate_safe_export_path
 from coopera.application.member_account_service import MemberAccountService
-from coopera.application.member_privacy import visible_cpf
+from coopera.application.member_privacy import one_cpf_check, visible_cpf
 from coopera.application.ports.pdf_renderer import PdfRendererProtocol
 from coopera.application.pseudonymization_service import PseudonymizationService, community_key
 from coopera.application.receiving_service import ReceivingService
@@ -147,6 +148,35 @@ def _neutral_row_order(row: list[object]) -> tuple[str, ...]:
     return tuple("" if cell is None else str(cell) for cell in row)
 
 
+MAX_TABLE_ROWS = 400
+
+
+def _long_table_html(columns: Sequence[tuple[str, str, int]], rows: Sequence[str], empty_text: str) -> str:
+    """Tabela de lançamentos do PDF, em blocos seguidos de até ``MAX_TABLE_ROWS`` linhas.
+
+    O Qt percorre a tabela inteira ao desenhar cada página: num ano com 6.000 lançamentos, o relatório
+    levava 13 s. ``columns``: título, alinhamento e largura (%). A largura só é fixada quando há mais de um
+    bloco, para as colunas de todos eles ficarem alinhadas.
+    """
+    split = len(rows) > MAX_TABLE_ROWS
+    headers = "".join(
+        f'<th align="{align}"{f' width="{width}%"' if split else ""} style="padding: 6px; font-size: 8.5pt;">{label}</th>'
+        for label, align, width in columns
+    )
+    nothing = (
+        f'<tr><td colspan="{len(columns)}" align="center" style="padding: 12px; font-size: 9pt; color: #64748B;">'
+        f"{empty_text}</td></tr>"
+    )
+    blocks = [
+        "".join(rows[start:start + MAX_TABLE_ROWS]) for start in range(0, len(rows), MAX_TABLE_ROWS)
+    ] or [nothing]
+    return "".join(
+        '<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse: collapse; font-family: sans-serif;">'
+        f'<thead><tr style="background-color: #075E3B; color: #FFFFFF;">{headers}</tr></thead><tbody>{block}</tbody></table>'
+        for block in blocks
+    )
+
+
 class ReportService:
     """Consolida e renderiza relatórios gerenciais formais em PDF e exportações de dados."""
 
@@ -214,6 +244,7 @@ class ReportService:
                 "Nenhum motor de renderização de PDF (PdfRendererProtocol) está disponível ou configurado."
             ) from exc
 
+    @one_cpf_check()
     def _build_member_display_map(self) -> dict[str, str]:
         """Constrói mapa member_id -> nome formatado diferenciando homônimos e exibindo [código interno]."""
         all_members = self._member_repo.list_all(include_inactive=True)
@@ -365,7 +396,7 @@ class ReportService:
         </table>
         """
 
-        rows_html = ""
+        rows_html: list[str] = []
         categories = {c.id: c.name for c in self._finance_repo.list_categories()}
         members = self._build_member_display_map()
 
@@ -376,7 +407,7 @@ class ReportService:
             type_str = cash_type_label(tx.transaction_type, tx.id in refund_ids)
             type_color = "#15803D" if tx.transaction_type == TransactionType.ENTRADA else "#B91C1C"
 
-            rows_html += f"""
+            rows_html.append(f"""
             <tr style="page-break-inside: avoid;">
                 <td style="padding: 5px; border-bottom: 1px solid #E2E8F0; font-size: 8.5pt; white-space: nowrap;">{format_date(tx.transaction_date)}</td>
                 <td style="padding: 5px; border-bottom: 1px solid #E2E8F0; font-size: 8.5pt; color: {type_color}; font-weight: bold; white-space: nowrap;">{type_str}</td>
@@ -385,25 +416,16 @@ class ReportService:
                 <td style="padding: 5px; border-bottom: 1px solid #E2E8F0; font-size: 8.5pt;">{mem_name}</td>
                 <td align="right" style="padding: 5px; border-bottom: 1px solid #E2E8F0; font-size: 8.5pt; font-weight: bold; white-space: nowrap;">{format_currency(tx.amount)}</td>
             </tr>
-            """
+            """)
 
-        table_html = f"""
-        <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse: collapse; font-family: sans-serif;">
-            <thead>
-                <tr style="background-color: #075E3B; color: #FFFFFF;">
-                    <th align="left" style="padding: 6px; font-size: 8.5pt;">Data</th>
-                    <th align="left" style="padding: 6px; font-size: 8.5pt;">Tipo</th>
-                    <th align="left" style="padding: 6px; font-size: 8.5pt;">Categoria</th>
-                    <th align="left" style="padding: 6px; font-size: 8.5pt;">Descrição</th>
-                    <th align="left" style="padding: 6px; font-size: 8.5pt;">Cooperado</th>
-                    <th align="right" style="padding: 6px; font-size: 8.5pt;">Valor (R$)</th>
-                </tr>
-            </thead>
-            <tbody>
-                {rows_html or '<tr><td colspan="6" align="center" style="padding: 12px; font-size: 9pt; color: #64748B;">Nenhum lançamento no período selecionado.</td></tr>'}
-            </tbody>
-        </table>
-        """
+        table_html = _long_table_html((
+            ("Data", "left", 10),
+            ("Tipo", "left", 11),
+            ("Categoria", "left", 17),
+            ("Descrição", "left", 28),
+            ("Cooperado", "left", 18),
+            ("Valor (R$)", "right", 16),
+        ), rows_html, "Nenhum lançamento no período selecionado.")
 
         full_html = header + cards_html + table_html + self._get_footer_signatures_html()
         return self.render_html_to_pdf(full_html, output_path)
@@ -540,7 +562,7 @@ class ReportService:
 
         products = {p.id: p.name for p in self._product_repo.list_all(include_inactive=True)}
 
-        rows_html = ""
+        rows_html: list[str] = []
         for r in records:
             p_name = html.escape(str(products.get(r.product_id, "Produto")), quote=True)
             m_name = html.escape(str(members.get(r.member_id, "Cooperado")), quote=True)
@@ -549,7 +571,7 @@ class ReportService:
                 format_currency(r.total_value) if r.total_value is not None else "Não informado"
             )
             r_unit_display = html.escape(r.unit, quote=True) if r.unit else "un."
-            rows_html += f"""
+            rows_html.append(f"""
             <tr>
                 <td style="padding: 5px; border-bottom: 1px solid #E2E8F0; font-size: 8.5pt;">{format_date(r.production_date)}</td>
                 <td style="padding: 5px; border-bottom: 1px solid #E2E8F0; font-size: 8.5pt;">{m_name}</td>
@@ -558,25 +580,16 @@ class ReportService:
                 <td align="right" style="padding: 5px; border-bottom: 1px solid #E2E8F0; font-size: 8.5pt;">{unit_price_str}</td>
                 <td align="right" style="padding: 5px; border-bottom: 1px solid #E2E8F0; font-size: 8.5pt; font-weight: bold;">{total_value_str}</td>
             </tr>
-            """
+            """)
 
-        table_html = f"""
-        <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse: collapse; font-family: sans-serif;">
-            <thead>
-                <tr style="background-color: #075E3B; color: #FFFFFF;">
-                    <th align="left" style="padding: 6px; font-size: 8.5pt;">Data</th>
-                    <th align="left" style="padding: 6px; font-size: 8.5pt;">Cooperado</th>
-                    <th align="left" style="padding: 6px; font-size: 8.5pt;">Produto</th>
-                    <th align="right" style="padding: 6px; font-size: 8.5pt;">Quantidade</th>
-                    <th align="right" style="padding: 6px; font-size: 8.5pt;">Preço Unit.</th>
-                    <th align="right" style="padding: 6px; font-size: 8.5pt;">Total (R$)</th>
-                </tr>
-            </thead>
-            <tbody>
-                {rows_html or '<tr><td colspan="6" align="center" style="padding: 12px; font-size: 9pt; color: #64748B;">Nenhum registro de produção encontrado.</td></tr>'}
-            </tbody>
-        </table>
-        """
+        table_html = _long_table_html((
+            ("Data", "left", 10),
+            ("Cooperado", "left", 28),
+            ("Produto", "left", 18),
+            ("Quantidade", "right", 15),
+            ("Preço Unit.", "right", 13),
+            ("Total (R$)", "right", 16),
+        ), rows_html, "Nenhum registro de produção encontrado.")
 
         full_html = header + summary_html + table_html + self._get_footer_signatures_html()
         return self.render_html_to_pdf(full_html, output_path)
@@ -1282,10 +1295,10 @@ class ReportService:
 
         s_headers = ["Data_Venda", "Tipo_Comprador", "Cultura", "Quantidade", "Unidade", "Preco_Unitario", "Subtotal_Item"]
         s_rows = []
+        items_by_sale = self._sale_repo.get_items_by_sale_ids([s.id for s in sales])
         for s in sales:
             b_type = buyers_map.get(s.buyer_id, "OUTRO")
-            items = self._sale_repo.get_items_by_sale_id(s.id)
-            for item in items:
+            for item in items_by_sale[s.id]:
                 prod_name = products_map.get(item.product_id, ("Outros", "", item.unit))[0]
                 s_rows.append([
                     s.sale_date.strftime(month),

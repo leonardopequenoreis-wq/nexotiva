@@ -119,6 +119,11 @@ Este arquivo resume, para quem usa o Nexotiva, o que muda em cada versão e o qu
 - Correção: os conflitos e as pendências da **Sincronização** mostram nomes em português, valores e datas no formato brasileiro e o nome do cooperado, do produto ou do comprador, em vez de códigos.
 - Correção: quando duas estações conferem a mesma entrega com quantidades diferentes, a decisão do conflito acerta também o estoque, em todas as estações. Antes, a entrega ficava certa e o saldo do produto podia ficar diferente em cada uma. O acerto aparece na auditoria.
 - Correção: a conferência feita num posto e o estorno feito na estação principal, recebidos no mesmo pacote por outro posto, deixam de ser recusados.
+- **Vendas** começa mostrando o ano atual, e **Títulos**, o que está em aberto de qualquer ano mais o que é do ano atual. O novo filtro **Período** mostra todo o histórico. Em **Vendas**, uma linha avisa quantas vendas antigas ficaram fora da lista e quantas ainda têm valor a receber ou pagamento a conferir.
+- **Financeiro**, **Vendas** e **Estoque** abrem mais rápido: cada aba é lida quando é aberta, e não todas de uma vez.
+- O demonstrativo financeiro e o relatório de produção em PDF saem em menos tempo quando o período tem muitos lançamentos. Nas listas longas, o cabeçalho da tabela se repete de tempos em tempos.
+- A base de pesquisa em Excel e as listas com CPF fazem menos consultas ao banco.
+- Correção: **Backup Rápido** e a espera depois de várias senhas erradas não travam mais a janela.
 
 ## [0.9.4] — dezembro de 2026
 

@@ -546,6 +546,15 @@ class SaleDTO:
     overpaid_amount: Decimal = field(default_factory=lambda: Decimal("0.00"))
 
     @property
+    def is_receivable(self) -> bool:
+        """Venda válida que ainda tem dinheiro a receber."""
+        return (
+            self.status != SaleStatus.CANCELLED
+            and self.total_amount > Decimal("0.00")
+            and self.payment_status in (PaymentStatus.PENDING, PaymentStatus.PARTIALLY_PAID, PaymentStatus.OVERDUE)
+        )
+
+    @property
     def payment_alert(self) -> str | None:
         """Texto curto dos alertas de conferência, ou None quando não há o que conferir."""
         return code_labels.sale_payment_alert(self.review_flags, self.overpaid_amount)

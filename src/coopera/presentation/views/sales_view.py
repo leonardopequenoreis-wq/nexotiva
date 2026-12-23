@@ -3,6 +3,7 @@
 
 """Visão de Comercialização, Vendas e Gestão de Compradores (v0.3)."""
 
+from collections.abc import Callable
 from datetime import date
 from decimal import Decimal
 
@@ -45,7 +46,9 @@ from coopera.domain.value_objects import PaymentMethod, PaymentStatus, Permissio
 from coopera.presentation.components.action_state import set_action_state
 from coopera.presentation.components.brand_logo import load_sidebar_icon
 from coopera.presentation.components.date_field import DateField, dates_are_valid
+from coopera.presentation.components.lazy_tabs import LazyTabs
 from coopera.presentation.components.money_date import guard_money_date
+from coopera.presentation.components.period_combo import ALL_HISTORY, PeriodCombo
 from coopera.presentation.components.responsive_layout import (
     keep_rows_visible,
     scrollable_page_layout,
@@ -70,7 +73,7 @@ from coopera.presentation.dialogs.sale_payments_dialog import SalePaymentsDialog
 from coopera.presentation.styles.palette import palette
 from coopera.presentation.views.commercial_operations_panel import CommercialOperationsPanel
 from coopera.presentation.views.contracts_supply_panel import ContractsSupplyPanel
-from coopera.utils.formatting import format_currency
+from coopera.utils.formatting import format_currency, plural
 from coopera.utils.validators import parse_decimal
 
 
@@ -136,6 +139,7 @@ class SalesView(QWidget):
         self.commercial_panel: CommercialOperationsPanel | None = None
         self.contracts_panel: ContractsSupplyPanel | None = None
         self.tabs: QTabWidget | None = None
+        self._lazy: LazyTabs | None = None
         self.current_sales: list[SaleDTO] = []
         self._can_write: bool = False
         self._init_ui()
@@ -161,7 +165,7 @@ class SalesView(QWidget):
             layout = outer_layout
 
         # Linha 1: Filtro de Comprador
-        filter_bar = QHBoxLayout()
+        filter_bar = WrappingBar()
         filter_bar.setSpacing(8)
         buyer_lbl = QLabel("Comprador:")
         buyer_lbl.setStyleSheet(f"font-weight: 600; color: {palette.text_primary};")
@@ -173,6 +177,14 @@ class SalesView(QWidget):
         self.buyer_filter_combo.currentIndexChanged.connect(self._load_data)
         buyer_lbl.setBuddy(self.buyer_filter_combo)
         filter_bar.addWidget(self.buyer_filter_combo, 1)
+
+        period_lbl = QLabel("Período:")
+        period_lbl.setStyleSheet(f"font-weight: 600; color: {palette.text_primary}; margin-left: 8px;")
+        filter_bar.addWidget(period_lbl)
+        self.period_combo = PeriodCombo("Período das vendas")
+        self.period_combo.currentIndexChanged.connect(self._load_data)
+        period_lbl.setBuddy(self.period_combo)
+        filter_bar.addWidget(self.period_combo)
 
         payment_lbl = QLabel("Pagamento:")
         payment_lbl.setStyleSheet(f"font-weight: 600; color: {palette.text_primary}; margin-left: 8px;")
@@ -198,6 +210,13 @@ class SalesView(QWidget):
 
         filter_bar.addStretch(1)
         layout.addLayout(filter_bar)
+
+        # O período esconde vendas antigas: a tela diz quantas, para ninguém achar que sumiram.
+        self.older_sales_note = QLabel()
+        self.older_sales_note.setWordWrap(True)
+        self.older_sales_note.setStyleSheet(f"color: {palette.text_secondary}; font-size: 12px;")
+        self.older_sales_note.setVisible(False)
+        layout.addWidget(self.older_sales_note)
 
         # Linha 2: Ações (evita esmagamento em 980x620)
         action_bar = WrappingBar()
@@ -254,12 +273,14 @@ class SalesView(QWidget):
         self.card_sales_count = StatCard(
             title="VENDAS REALIZADAS",
             value="0",
+            subtitle="No ano atual",
             icon="sales",
             border_color="#059669",
         )
         self.card_total_revenue = StatCard(
             title="FATURAMENTO TOTAL",
             value="R$ 0,00",
+            subtitle="No ano atual",
             icon="finance",
             border_color="#0B5FA5",
         )
@@ -338,11 +359,21 @@ class SalesView(QWidget):
                 )
                 self.tabs.addTab(self.contracts_panel, "Contratos && Oferta")
             outer_layout.addWidget(self.tabs)
+            loaders: dict[QWidget, Callable[[], object]] = {
+                sales_tab: self._refresh_sales, self.commercial_panel: self.commercial_panel.refresh,
+            }
+            if self.contracts_panel is not None:
+                loaders[self.contracts_panel] = self.contracts_panel.refresh
+            self._lazy = LazyTabs(self, self.tabs, loaders)
 
     def reset_session(self) -> None:
         """Limpa filtros, abas internas, tabela e subpainéis ao encerrar ou trocar sessão."""
+        if self._lazy is not None:
+            self._lazy.forget()
         if self.tabs is not None and self.tabs.count() > 0:
             self.tabs.setCurrentIndex(0)
+        self.period_combo.choose_silently(all_history=False)
+        self.older_sales_note.setVisible(False)
         self.buyer_filter_combo.blockSignals(True)
         self.payment_filter_combo.blockSignals(True)
         try:
@@ -378,16 +409,23 @@ class SalesView(QWidget):
 
     def clear_unread(self) -> None:
         self.current_sales = []
+        self.older_sales_note.setVisible(False)
         self.empty_sales.setVisible(False)
         self._update_action_buttons()
 
     @reads_screen
     def refresh(self) -> None:
-        """Atualiza listas, opções e tabela."""
+        """Atualiza a aba à vista; as outras são lidas quando abertas."""
         self._can_write = SessionContext.has_permission(Permission.SALES_WRITE)
         no_profile = "Seu perfil de acesso não permite esta ação."
         set_action_state(self.btn_buyers, self._can_write, no_profile)
         set_action_state(self.btn_new_sale, self._can_write, no_profile)
+        if self._lazy is None:
+            self._refresh_sales()
+        else:
+            self._lazy.refresh()
+
+    def _refresh_sales(self) -> bool:
         # Atualizar combo de compradores
         current_data = self.buyer_filter_combo.currentData()
         self.buyer_filter_combo.blockSignals(True)
@@ -403,37 +441,24 @@ class SalesView(QWidget):
             self.buyer_filter_combo.setCurrentIndex(idx)
         self.buyer_filter_combo.blockSignals(False)
 
-        self._load_data()
-        if self.commercial_panel is not None:
-            self.commercial_panel.refresh()
-        if self.contracts_panel is not None:
-            self.contracts_panel.refresh()
+        return self._load_data()
 
     @reads_screen
     def _load_data(self) -> None:
         buyer_id = self.buyer_filter_combo.currentData()
+        since = self.period_combo.start()
 
         if buyer_id:
-            sales = self.sale_service.list_sales_by_buyer(buyer_id)
+            sales = self.sale_service.list_sales_by_buyer(buyer_id, since=since)
         else:
-            sales = self.sale_service.list_sales(include_cancelled=True)
-
+            sales = self.sale_service.list_sales(include_cancelled=True, since=since)
         payment_filter = self.payment_filter_combo.currentData()
-        if payment_filter == "receivable":
-            sales = [
-                s
-                for s in sales
-                if s.status != SaleStatus.CANCELLED
-                and s.total_amount > Decimal("0.00")
-                and s.payment_status in (PaymentStatus.PENDING, PaymentStatus.PARTIALLY_PAID, PaymentStatus.OVERDUE)
-            ]
-        elif payment_filter in PaymentStatus._value2member_map_:
-            target_status = PaymentStatus(payment_filter)
-            sales = [s for s in sales if s.payment_status == target_status]
+        sales = self._with_payment(sales, payment_filter)
+        older = self._show_older_sales(since, buyer_id, payment_filter)
 
         self.empty_sales.setText(
             "Nenhuma venda encontrada para os filtros selecionados."
-            if (buyer_id or payment_filter is not None)
+            if (buyer_id or payment_filter is not None or older)
             else "Nenhuma venda registrada."
         )
         self.empty_sales.setVisible(not sales)
@@ -445,9 +470,42 @@ class SalesView(QWidget):
         total_rev = sum((s.total_amount for s in valid_sales), Decimal("0.00"))
         buyers_count = len(self.buyer_service.list_buyers(include_inactive=False))
 
-        self.card_sales_count.set_value(str(len(valid_sales)))
-        self.card_total_revenue.set_value(format_currency(total_rev))
+        period = "Em todo o histórico" if since is None else f"No ano de {since.year}"
+        self.card_sales_count.set_value(str(len(valid_sales)), period)
+        self.card_total_revenue.set_value(format_currency(total_rev), period)
         self.card_active_buyers.set_value(str(buyers_count))
+
+    @staticmethod
+    def _with_payment(sales: list[SaleDTO], payment_filter: str | None) -> list[SaleDTO]:
+        """Aplica o filtro Pagamento; vale igual para a lista e para o aviso das vendas antigas."""
+        if payment_filter == "receivable":
+            return [s for s in sales if s.is_receivable]
+        if payment_filter in PaymentStatus._value2member_map_:
+            return [s for s in sales if s.payment_status == PaymentStatus(payment_filter)]
+        return sales
+
+    def _show_older_sales(self, since: date | None, buyer_id: str | None, payment_filter: str | None) -> int:
+        """Avisa das vendas que o período deixou de fora, e de quantas ainda pedem alguma providência."""
+        self.older_sales_note.setVisible(False)
+        if since is None:
+            return 0
+        older = self._with_payment(self.sale_service.list_sales_before(since, buyer_id), payment_filter)
+        if older:
+            total = len(older)
+            receivable = sum(s.is_receivable for s in older)
+            to_check = sum(s.payment_alert is not None for s in older)  # recebida a mais, cancelada com baixa...
+            pending = [f"{receivable} ainda a receber"] if receivable else []
+            if to_check:
+                pending.append(f"{to_check} com pagamento a conferir")
+            details = f": {' e '.join(pending)}" if pending else ""
+            self.older_sales_note.setText(
+                f"{total} {plural(total, 'venda anterior', 'vendas anteriores')} a {since:%d/%m/%Y} fora desta "
+                f'lista{details}. Para ver, escolha "{ALL_HISTORY}" em Período.'
+            )
+            color = palette.expense_red if to_check else palette.text_secondary
+            self.older_sales_note.setStyleSheet(f"color: {color}; font-size: 12px;")
+            self.older_sales_note.setVisible(True)
+        return len(older)
 
     def _populate_table(self, sales: list[SaleDTO]) -> None:
         self.table.setUpdatesEnabled(False)
@@ -831,6 +889,10 @@ class SalesView(QWidget):
                     if dialog.in_parts_check.isChecked()
                     else "Venda confirmada e estoque baixado com sucesso!",
                 )
+                since = self.period_combo.start()
+                if since is not None and dialog.get_create_dto().sale_date < since:
+                    # Venda com data antiga: sem isto ela não apareceria e poderia ser lançada de novo.
+                    self.period_combo.choose_silently(all_history=True)
                 refresh_after_save(self, self.refresh)
                 break
 

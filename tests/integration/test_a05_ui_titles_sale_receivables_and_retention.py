@@ -268,6 +268,7 @@ def test_reverse_retention_button_hidden_without_service_and_disabled_for_reader
 
 
 def _status_cell(view, assessment_id):
+    view.tabs.setCurrentWidget(view.contribution_panel)
     table = view.contribution_panel.assessments_table
     rows = [r for r in range(table.rowCount())
             if any(table.item(r, c) is not None and table.item(r, c).text() == "R$ 150,00"
@@ -288,6 +289,7 @@ def test_contribution_tab_follows_retention_and_reversal_from_titles(db_session,
     assert _status_cell(view, a.id) == "Calculada"
 
     monkeypatch.setattr(tp.RetainContributionDialog, "exec", lambda self: (self._on_save(), self.result())[1])
+    view.tabs.setCurrentWidget(view.titles_panel)
     _select_title(view.titles_panel, payable.id)
     view.titles_panel.open_retain_dialog()
     assert _status_cell(view, a.id) == "Retida"  # sem clicar em Atualizar
@@ -298,6 +300,7 @@ def test_contribution_tab_follows_retention_and_reversal_from_titles(db_session,
         return self.result()
 
     monkeypatch.setattr(tp.ReverseRetentionDialog, "exec", _reverse_exec)
+    view.tabs.setCurrentWidget(view.titles_panel)
     _select_title(view.titles_panel, payable.id)
     view.titles_panel.open_reverse_retention_dialog()
     assert _status_cell(view, a.id) == "Calculada"

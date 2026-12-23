@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEventLoop, Qt, QTimer
 from PySide6.QtWidgets import (
     QDialog,
     QLabel,
@@ -36,6 +36,7 @@ class LoginDialog(QDialog):
         t = ACTIVE_THEME.typography
         self.auth_service = auth_service or AuthService()
         self.authenticated_user: UserDTO | None = None
+        self._waiting = False
 
         self.setWindowTitle("Acesso ao Sistema")
         self.setStyleSheet(f"QDialog {{ background-color: {c.bg_card}; }}")
@@ -151,7 +152,32 @@ class LoginDialog(QDialog):
             f"QLineEdit:focus {{ border: 2px solid {c.border_focus}; }}"
         )
 
+    def _wait(self, seconds: float) -> None:
+        """Espera depois de várias senhas erradas, com a janela respondendo e sem aceitar outra tentativa."""
+        controls = (self.input_username, self.input_password, self.btn_login, self.btn_exit)
+        label = self.btn_login.text()
+        self._waiting = True
+        for control in controls:
+            control.setEnabled(False)
+        self.btn_login.setText("Aguarde...")
+        pause = QEventLoop()
+        QTimer.singleShot(int(seconds * 1000), pause.quit)
+        try:
+            pause.exec()
+        finally:
+            self._waiting = False
+            self.btn_login.setText(label)
+            for control in controls:
+                control.setEnabled(True)
+
+    def reject(self) -> None:
+        # Fechar no meio da espera deixaria a conferência da senha terminar com a janela já fechada.
+        if not self._waiting:
+            super().reject()
+
     def _handle_login(self) -> None:
+        if self._waiting:
+            return
         username = self.input_username.text().strip()
         password = self.input_password.text()
 
@@ -166,7 +192,7 @@ class LoginDialog(QDialog):
             return
 
         try:
-            user_dto = self.auth_service.login(username=username, password=password)
+            user_dto = self.auth_service.login(username=username, password=password, wait=self._wait)
             self.authenticated_user = user_dto
 
             if user_dto.must_change_password:
@@ -199,6 +225,7 @@ class LoginDialog(QDialog):
                 "Acesso Bloqueado",
                 f"{lock_err}\nPor motivos de segurança, aguarde o tempo indicado antes de tentar novamente.",
             )
+            self.input_password.setFocus()  # a espera desligou os campos e tirou o foco
         except Exception:
             SessionContext.clear()
             self.authenticated_user = None
