@@ -112,7 +112,7 @@ def test_approved_conditional_and_revised_lots_still_fix(db_session):
     assert _fix(svcs, member, product, auth_id=auth.id).custody_authorization_id == auth.id
 
 
-def test_rejected_lot_does_not_block_another_lot_or_plain_fixation(db_session):
+def test_rejected_lot_does_not_block_another_lot(db_session):
     svcs, member, product = _setup()
     bad = _receive(svcs, member, product, day=1)
     good = _receive(svcs, member, product, day=2)
@@ -121,8 +121,6 @@ def test_rejected_lot_does_not_block_another_lot_or_plain_fixation(db_session):
     assert _fix(svcs, member, product, receiving_id=good).receiving_id == good
     good_auth = _authorize(svcs, member, product, receiving_id=good)
     assert _fix(svcs, member, product, auth_id=good_auth.id).custody_authorization_id == good_auth.id
-    plain = _fix(svcs, member, product)
-    assert plain.receiving_id is None and plain.custody_authorization_id is None
 
 
 def test_receiving_of_another_member_is_refused(db_session):

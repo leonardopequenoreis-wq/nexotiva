@@ -37,6 +37,7 @@ from coopera.domain.value_objects import (
     TitleType,
     UserRole,
 )
+from tests.integration.goods import delivered
 
 Q = Decimal
 DAY = date(2026, 12, 10)
@@ -66,6 +67,7 @@ def _payable(svcs, member, product, qty="200.000", price="10.00"):
     fx = svcs.price_fixation_service.create_fixation(PriceFixationCreateDTO(
         command_id=str(uuid4()), member_id=member.id, product_id=product.id, fixation_date=DAY,
         fixed_quantity=Q(qty), unit_price=Q(price), unit="kg", reference_document="Acerto A05",
+        receiving_id=delivered(svcs, member.id, product.id, qty, DAY),
     ))
     return svcs.title_service.get_title(fx.payable_title_id)
 

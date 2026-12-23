@@ -80,7 +80,7 @@ Controla o produto que chega para a cooperativa guardar, conferir ou vender.
 - A aba **Coleta & Expedição** cuida dos pontos de coleta e do transporte.
 - A aba **Qualidade** guarda as análises de qualidade.
 - A aba **Posição em custódia** mostra quanto de cada produto está guardado e de quem é. O que já foi liberado para venda sai desse número; pare o mouse sobre o saldo para ver quanto foi aceito e quanto foi liberado. Se aparecer o aviso **Confira a custódia**, a soma dos cooperados não bate com o estoque: veja as liberações em **Estoque → Custódia**. Quem usa mais de um computador deve liberar e estornar sempre no mesmo: a autorização de liberação não vai para os outros, e o limite por cooperado não a enxerga lá.
-- **Estornar** devolve a entrega inteira. Se parte dela já foi liberada para venda, o sistema pede para revogar a liberação antes, em **Estoque → Custódia**.
+- **Estornar** devolve a entrega inteira. Se parte dela já foi liberada para venda, o sistema pede para revogar a liberação antes, em **Estoque → Custódia**. Se a entrega tem preço fixado com pagamento em aberto, cancele antes o título em **Financeiro → Títulos**.
 
 ### Análise Gerencial
 
@@ -121,6 +121,8 @@ Vendas da cooperativa e os recebimentos de cada venda.
 - **Pagamento** registra um recebimento total ou parcial de uma venda em aberto. Para quem tem acesso ao Financeiro, a opção **Lançar entrada automaticamente no Financeiro** já vem marcada.
 - **Baixas** mostra todos os recebimentos da venda. É ali que um recebimento lançado por engano é **estornado**.
 - **Entregas** registra entregas parciais, o aceite do comprador e devoluções. Registre o aceite antes da devolução: a parte recusada volta ao estoque em **Destino da Recusa**.
+  - **Origem do Produto** diz de qual cooperado veio o que foi vendido, e é sobre isso que a contribuição é calculada. O sistema só aceita os quilos que o cooperado liberou e que ainda não são origem de outra venda: a lista de provas mostra quanto sobra de cada liberação. Informe antes da primeira entrega.
+  - Se a origem foi informada por engano, selecione-a e clique em **Retirar Origem**, com o motivo. O que o comprador já aceitou continua valendo. Depois da primeira entrega, só Gestor ou Administrador pode retirar, e não dá mais para informar outra.
   - **Desfazer Aceite** é só para Gestor ou Administrador e pede o motivo. O contrato deixa de contar a entrega, e a contribuição que nasceu dela é cancelada. O estoque não muda, porque o produto continua com o comprador. Depois, registre o aceite certo ou cancele a venda. Se a contribuição já foi cobrada ou retida, desfaça antes a cobrança em **Financeiro → Títulos**.
 - **Cancelar Venda** devolve ao estoque o que ainda está com o comprador; o que já voltou por devolução ou recusa não entra de novo. Se a venda já tem recebimento registrado (inclusive a baixa do total de uma venda **Pago Integralmente**), o cancelamento fica bloqueado: peça a um Gestor ou Administrador para estornar as baixas em **Baixas** e depois cancele. Depois que o comprador aceita uma entrega que conta em contrato ou gerou contribuição, é preciso primeiro **Desfazer Aceite**, em **Entregas**.
 - Quando a coluna de pagamento mostra **Conferir** em vermelho, pare o mouse sobre ela para ver o motivo, por exemplo "Recebido a mais" ou "Venda cancelada com recebimento registrado". Resolva em **Baixas**.
@@ -140,7 +142,7 @@ Saldo de cada produto.
   - Produto estragado é **Perda**. O **Ajuste (Saída / Falta)** corrige a quantidade que chegou; com ele, o custo se divide pelo que restou.
 - A aba **Entradas e saídas** mostra cada movimento: **+** é entrada e **-** é saída.
 - As abas **Custódia** e **Reservas** mostram o produto de terceiros guardado e o produto reservado para contratos.
-- Na aba **Custódia**, **+ Autorizar Liberação** passa o produto guardado em nome do cooperado para o estoque da cooperativa, que pode ser vendido. Se já houver preço fixado com pagamento em aberto, a liberação só pode ser revogada depois de cancelar o título em **Financeiro → Títulos**.
+- Na aba **Custódia**, **+ Autorizar Liberação** passa o produto guardado em nome do cooperado para o estoque da cooperativa, que pode ser vendido. Se já houver preço fixado com pagamento em aberto, a liberação só pode ser revogada depois de cancelar o título em **Financeiro → Títulos**. A liberação que já é origem de uma venda também não pode ser revogada: retire antes a origem em **Vendas → Entregas → Origem do Produto**.
 - Produto inativo que ainda tem saldo continua na lista, marcado como inativo.
 
 ### Custos de Produção

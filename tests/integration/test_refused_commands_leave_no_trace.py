@@ -113,7 +113,7 @@ def w(test_engine):
     schedule = s.logistics_service.create_schedule(schedule_dto)
     off_schedule = s.logistics_service.create_schedule(schedule_dto)
     s.logistics_service.cancel_schedule(off_schedule.id, "Chuva")
-    fixation_dto = d.PriceFixationCreateDTO(cmd(), member.id, cocoa.id, DAY, D("10"), D("9"))
+    fixation_dto = d.PriceFixationCreateDTO(cmd(), member.id, cocoa.id, DAY, D("10"), D("9"), receiving_id=receipt.receipt_id)
     fixation = s.price_fixation_service.create_fixation(fixation_dto)
     reservation_dto = d.StockReservationCreateDTO(cmd(), cocoa.id, D("5"))
     reservation = s.stock_reservation_service.create_reservation(reservation_dto)
@@ -219,7 +219,8 @@ CASES: dict[str, list] = {
         ("fixar preço zero", lambda w: w.s.price_fixation_service.create_fixation(_change(w.fixation_dto, command_id=cmd(), unit_price=D("0"))), "O preço unitário fixado deve ser maior que zero."),
         ("fixar para cooperado inexistente", lambda w: w.s.price_fixation_service.create_fixation(_change(w.fixation_dto, command_id=cmd(), member_id=NONE)), "Cooperado não encontrado para fixação de preço."),
         ("fixar produto inexistente", lambda w: w.s.price_fixation_service.create_fixation(_change(w.fixation_dto, command_id=cmd(), product_id=NONE)), "Produto não encontrado para fixação de preço."),
-        ("fixar acima da liberação", lambda w: w.s.price_fixation_service.create_fixation(_change(w.fixation_dto, command_id=cmd(), fixed_quantity=D("1500"), custody_authorization_id=w.active_auth.id)), "A quantidade fixada (1.500,0 kg) excede o saldo disponível da autorização (600,0 kg)."),
+        ("fixar sem entrega nem liberação", lambda w: w.s.price_fixation_service.create_fixation(_change(w.fixation_dto, command_id=cmd(), receiving_id=None)), "Informe a liberação de custódia ou a entrega que terá o preço fixado."),
+        ("fixar acima da liberação", lambda w: w.s.price_fixation_service.create_fixation(_change(w.fixation_dto, command_id=cmd(), fixed_quantity=D("1500"), receiving_id=None, custody_authorization_id=w.active_auth.id)), "A quantidade fixada (1.500,0 kg) excede o saldo disponível da autorização (600,0 kg)."),
         ("fixar com liberação inexistente", lambda w: w.s.price_fixation_service.create_fixation(_change(w.fixation_dto, command_id=cmd(), custody_authorization_id=NONE)), "Autorização de custódia não encontrada."),
         ("fixar com liberação revogada", lambda w: w.s.price_fixation_service.create_fixation(_change(w.fixation_dto, command_id=cmd(), custody_authorization_id=w.revoked.id)), "A autorização de custódia não está ativa."),
         ("cancelar fixação sem motivo", lambda w: w.s.price_fixation_service.cancel_fixation(w.fixation.id, "x"), "Informe um motivo com pelo menos 3 caracteres para cancelar a fixação."),

@@ -44,6 +44,7 @@ _AUDIT_FIELD_LABELS: dict[str, str] = {
     "default_unit": "Unidade padrão",
     "unit": "Unidade",
     "quantity": "Quantidade",
+    "previous_quantity": "Quantidade anterior",
     "unit_price": "Preço unitário",
     "total_value": "Valor total",
     "total_amount": "Valor total",

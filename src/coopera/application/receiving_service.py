@@ -15,6 +15,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from coopera.application.export_service import ExportService, validate_safe_export_path
+from coopera.application.fixation_rules import (
+    end_fixations,
+    fixations_of_receiving,
+    fixed_quantity_of_member,
+)
 from coopera.application.ports.pdf_renderer import PdfRendererProtocol
 from coopera.application.receiving_contracts import (
     CustodyDifferenceDTO,
@@ -447,6 +452,18 @@ class ReceivingService:
                 raise ValidationError("O identificador já pertence a outro estorno.")
             accepted_to_reverse = row.accepted_quantity or Decimal("0.000")
             self._ensure_reversible(repo, row, accepted_to_reverse)
+            # R33 (23/12/2026): a dívida do preço fixado ficava de pé depois de estornada a entrega.
+            end_fixations(
+                session,
+                fixations_of_receiving(session, row.id),
+                subject="Esta entrega",
+                then="estorne",
+                note=f"Entrega estornada: {reason}",
+                audit_repo=AuditRepository(session=session),
+                user=SessionContext.get_current_username(),
+                user_id=SessionContext.get_current_user_id(),
+            )
+            self._ensure_prices_still_covered(repo, row, accepted_to_reverse)
             lot_id = self._dto(row).lot_id
             repo.change_receipt(
                 row,
@@ -506,6 +523,26 @@ class ReceivingService:
                 f"Esta entrega não pode ser estornada: o estoque em custódia deste produto "
                 f"({format_quantity(in_stock, row.unit)}) é menor que a entrega "
                 f"({format_quantity(accepted, row.unit)}). Confira as liberações em Estoque → Custódia."
+            )
+
+    @staticmethod
+    def _ensure_prices_still_covered(repo: ReceivingRepository, row: ReceivingModel, accepted: Decimal) -> None:
+        """R33 (23/12/2026): o preço pode ter sido fixado sobre outra entrega ou liberação do mesmo produto.
+
+        Fórmula: falta = fixado - (entregue - esta entrega). Base antiga que já tinha falta não piora por isso.
+        """
+        repo.session.flush()  # os preços sem dívida desta entrega acabaram de cair
+        zero = Decimal("0.000")
+        lots = repo.accepted_lots(member_id=row.member_id, product_id=row.product_id)
+        delivered = sum((Decimal(str(lot.accepted)) for lot in lots), zero)
+        fixed = fixed_quantity_of_member(repo.session, row.member_id, row.product_id)
+        missing = max(zero, fixed - (delivered - accepted))
+        if missing > max(zero, fixed - delivered):
+            raise ValidationError(
+                f"Esta entrega não pode ser estornada: o cooperado tem {format_quantity(fixed, row.unit)} deste "
+                f"produto com preço fixado, e sem ela ficariam só {format_quantity(delivered - accepted, row.unit)} "
+                "entregues. Cancele antes o título do preço fixado em Financeiro, na aba Títulos, ou revogue a "
+                "liberação dele em Estoque → Custódia."
             )
 
     def same_day_deliveries(

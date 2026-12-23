@@ -44,6 +44,7 @@ from coopera.domain.value_objects import (
 from coopera.presentation.dialogs.sale_deliveries_dialog import SaleDeliveriesDialog
 from coopera.presentation.views.commercial_operations_panel import CommercialOperationsPanel
 from coopera.presentation.views.titles_panel import TitlesPanel
+from tests.integration.goods import delivered
 
 Q = Decimal
 TODAY = date.today()
@@ -91,6 +92,7 @@ def test_fixation_title_description_uses_brazilian_format(db_session):
     fx = svcs.price_fixation_service.create_fixation(PriceFixationCreateDTO(
         command_id=str(uuid4()), member_id=member.id, product_id=product.id, fixation_date=TODAY,
         fixed_quantity=Q("1200.000"), unit_price=Q("10.50"), unit="kg",
+        receiving_id=delivered(svcs, member.id, product.id, 1200, TODAY),
     ))
     t = svcs.title_service.get_title(fx.payable_title_id)
     assert t.description == "Fixação de preço: Cacau (1.200,0 kg × R$ 10,50)"
@@ -101,6 +103,7 @@ def test_list_footers_show_the_count(db_session):
     svcs.price_fixation_service.create_fixation(PriceFixationCreateDTO(
         command_id=str(uuid4()), member_id=member.id, product_id=product.id, fixation_date=TODAY,
         fixed_quantity=Q("10.000"), unit_price=Q("10.00"), unit="kg",
+        receiving_id=delivered(svcs, member.id, product.id, 10, TODAY),
     ))
     titles = TitlesPanel(svcs.title_service, svcs.member_service)
     titles.refresh()

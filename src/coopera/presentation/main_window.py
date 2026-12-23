@@ -192,8 +192,6 @@ class MainWindow(QMainWindow):
             contract_supply_service=self.contract_supply_service,
             contract_fulfillment_service=self.contract_fulfillment_service,
             automatic_contribution_service=self.automatic_contribution_service,
-            custody_authorization_service=self.custody_authorization_service,
-            price_fixation_service=self.price_fixation_service,
         )
         self.view_inventory = InventoryView(
             self.inventory_service,

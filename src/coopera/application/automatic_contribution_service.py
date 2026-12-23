@@ -41,9 +41,11 @@ from coopera.application.dtos import (
     CommercialOperationDeliveryCreateDTO,
     CommercialOperationDeliveryDTO,
     ContributionPreviewDTO,
+    OriginProofDTO,
     SaleItemOriginDTO,
     SaleItemOriginStatusDTO,
 )
+from coopera.application.origin_rules import OriginBalance, origin_balance
 from coopera.application.session_context import SessionContext
 from coopera.application.sync.local_mutation_coordinator import LocalSyncMutationCoordinator
 from coopera.domain.entities import utc_now
@@ -251,8 +253,10 @@ def assess_sale_delivery_acceptance(
     end = start + accepted
     cursor = ZERO_QTY
     for origin in origins:
-        o_start, o_end = cursor, cursor + _q3(origin.quantity)
-        cursor = o_end
+        o_start = cursor
+        cursor += _q3(origin.quantity)
+        # R3 (23/12/2026): a faixa continua ocupada, mas o que não está liberado não gera contribuição.
+        o_end = o_start + origin_balance(s, origin.member_id, item.product_id).covered(origin.id)
         share = min(end, o_end) - max(start, o_start)
         if share <= ZERO_QTY:
             continue
@@ -359,14 +363,12 @@ class AutomaticContributionService:
                 coordinator = LocalSyncMutationCoordinator(session=s)
                 coordinator.acquire_begin_immediate()
                 prior = s.execute(
-                    select(SaleItemMemberOriginModel).where(
-                        SaleItemMemberOriginModel.command_id == cmd_id,
-                        SaleItemMemberOriginModel.deleted_at.is_(None),
-                    )
+                    select(SaleItemMemberOriginModel).where(SaleItemMemberOriginModel.command_id == cmd_id)
                 ).scalar_one_or_none()
                 if prior is not None:
                     if (
-                        prior.sale_item_id != sale_item_id
+                        prior.deleted_at is not None
+                        or prior.sale_item_id != sale_item_id
                         or prior.member_id != member_id
                         or _q3(prior.quantity) != qty
                     ):
@@ -392,6 +394,7 @@ class AutomaticContributionService:
                         raise ValidationError("A autorização de custódia é de outro produto.")
                     if auth.status != CustodyAuthorizationStatus.ACTIVE.value:
                         raise ValidationError("A autorização de custódia não está ativa.")
+                fix = None
                 if price_fixation_id:
                     fix = s.get(PriceFixationModel, price_fixation_id)
                     if fix is None or fix.deleted_at is not None:
@@ -419,6 +422,7 @@ class AutomaticContributionService:
                         f"A origem informada excede o item de venda: já há {format_quantity(used, item.unit)} "
                         f"de {format_quantity(item_qty, item.unit)} com origem registrada."
                     )
+                self._ensure_proof_covers(s, item, member, qty, custody_authorization_id, fix)
                 now = utc_now()
                 row = SaleItemMemberOriginModel(
                     id=str(uuid4()),
@@ -455,6 +459,147 @@ class AutomaticContributionService:
                 s.rollback()
                 raise
 
+    @staticmethod
+    def _left_in_fixation(balance: OriginBalance, fix: PriceFixationModel) -> Decimal:
+        """Sobra do preço fixado: min(fixado - já informado, sobra da liberação dele)."""
+        left = max(ZERO_QTY, _q3(fix.fixed_quantity) - balance.used_by_fixation.get(fix.id, ZERO_QTY))
+        if fix.custody_authorization_id:
+            left = min(left, balance.left_in_release(fix.custody_authorization_id))
+        return left
+
+    @classmethod
+    def _ensure_proof_covers(
+        cls,
+        s: Session,
+        item: SaleItemModel,
+        member: MemberModel,
+        qty: Decimal,
+        authorization_id: str | None,
+        fix: PriceFixationModel | None,
+    ) -> None:
+        """R1, R2 e R5 (23/12/2026): a mesma mercadoria não pode ser origem de mais quilos do que ela tem."""
+        balance = origin_balance(s, member.id, item.product_id)
+
+        def ensure(left: Decimal, total: Decimal, where: str) -> None:
+            if qty > left:
+                rest = " O restante já foi informado como origem." if left < total else ""
+                raise ValidationError(
+                    f"Não é possível informar {format_quantity(qty, item.unit)}: {where} sobram "
+                    f"{format_quantity(left, item.unit)} de {format_quantity(total, item.unit)}.{rest}"
+                )
+
+        if fix is not None:
+            if authorization_id and fix.custody_authorization_id != authorization_id:
+                raise ValidationError("O preço fixado não é desta liberação. Escolha só uma das duas provas.")
+            ensure(cls._left_in_fixation(balance, fix), _q3(fix.fixed_quantity), "neste preço fixado")
+        elif authorization_id:
+            total = balance.released.get(authorization_id, ZERO_QTY)
+            ensure(balance.left_in_release(authorization_id), total, "nesta liberação")
+        if qty > balance.free:
+            raise ValidationError(
+                f"Não é possível informar {format_quantity(qty, item.unit)}: {member.name} tem só o que foi "
+                f"liberado para venda, e sobram {format_quantity(balance.free, item.unit)} liberados deste produto. "
+                "Libere em Estoque → Custódia e tente de novo."
+            )
+
+    def list_origin_proofs(self, *, member_id: str, product_id: str) -> list[OriginProofDTO]:
+        """Liberações e preços fixados do cooperado que ainda podem provar a origem, com o que sobra."""
+        SessionContext.require_any_permission(Permission.SALES_READ, Permission.FINANCE_READ)
+        with self._create_session() as s:
+            balance = origin_balance(s, member_id, product_id)
+            releases = s.execute(
+                select(CustodyAuthorizationModel)
+                .where(CustodyAuthorizationModel.id.in_(balance.released))
+                .order_by(CustodyAuthorizationModel.authorization_date, CustodyAuthorizationModel.created_at)
+            ).scalars()
+            fixations = s.execute(
+                select(PriceFixationModel)
+                .where(
+                    PriceFixationModel.member_id == member_id,
+                    PriceFixationModel.product_id == product_id,
+                    PriceFixationModel.status == PriceFixationStatus.CONFIRMED.value,
+                    PriceFixationModel.deleted_at.is_(None),
+                )
+                .order_by(PriceFixationModel.fixation_date, PriceFixationModel.created_at)
+            ).scalars()
+            rows = [
+                ("custody", r.id, r.authorization_date, balance.left_in_release(r.id), _q3(r.quantity), r.unit)
+                for r in releases
+            ] + [
+                ("fixation", f.id, f.fixation_date, self._left_in_fixation(balance, f), _q3(f.fixed_quantity), f.unit)
+                for f in fixations
+            ]
+            return [
+                OriginProofDTO(kind, key, day, min(left, balance.free), total, unit)
+                for kind, key, day, left, total, unit in rows
+                if min(left, balance.free) > ZERO_QTY
+            ]
+
+    def withdraw_sale_item_origin(self, origin_id: str, *, reason: str) -> SaleItemOriginDTO:
+        """Retira a origem informada por engano; a parte que o comprador já aceitou continua valendo.
+
+        Sem aceite, a origem sai inteira. Com aceite parcial, fica só o que já foi aceito, e o resto da
+        liberação volta a servir para outra venda. Antes da primeira entrega, basta poder vender. Depois
+        dela, retirar deixa de cobrar contribuição: só Gestor ou Administrador, como em "Desfazer Aceite".
+        """
+        SessionContext.require_permission(Permission.SALES_WRITE)
+        why = (reason or "").strip()
+        if not why:
+            raise ValidationError("Informe o motivo para retirar a origem.")
+        with self._create_session() as s:
+            try:
+                LocalSyncMutationCoordinator(session=s).acquire_begin_immediate()
+                row = s.get(SaleItemMemberOriginModel, origin_id)
+                if row is None or row.deleted_at is not None:
+                    raise EntityNotFoundError("Origem não encontrada.")
+                delivered = s.execute(
+                    select(SaleDeliveryModel.id)
+                    .where(SaleDeliveryModel.sale_item_id == row.sale_item_id, SaleDeliveryModel.deleted_at.is_(None))
+                    .limit(1)
+                ).first()
+                if delivered:
+                    SessionContext.require_permission(Permission.SYNC_RESOLVE_CONFLICT)
+                before = ZERO_QTY
+                for origin in _origins(s, row.sale_item_id):
+                    if origin.id == row.id:
+                        break
+                    before += _q3(origin.quantity)
+                total = _q3(row.quantity)
+                kept = max(ZERO_QTY, min(total, _accepted_total(s, row.sale_item_id) - before))
+                if kept == total:
+                    raise ValidationError(
+                        f"O comprador já aceitou os {format_quantity(total, row.unit)} desta origem. Use primeiro "
+                        "\"Desfazer Aceite\" em \"Entregas\" e depois retire a origem."
+                    )
+                now = utc_now()
+                if kept > ZERO_QTY:
+                    row.quantity = kept
+                else:
+                    row.deleted_at = now
+                row.updated_at = now
+                row.version += 1
+                self.audit_repo.log(
+                    action=AuditAction.UPDATE if kept > ZERO_QTY else AuditAction.DELETE,
+                    entity_name="SaleItemMemberOrigin",
+                    entity_id=row.id,
+                    user=SessionContext.get_current_username(),
+                    user_id=SessionContext.get_current_user_id(),
+                    details={
+                        "sale_item_id": row.sale_item_id,
+                        "member_id": row.member_id,
+                        "previous_quantity": str(total),
+                        "quantity": str(kept),
+                        "reason": why,
+                    },
+                    session=s,
+                )
+                result = self._origin_dto(row)
+                s.commit()
+                return result
+            except Exception:
+                s.rollback()
+                raise
+
     def list_sale_item_origins(self, sale_item_id: str) -> list[SaleItemOriginDTO]:
         """Origens registradas do item de venda, na ordem de registro (só leitura)."""
         SessionContext.require_any_permission(Permission.SALES_READ, Permission.FINANCE_READ)
@@ -466,8 +611,12 @@ class AutomaticContributionService:
         SessionContext.require_any_permission(Permission.SALES_READ, Permission.FINANCE_READ)
         with self._create_session() as s:
             accepted = _accepted_total(s, sale_item_id)
-            origins_total = sum((_q3(o.quantity) for o in _origins(s, sale_item_id)), ZERO_QTY)
-            identified = min(accepted, origins_total)
+            item = s.get(SaleItemModel, sale_item_id)
+            identified, start = ZERO_QTY, ZERO_QTY
+            for origin in _origins(s, sale_item_id):
+                covered = origin_balance(s, origin.member_id, item.product_id).covered(origin.id)
+                identified += max(ZERO_QTY, min(accepted - start, covered))
+                start += _q3(origin.quantity)
             return SaleItemOriginStatusDTO(
                 sale_item_id=sale_item_id,
                 accepted_quantity=accepted,

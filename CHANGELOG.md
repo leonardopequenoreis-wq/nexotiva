@@ -87,6 +87,10 @@ Este arquivo resume, para quem usa o Nexotiva, o que muda em cada versão e o qu
 - Mudou: no perfil **Consulta / Fiscal**, o CPF de cooperados e compradores aparece só em parte (`***.456.789-**`), na tela, nos relatórios e na **Auditoria**, mesmo quando foi digitado no título ou no número de um documento.
 - Novo em **Entregas**: **Desfazer Aceite**, para Gestor ou Administrador, com motivo. O contrato volta atrás e a contribuição ainda não cobrada é cancelada; depois, o aceite pode ser refeito ou a venda cancelada.
 - Correção: a baixa de um título e o seu estorno só se desfazem na estação que os registrou. Antes, a outra estação podia anular um dos dois como lançamento avulso, e o saldo dela mudava sozinho.
+- Correção: a **Origem do Produto** de uma venda não aceita mais quilos do que o cooperado liberou, nem a mesma liberação em duas vendas. Antes, a contribuição podia ser cobrada sobre produto que não era dele. O preço fixado segue o mesmo limite.
+- Correção: a liberação de custódia que já é origem de uma venda não pode mais ser revogada. Antes, o produto vendido voltava a aparecer como guardado em nome do cooperado.
+- Novo em **Origem do Produto**: **Retirar Origem** desfaz uma origem informada por engano, com motivo e registro na auditoria. O que o comprador já aceitou continua valendo; depois da primeira entrega, só Gestor ou Administrador pode retirar.
+- Correção: o preço só pode ser fixado sobre produto entregue e aceito, uma vez só, e a entrega com preço fixado e pagamento em aberto não pode ser estornada antes de cancelar o título.
 
 ## [0.9.4] — dezembro de 2026
 

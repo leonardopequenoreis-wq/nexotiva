@@ -1629,6 +1629,17 @@ class SaleItemOriginDTO:
 
 
 @dataclass
+class OriginProofDTO:
+    """Liberação ou preço fixado que ainda pode provar a origem de um produto vendido."""
+    kind: str  # "custody" ou "fixation"
+    id: str
+    proof_date: date
+    available_quantity: Decimal
+    total_quantity: Decimal
+    unit: str
+
+
+@dataclass
 class SaleItemOriginStatusDTO:
     """Quanto do aceito de um item de venda tem origem identificada (e foi apurado)."""
     sale_item_id: str

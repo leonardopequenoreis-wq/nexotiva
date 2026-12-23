@@ -28,7 +28,6 @@ from PySide6.QtWidgets import (
 
 from coopera.application import code_labels
 from coopera.application.automatic_contribution_service import AutomaticContributionService
-from coopera.application.custody_authorization_service import CustodyAuthorizationService
 from coopera.application.dtos import (
     SaleDeliveryCreateDTO,
     SaleDeliveryDTO,
@@ -38,7 +37,6 @@ from coopera.application.dtos import (
     StockReservationDTO,
 )
 from coopera.application.member_service import MemberService
-from coopera.application.price_fixation_service import PriceFixationService
 from coopera.application.sale_delivery_service import SaleDeliveryService
 from coopera.application.save_watch import SaveWatch
 from coopera.application.session_context import SessionContext
@@ -46,7 +44,6 @@ from coopera.application.stock_reservation_service import StockReservationServic
 from coopera.domain.device_identity import domain_error_title
 from coopera.domain.exceptions import CooperaDomainError
 from coopera.domain.value_objects import (
-    CustodyAuthorizationStatus,
     Permission,
     RejectionDestination,
     SaleDeliveryType,
@@ -459,16 +456,12 @@ class SaleItemOriginsDialog(QDialog):
         sale: SaleDTO,
         *,
         member_service: MemberService,
-        custody_service: CustodyAuthorizationService | None = None,
-        price_fixation_service: PriceFixationService | None = None,
         parent=None,
     ):
         super().__init__(parent)
         self.service = automatic_service
         self.delivery_service = delivery_service
         self.sale = sale
-        self.custody_service = custody_service
-        self.price_fixation_service = price_fixation_service
         self.created_origin: SaleItemOriginDTO | None = None
         self.origins: list[SaleItemOriginDTO] = []
         self._command_id = f"ui-origin-{uuid4()}"
@@ -498,7 +491,10 @@ class SaleItemOriginsDialog(QDialog):
         self.table.setHorizontalHeaderLabels(["Cooperado", "Quantidade", "Prova"])
         configure_responsive_table(self.table, {0: 200, 1: 110, 2: 220}, fit_content_cols=(1,), stretch_col=2)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self.table.verticalHeader().setVisible(False)
+        self.table.itemSelectionChanged.connect(self._update_withdraw)
         layout.addWidget(self.table, 1)
         form = QFormLayout()
         self.member_combo = QComboBox()
@@ -520,6 +516,11 @@ class SaleItemOriginsDialog(QDialog):
         self.hint_label.setStyleSheet(f"color: {palette.text_secondary}; font-size: 12px;")
         layout.addWidget(self.hint_label)
         bar = QHBoxLayout()
+        self.btn_withdraw = QPushButton("Retirar Origem")
+        self.btn_withdraw.setObjectName("secondaryBtn")
+        self.btn_withdraw.setAccessibleName("Retirar a origem selecionada na tabela")
+        self.btn_withdraw.clicked.connect(self._on_withdraw)
+        bar.addWidget(self.btn_withdraw)
         bar.addStretch(1)
         self.btn_register = QPushButton("Registrar Origem")
         self.btn_register.setObjectName("primaryBtn")
@@ -576,25 +577,52 @@ class SaleItemOriginsDialog(QDialog):
         member_id = self.member_combo.currentData()
         self.proof_combo.clear()
         if item is not None and member_id:
-            if self.custody_service is not None:
-                for a in self.custody_service.list_authorizations(
-                    product_id=item.product_id, member_id=member_id, status=CustodyAuthorizationStatus.ACTIVE
-                ):
-                    self.proof_combo.addItem(
-                        f"Custódia de {a.authorization_date.strftime('%d/%m/%Y')} — "
-                        f"{format_quantity(a.quantity, a.unit)}",
-                        ("custody", a.id),
-                    )
-            if self.price_fixation_service is not None:
-                for f in self.price_fixation_service.list_fixations(
-                    member_id=member_id, product_id=item.product_id, status="CONFIRMED"
-                ):
-                    self.proof_combo.addItem(
-                        f"Fixação de {f.fixation_date.strftime('%d/%m/%Y')} — "
-                        f"{format_quantity(f.fixed_quantity, f.unit)}",
-                        ("fixation", f.id),
-                    )
+            for p in self.service.list_origin_proofs(member_id=member_id, product_id=item.product_id):
+                what = "Custódia" if p.kind == "custody" else "Fixação"
+                self.proof_combo.addItem(
+                    f"{what} de {p.proof_date.strftime('%d/%m/%Y')} — sobram "
+                    f"{format_quantity(p.available_quantity, p.unit)} de {format_quantity(p.total_quantity, p.unit)}",
+                    (p.kind, p.id),
+                )
         self._update_state()
+        self._update_withdraw()
+
+    def selected_origin(self) -> SaleItemOriginDTO | None:
+        row = self.table.currentRow()
+        return self.origins[row] if self.table.selectedItems() and 0 <= row < len(self.origins) else None
+
+    def _update_withdraw(self) -> None:
+        if not SessionContext.has_permission(Permission.SALES_WRITE):
+            reason = "Seu perfil de acesso não permite retirar origem de vendas."
+        elif self._item_has_deliveries() and not SessionContext.has_permission(Permission.SYNC_RESOLVE_CONFLICT):
+            reason = "Este item já tem entrega: só Gestor ou Administrador pode retirar a origem."
+        elif self.selected_origin() is None:
+            reason = "Selecione na tabela a origem que quer retirar."
+        else:
+            reason = ""
+        set_action_state(self.btn_withdraw, not reason, reason)
+
+    def _on_withdraw(self) -> None:
+        origin = self.selected_origin()
+        if origin is None:
+            return
+        late = (
+            "\n\nEste item já tem entrega: a parte que o comprador aceitou continua valendo, e não será possível "
+            "informar outra origem. O que for entregue depois fica sem contribuição."
+            if self._item_has_deliveries()
+            else "\n\nDepois você pode informar a origem certa."
+        )
+        name = self._members.get(origin.member_id, "Cooperado não encontrado")
+        reason = ask_reason(
+            self,
+            "Retirar Origem",
+            f"{name}: {format_quantity(origin.quantity, origin.unit)}.{late}",
+            action="Retirar Origem",
+        )
+        if reason is not None and try_save(
+            self, self.service.withdraw_sale_item_origin, origin.id, reason=reason, refused="A origem não foi retirada"
+        ):
+            refresh_after_save(self, self.refresh)
 
     def _update_state(self) -> None:
         can_write = SessionContext.has_permission(Permission.SALES_WRITE)
@@ -612,9 +640,10 @@ class SaleItemOriginsDialog(QDialog):
             reason = "Selecione um cooperado e a prova de custódia ou fixação."
             self.hint_label.setText("")
         elif not has_proof:
-            reason = "Este cooperado não possui custódia ativa nem fixação confirmada deste produto."
+            reason = "Este cooperado não tem produto liberado que ainda possa ser informado como origem."
             self.hint_label.setText(
-                "Este cooperado está sem custódia ativa nem fixação confirmada deste produto."
+                "Este cooperado não tem produto liberado disponível: ou nada foi liberado em Estoque → Custódia, ou "
+                "tudo já é origem de outra venda."
             )
         else:
             reason = ""
@@ -663,14 +692,10 @@ class SaleDeliveriesDialog(QDialog):
         *,
         automatic_contribution_service: AutomaticContributionService | None = None,
         member_service: MemberService | None = None,
-        custody_service: CustodyAuthorizationService | None = None,
-        price_fixation_service: PriceFixationService | None = None,
     ):
         super().__init__(parent)
         self.automatic_contribution_service = automatic_contribution_service
         self.member_service = member_service
-        self.custody_service = custody_service
-        self.price_fixation_service = price_fixation_service
         self.delivery_service = delivery_service
         self.sale = sale
         self.reservation_service = reservation_service
@@ -951,8 +976,7 @@ class SaleDeliveriesDialog(QDialog):
             return
         SaleItemOriginsDialog(
             self.automatic_contribution_service, self.delivery_service, self.sale,
-            member_service=self.member_service, custody_service=self.custody_service,
-            price_fixation_service=self.price_fixation_service, parent=self,
+            member_service=self.member_service, parent=self,
         ).exec()
 
     def _open_acceptance_dialog(self) -> None:
