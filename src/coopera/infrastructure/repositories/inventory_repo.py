@@ -227,12 +227,15 @@ class InventoryRepository(BaseRepository):
             stmt_exits = stmt_exits.where(InventoryMovementModel.movement_date <= until)
 
         if unit is not None:
-            unknown_exit = sess.scalar(select(InventoryMovementModel.id).where(
+            unknown_stmt = select(InventoryMovementModel.id).where(
                 InventoryMovementModel.product_id == product_id,
                 InventoryMovementModel.movement_type.in_(_EXIT_TYPES),
                 InventoryMovementModel.unit.is_(None),
                 InventoryMovementModel.deleted_at.is_(None),
-            ).limit(1))
+            )
+            if custody_regime is not None:  # saída antiga do estoque próprio não impede a conta da custódia
+                unknown_stmt = unknown_stmt.where(InventoryMovementModel.custody_regime == custody_regime)
+            unknown_exit = sess.scalar(unknown_stmt.limit(1))
             if unknown_exit is not None:
                 raise ValidationError("Confirme a unidade das saídas legadas antes de movimentar o saldo deste produto.")
             unit_filter = func.lower(func.trim(InventoryMovementModel.unit)) == unit.strip().lower()

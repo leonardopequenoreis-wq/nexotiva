@@ -53,7 +53,7 @@ Lista de sócios e produtores.
 
 - **+ Novo Cooperado** abre a **Ficha do Cooperado**. Só o **Nome Completo** é obrigatório. CPF, telefone, comunidade e endereço ajudam a encontrar a pessoa depois.
 - **Editar** altera a ficha. **Ativar / Inativar** tira o cooperado das listas sem apagar o histórico dele.
-- **Conta Individual** mostra o produto guardado em nome do cooperado (custódia) e o saldo financeiro a pagar ou a receber.
+- **Conta Individual** mostra as entregas aceitas do cooperado, inclusive o que já foi liberado para venda, e o saldo financeiro a pagar ou a receber.
 
 ### Produção
 
@@ -71,7 +71,7 @@ Controla o produto que chega para a cooperativa guardar, conferir ou vender.
 - A aba **Entregas** tem **Registrar entrega**, **Conferir**, **Corrigir**, **Recusar** e **Estornar**. Os campos com asterisco (*) são obrigatórios. Se o cooperado ainda não tem origem, use **Nova origem**.
 - A aba **Coleta & Expedição** cuida dos pontos de coleta e do transporte.
 - A aba **Qualidade** guarda as análises de qualidade.
-- A aba **Posição em custódia** mostra quanto de cada produto está guardado e de quem é. O que já foi liberado para venda sai desse número; pare o mouse sobre o saldo para ver quanto foi aceito e quanto foi liberado. Se aparecer o aviso **Confira a custódia**, a soma dos cooperados não bate com o estoque: veja as liberações em **Estoque → Custódia**.
+- A aba **Posição em custódia** mostra quanto de cada produto está guardado e de quem é. O que já foi liberado para venda sai desse número; pare o mouse sobre o saldo para ver quanto foi aceito e quanto foi liberado. Se aparecer o aviso **Confira a custódia**, a soma dos cooperados não bate com o estoque: veja as liberações em **Estoque → Custódia**. Quem usa mais de um computador deve liberar e estornar sempre no mesmo: a autorização de liberação não vai para os outros, e o limite por cooperado não a enxerga lá.
 - **Estornar** devolve a entrega inteira. Se parte dela já foi liberada para venda, o sistema pede para revogar a liberação antes, em **Estoque → Custódia**.
 
 ### Análise Gerencial

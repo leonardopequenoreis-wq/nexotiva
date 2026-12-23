@@ -12,7 +12,7 @@ A aba **Posição em custódia** mostra o saldo guardado por produto e unidade, 
 
 O saldo de cada cooperado é uma conta só, em `domain/custody.py`: soma do aceito nas entregas válidas menos as liberações ativas. A liberação (**Estoque → Custódia**) não passa do saldo do próprio cooperado. O estorno de uma entrega é recusado enquanto houver liberação que dependa dela; revogue a liberação antes. A liberação não pergunta de qual entrega o produto sai: na tela, sai primeiro da mais antiga.
 
-O aviso **Confira a custódia** aparece quando a soma dos cooperados não bate com a custódia do estoque. As causas conhecidas são uma liberação feita em outra estação (a autorização fica só onde foi lançada) e uma base anterior a esta regra, com liberação sem entrega. Nesse segundo caso, revogar a liberação acerta o saldo.
+O aviso **Confira a custódia** aparece quando a soma dos cooperados não bate com a custódia do estoque. As causas conhecidas são uma liberação feita em outra estação (a autorização fica só onde foi lançada) e uma base anterior a esta regra, com liberação sem entrega. Nesse segundo caso, revogar a liberação acerta o saldo. Pela mesma razão, o limite da liberação e a trava do estorno só conhecem as liberações lançadas na própria estação: libere e estorne sempre na mesma.
 
 ## Comprovante
 
