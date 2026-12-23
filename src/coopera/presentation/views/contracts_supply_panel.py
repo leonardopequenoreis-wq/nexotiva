@@ -13,7 +13,6 @@ from PySide6.QtCore import QDate, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QComboBox,
-    QDateEdit,
     QDialog,
     QFormLayout,
     QHBoxLayout,
@@ -50,6 +49,7 @@ from coopera.domain.device_identity import domain_error_title
 from coopera.domain.exceptions import CooperaDomainError
 from coopera.domain.value_objects import ContractStatus, Permission, SaleStatus
 from coopera.presentation.components.action_state import set_action_state
+from coopera.presentation.components.date_field import DateField, dates_are_valid
 from coopera.presentation.components.responsive_layout import (
     install_responsive_dialog_fit,
     keep_rows_visible,
@@ -205,15 +205,11 @@ class NewContractDialog(QDialog):
         self.ed_code.setPlaceholderText("Código / Nº Contrato (opcional)")
         form.addRow("Código:", self.ed_code)
 
-        self.dt_start = QDateEdit(QDate.currentDate())
-        self.dt_start.setCalendarPopup(True)
-        self.dt_start.setDisplayFormat("dd/MM/yyyy")
+        self.dt_start = DateField(QDate.currentDate())
         self.dt_start.setAccessibleName("Data de início do contrato")
         form.addRow("Início:", self.dt_start)
 
-        self.dt_end = QDateEdit(QDate.currentDate().addMonths(3))
-        self.dt_end.setCalendarPopup(True)
-        self.dt_end.setDisplayFormat("dd/MM/yyyy")
+        self.dt_end = DateField(QDate.currentDate().addMonths(3))
         self.dt_end.setAccessibleName("Prazo final do contrato")
         form.addRow("Prazo final:", self.dt_end)
 
@@ -273,8 +269,8 @@ class NewContractDialog(QDialog):
             return
         try:
             qty = parse_quantity(raw_qty)
-        except ValueError:
-            QMessageBox.warning(self, "Atenção", "Informe uma meta de quantidade válida (ex.: 500,0).")
+        except ValueError as exc:
+            QMessageBox.warning(self, "Atenção", f"{exc}\n\nInforme uma meta de quantidade válida (ex.: 500,0).")
             return
 
         raw_price = self.ed_price.text().strip()
@@ -282,11 +278,11 @@ class NewContractDialog(QDialog):
         if raw_price:
             try:
                 price = parse_decimal(raw_price)
-            except ValueError:
+            except ValueError as exc:
                 QMessageBox.warning(
                     self,
                     "Atenção",
-                    "Informe um preço unitário válido em reais (ex.: 12,50) ou deixe em branco.",
+                    f"{exc}\n\nInforme um preço unitário válido em reais (ex.: 12,50) ou deixe em branco.",
                 )
                 return
 
@@ -295,6 +291,8 @@ class NewContractDialog(QDialog):
             QMessageBox.warning(self, "Atenção", "Selecione um produto ativo.")
             return
         pid, unit = prod_data
+        if not dates_are_valid(self, self.dt_start, self.dt_end):
+            return
         qs, qe = self.dt_start.date(), self.dt_end.date()
 
         try:
@@ -396,8 +394,8 @@ class ManualContractDeliveryDialog(QDialog):
             return
         try:
             qty = parse_quantity(raw_qty)
-        except ValueError:
-            QMessageBox.warning(self, "Atenção", "Informe uma quantidade válida (ex.: 20,0).")
+        except ValueError as exc:
+            QMessageBox.warning(self, "Atenção", f"{exc}\n\nInforme uma quantidade válida (ex.: 20,0).")
             return
         try:
             self.updated_contract = self.contract_service.record_item_delivery(self.item.id, qty)
@@ -447,9 +445,7 @@ class NewMemberCommitmentDialog(QDialog):
             self.combo_prod.addItem(f"{p.name} ({p.default_unit})", (p.id, p.default_unit))
         form.addRow("Produto:", self.combo_prod)
 
-        self.dt_exp = QDateEdit(QDate.currentDate().addDays(7))
-        self.dt_exp.setCalendarPopup(True)
-        self.dt_exp.setDisplayFormat("dd/MM/yyyy")
+        self.dt_exp = DateField(QDate.currentDate().addDays(7))
         self.dt_exp.setAccessibleName("Data prevista de entrega")
         form.addRow("Data prevista:", self.dt_exp)
 
@@ -498,8 +494,8 @@ class NewMemberCommitmentDialog(QDialog):
             return
         try:
             qty = parse_quantity(raw_qty)
-        except ValueError:
-            QMessageBox.warning(self, "Atenção", "Informe uma quantidade prevista válida (ex.: 120,0).")
+        except ValueError as exc:
+            QMessageBox.warning(self, "Atenção", f"{exc}\n\nInforme uma quantidade prevista válida (ex.: 120,0).")
             return
 
         prod_data = self.combo_prod.currentData()
@@ -507,6 +503,8 @@ class NewMemberCommitmentDialog(QDialog):
             QMessageBox.warning(self, "Atenção", "Selecione um produto ativo.")
             return
         pid, unit = prod_data
+        if not dates_are_valid(self, self.dt_exp):
+            return
         qd = self.dt_exp.date()
 
         try:
@@ -790,7 +788,7 @@ class ContractsSupplyPanel(QWidget):
                 for it in c.items
             )
             self.table_contracts.setItem(idx, 3, QTableWidgetItem(metas))
-            pct_item = QTableWidgetItem(f"{c.overall_fulfillment_pct:.1f}%".replace(".", ","))
+            pct_item = QTableWidgetItem(f"{c.overall_fulfillment_pct:.2f}%".replace(".", ","))
             pct_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             self.table_contracts.setItem(idx, 4, pct_item)
             self.table_contracts.setItem(idx, 5, QTableWidgetItem(_STATUS_LABELS.get(c.status, c.status)))

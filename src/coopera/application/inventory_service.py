@@ -3,7 +3,7 @@
 
 from collections.abc import Callable
 from datetime import date
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 from uuid import uuid4
 
 from sqlalchemy.orm import Session
@@ -151,7 +151,13 @@ class InventoryService:
 
             t_cost = None
             if u_cost is not None:
-                t_cost = (qty * u_cost).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                try:
+                    t_cost = parse_decimal(qty * u_cost)
+                except ValueError as exc:
+                    raise ValidationError(
+                        "Quantidade × custo por unidade passa do limite de R$ 9.999.999.999,99. "
+                        "Confira se o custo informado é o de uma unidade, e não o total."
+                    ) from exc
 
             movement = InventoryMovement(
                 product_id=product.id,

@@ -7,14 +7,13 @@ from __future__ import annotations
 
 import logging
 from datetime import date
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from uuid import uuid4
 
 from PySide6.QtCore import QDate, Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
-    QDateEdit,
     QDialog,
     QFormLayout,
     QGridLayout,
@@ -55,6 +54,7 @@ from coopera.domain.value_objects import (
     Permission,
 )
 from coopera.presentation.components.action_state import set_action_state
+from coopera.presentation.components.date_field import DateField, dates_are_valid
 from coopera.presentation.components.responsive_layout import (
     install_responsive_dialog_fit,
     keep_rows_visible,
@@ -126,9 +126,7 @@ class CommercialOperationDialog(QDialog):
         self.modality_combo.currentIndexChanged.connect(self._on_modality_changed)
         form.addRow("Modalidade*:", self.modality_combo)
 
-        self.date_edit = QDateEdit(QDate.currentDate())
-        self.date_edit.setCalendarPopup(True)
-        self.date_edit.setDisplayFormat("dd/MM/yyyy")
+        self.date_edit = DateField(QDate.currentDate())
         self.date_edit.setAccessibleName("Data da operação comercial")
         form.addRow("Data*:", self.date_edit)
 
@@ -242,6 +240,8 @@ class CommercialOperationDialog(QDialog):
         if not member_id:
             QMessageBox.warning(self, "Dados Incompletos", "Selecione um cooperado ativo.")
             return
+        if not dates_are_valid(self, self.date_edit):
+            return
         try:
             qd = self.date_edit.date()
             op_date = date(qd.year(), qd.month(), qd.day())
@@ -299,11 +299,13 @@ class CommercialOperationDialog(QDialog):
             self.accept()
         except CooperaDomainError as exc:
             QMessageBox.warning(self, domain_error_title(exc), str(exc))
+        except ValueError as exc:
+            QMessageBox.warning(self, "Confira os números", str(exc))
         except Exception as exc:
             QMessageBox.critical(self, "Erro ao Registrar Operação", str(exc))
 
 
-def _qdate(widget: QDateEdit) -> date:
+def _qdate(widget: DateField) -> date:
     qd = widget.date()
     return date(qd.year(), qd.month(), qd.day())
 
@@ -329,9 +331,7 @@ class OperationDeliveryFormDialog(QDialog):
         layout = QVBoxLayout()
         layout.setContentsMargins(0, 0, 0, 0)
         form = QFormLayout()
-        self.date_edit = QDateEdit(QDate.currentDate())
-        self.date_edit.setCalendarPopup(True)
-        self.date_edit.setDisplayFormat("dd/MM/yyyy")
+        self.date_edit = DateField(QDate.currentDate())
         self.date_edit.setAccessibleName("Data da entrega ao comprador")
         form.addRow("Data*:", self.date_edit)
         self.delivered_input = QLineEdit()
@@ -388,6 +388,9 @@ class OperationDeliveryFormDialog(QDialog):
         except Exception:
             self.preview_label.setText("Informe a quantidade aceita para ver a contribuição prevista.")
             return
+        if self.date_edit.problem():
+            self.preview_label.setText("Confira a data para ver a contribuição prevista.")
+            return
         price_txt = self.price_input.text().strip()
         if not price_txt:
             self.preview_label.setText(
@@ -396,7 +399,8 @@ class OperationDeliveryFormDialog(QDialog):
             return
         try:
             price = parse_decimal(price_txt)
-            base = (accepted * price).quantize(Decimal("0.01"))
+            # Mesmo arredondamento da gravação (meio para cima); o padrão do Decimal daria 0,04 em 0,045.
+            base = (accepted * price).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
             pv = self.service.preview_contribution(self.operation.modality, _qdate(self.date_edit), base)
         except Exception:
             self.preview_label.setText("Preço inválido.")
@@ -412,6 +416,8 @@ class OperationDeliveryFormDialog(QDialog):
         )
 
     def _on_save(self) -> None:
+        if not dates_are_valid(self, self.date_edit):
+            return
         try:
             price_txt = self.price_input.text().strip()
             dto = CommercialOperationDeliveryCreateDTO(

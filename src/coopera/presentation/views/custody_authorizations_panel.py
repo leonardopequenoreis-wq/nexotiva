@@ -12,7 +12,6 @@ from PySide6.QtCore import QDate, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QComboBox,
-    QDateEdit,
     QDialog,
     QDialogButtonBox,
     QFormLayout,
@@ -46,6 +45,7 @@ from coopera.domain.device_identity import domain_error_title
 from coopera.domain.exceptions import CooperaDomainError
 from coopera.domain.value_objects import CustodyAuthorizationStatus, Permission
 from coopera.presentation.components.action_state import set_action_state
+from coopera.presentation.components.date_field import DateField, dates_are_valid
 from coopera.presentation.components.responsive_layout import (
     keep_rows_visible,
     make_dialog_scrollable,
@@ -115,9 +115,7 @@ class CustodyAuthorizationDialog(QDialog):
         self.qty_input.setPlaceholderText("Ex.: 50,000")
         form.addRow("Quantidade*:", self.qty_input)
 
-        self.date_edit = QDateEdit(QDate.currentDate())
-        self.date_edit.setCalendarPopup(True)
-        self.date_edit.setDisplayFormat("dd/MM/yyyy")
+        self.date_edit = DateField(QDate.currentDate())
         self.date_edit.setAccessibleName("Data da autorização comercial")
         form.addRow("Data*:", self.date_edit)
 
@@ -164,6 +162,8 @@ class CustodyAuthorizationDialog(QDialog):
         if not member_id or not isinstance(prod, ProductDTO):
             QMessageBox.warning(self, "Dados Incompletos", "Selecione cooperado e produto válidos.")
             return
+        if not dates_are_valid(self, self.date_edit):
+            return
         try:
             qty = parse_quantity(self.qty_input.text().strip())
             qd = self.date_edit.date()
@@ -181,6 +181,9 @@ class CustodyAuthorizationDialog(QDialog):
             self.accept()
         except CooperaDomainError as exc:
             QMessageBox.warning(self, domain_error_title(exc), str(exc))
+        except ValueError as exc:
+            QMessageBox.warning(self, "Confira a quantidade", str(exc))
+            self.qty_input.setFocus()
         except Exception as exc:
             QMessageBox.critical(self, "Erro ao Autorizar Custódia", str(exc))
 
@@ -318,19 +321,33 @@ class CustodyAuthorizationsPanel(QWidget):
         form = QFormLayout(dlg)
         ed_qty = QLineEdit(str(sel.quantity).replace(".", ","))
         form.addRow(f"Quantidade a fixar ({sel.unit}):", ed_qty)
+        ed_qty.setAccessibleName("Quantidade a fixar")
         ed_price = QLineEdit()
+        ed_price.setAccessibleName("Preço unitário fixado")
         ed_price.setPlaceholderText("Ex.: 32,50")
         form.addRow("Preço unitário fixado (R$):", ed_price)
         ed_ref = QLineEdit(sel.document_reference or "")
+        ed_ref.setAccessibleName("Documento ou referência da fixação")
         form.addRow("Documento / Ref.:", ed_ref)
         btns = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
-        btns.accepted.connect(dlg.accept)
         btns.rejected.connect(dlg.reject)
         form.addRow(btns)
         command_id = str(uuid4())  # o mesmo em toda tentativa: repetir não fixa duas vezes
-        while dlg.exec() == QDialog.DialogCode.Accepted:
+
+        def _save() -> None:
+            """Grava antes de fechar; toda recusa é explicada e mantém o que foi digitado (A6)."""
+            field = ed_qty
+            try:
+                quantity = parse_quantity(ed_qty.text())
+                field = ed_price
+                price = parse_decimal(ed_price.text())
+            except ValueError as exc:
+                QMessageBox.warning(dlg, "Confira os números", f"{field.accessibleName()}: {exc}")
+                field.setFocus()
+                field.selectAll()
+                return
             watch = SaveWatch()
             try:
                 fix = self.price_fixation_service.create_fixation(
@@ -341,30 +358,30 @@ class CustodyAuthorizationsPanel(QWidget):
                         custody_authorization_id=sel.id,
                         receiving_id=sel.receiving_id,
                         fixation_date=date.today(),
-                        fixed_quantity=parse_quantity(ed_qty.text()),
+                        fixed_quantity=quantity,
                         unit=sel.unit,
-                        unit_price=parse_decimal(ed_price.text()),
+                        unit_price=price,
                         reference_document=ed_ref.text(),
                         create_payable_title=True,
                     )
                 )
             except CooperaDomainError as exc:
-                QMessageBox.warning(self, domain_error_title(exc), str(exc))
-                continue
-            except ValueError as exc:
-                QMessageBox.warning(self, "Confira a quantidade e o preço", str(exc))
-                continue
+                QMessageBox.warning(dlg, domain_error_title(exc), str(exc))
+                return
             except Exception:
-                if report_failure(self, watch):
-                    return
-                continue
+                if report_failure(dlg, watch):
+                    dlg.accept()  # gravado: só o aviso depois dele falhou
+                return
+            dlg.accept()
             QMessageBox.information(
                 self,
                 "Preço Fixado",
                 f"Fixação registrada com valor bruto de {format_currency(fix.gross_amount)} "
                 "e título a pagar gerado no módulo Financeiro.",
             )
-            return
+
+        btns.accepted.connect(_save)
+        dlg.exec()
 
     def _clear_data(self, status_text: str = "Nenhuma autorização carregada.") -> None:
         self.current_rows = []

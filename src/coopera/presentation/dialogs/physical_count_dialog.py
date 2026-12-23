@@ -13,7 +13,6 @@ from uuid import uuid4
 from PySide6.QtCore import QDate, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
-    QDateEdit,
     QDialog,
     QHBoxLayout,
     QLabel,
@@ -33,6 +32,7 @@ from coopera.application.dtos import (
 from coopera.application.inventory_service import InventoryService
 from coopera.domain.device_identity import domain_error_title
 from coopera.domain.exceptions import CooperaDomainError
+from coopera.presentation.components.date_field import DateField, dates_are_valid
 from coopera.presentation.components.responsive_layout import install_responsive_dialog_fit
 from coopera.presentation.components.table_utils import (
     configure_responsive_table,
@@ -88,9 +88,7 @@ class PhysicalCountDialog(QDialog):
         lbl_date.setStyleSheet(f"font-weight: 600; color: {palette.text_primary};")
         top_bar.addWidget(lbl_date)
 
-        self.date_edit = QDateEdit(QDate.currentDate())
-        self.date_edit.setCalendarPopup(True)
-        self.date_edit.setDisplayFormat("dd/MM/yyyy")
+        self.date_edit = DateField(QDate.currentDate())
         self.date_edit.setAccessibleName("Data da contagem física")
         self.date_edit.setMaximumDate(QDate.currentDate())
         self.date_edit.setToolTip("O saldo mostrado é o do fim do dia escolhido.")
@@ -214,10 +212,16 @@ class PhysicalCountDialog(QDialog):
             var_it.setForeground(QColor(palette.expense_red))
 
     def _on_apply(self) -> None:
+        if not dates_are_valid(self, self.date_edit):
+            return
         try:
             items: list[PhysicalCountItemDTO] = []
             for row, pos in enumerate(self.positions):
-                counted = parse_quantity(self._count_inputs[row].text().strip())
+                try:
+                    counted = parse_quantity(self._count_inputs[row].text())
+                except ValueError as exc:
+                    self._count_inputs[row].setFocus()
+                    raise ValueError(f"{pos.product_name}: {exc}") from exc
                 items.append(
                     PhysicalCountItemDTO(product_id=pos.product_id, counted_quantity=counted)
                 )
@@ -231,5 +235,7 @@ class PhysicalCountDialog(QDialog):
             self.accept()
         except CooperaDomainError as exc:
             QMessageBox.warning(self, domain_error_title(exc), str(exc))
+        except ValueError as exc:
+            QMessageBox.warning(self, "Confira as quantidades", str(exc))
         except Exception as exc:
             QMessageBox.critical(self, "Erro na Contagem Física", str(exc))

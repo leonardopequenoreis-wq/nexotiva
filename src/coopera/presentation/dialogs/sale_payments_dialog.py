@@ -196,8 +196,8 @@ class AttestLegacyBalanceDialog(QDialog):
     def _confirm(self) -> None:
         try:
             parse_decimal(self.amount_input.text().strip())
-        except ValueError:
-            QMessageBox.warning(self, "Valor inválido", "Informe o total recebido (ex.: 500,00).")
+        except ValueError as exc:
+            QMessageBox.warning(self, "Valor inválido", f"{exc}\n\nInforme o total recebido (ex.: 500,00).")
             self.amount_input.setFocus()
             return
         if not self.reason_input.text().strip():

@@ -11,7 +11,6 @@ from PySide6.QtCore import QDate, QModelIndex, QSortFilterProxyModel, QStringLis
 from PySide6.QtWidgets import (
     QCheckBox,
     QCompleter,
-    QDateEdit,
     QDialog,
     QFormLayout,
     QHBoxLayout,
@@ -24,6 +23,7 @@ from PySide6.QtWidgets import (
 )
 
 from coopera.application.dtos import MemberCreateDTO, MemberDTO, MemberUpdateDTO
+from coopera.presentation.components.date_field import DateField, dates_are_valid
 from coopera.presentation.components.responsive_layout import make_dialog_scrollable
 from coopera.presentation.styles.palette import palette
 from coopera.utils.validators import validate_cpf
@@ -112,11 +112,10 @@ class MemberDialog(QDialog):
         self.address_input.setAccessibleName("Endereço ou Referência de Acesso")
         self.address_input.setPlaceholderText("Endereço ou referência de acesso")
 
-        self.date_input = QDateEdit()
+        # Pode ficar em branco: nem todo cooperado antigo tem a data de ingresso registrada.
+        self.date_input = DateField(QDate.currentDate(), optional=True)
         self.date_input.setAccessibleName("Data de Ingresso")
-        self.date_input.setCalendarPopup(True)
-        self.date_input.setDate(QDate.currentDate())
-        self.date_input.setDisplayFormat("dd/MM/yyyy")
+        self.date_input.setToolTip("Se não souber a data de ingresso, deixe em branco.")
 
         self.active_check = QCheckBox("Cooperado Ativo")
         self.active_check.setAccessibleName("Cooperado Ativo")
@@ -201,6 +200,8 @@ class MemberDialog(QDialog):
             self.address_input.setText(m.address)
         if m.admission_date:
             self.date_input.setDate(QDate(m.admission_date.year, m.admission_date.month, m.admission_date.day))
+        else:
+            self.date_input.set_blank()
         self.active_check.setChecked(m.is_active)
         if m.notes:
             self.notes_input.setPlainText(m.notes)
@@ -223,12 +224,18 @@ class MemberDialog(QDialog):
             self.cpf_input.setFocus()
             return
 
+        if not dates_are_valid(self, self.date_input):
+            return
+
         self.accept()
+
+    def _admission_date(self) -> date | None:
+        """Data de ingresso escrita, ou ``None`` quando o campo está em branco."""
+        chosen = self.date_input.date()
+        return chosen.toPython() if chosen.isValid() else None
 
     def get_create_dto(self) -> MemberCreateDTO:
         """Extrai DTO para criação."""
-        qdate = self.date_input.date()
-        adm_date = date(qdate.year(), qdate.month(), qdate.day())
         return MemberCreateDTO(
             name=self.name_input.text().strip(),
             internal_code=self.code_input.text().strip() or None,
@@ -236,7 +243,7 @@ class MemberDialog(QDialog):
             phone=self.phone_input.text().strip() or None,
             community=self.community_input.text().strip() or None,
             address=self.address_input.text().strip() or None,
-            admission_date=adm_date,
+            admission_date=self._admission_date(),
             notes=self.notes_input.toPlainText().strip() or None,
         )
 
@@ -244,8 +251,6 @@ class MemberDialog(QDialog):
         """Extrai DTO para atualização."""
         if not self.member:
             raise ValueError("Membro não definido para atualização.")
-        qdate = self.date_input.date()
-        adm_date = date(qdate.year(), qdate.month(), qdate.day())
         return MemberUpdateDTO(
             id=self.member.id,
             name=self.name_input.text().strip(),
@@ -254,7 +259,7 @@ class MemberDialog(QDialog):
             phone=self.phone_input.text().strip() or None,
             community=self.community_input.text().strip() or None,
             address=self.address_input.text().strip() or None,
-            admission_date=adm_date,
+            admission_date=self._admission_date(),
             notes=self.notes_input.toPlainText().strip() or None,
             is_active=self.active_check.isChecked(),
         )

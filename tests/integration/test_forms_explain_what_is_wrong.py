@@ -102,19 +102,19 @@ FORMS = {
     "comprador": (lambda w: BuyerDialog(), "save_btn", [
         ({}, "O nome ou razão social do comprador é obrigatório."), ({"name_input": "Feirante"}, None)]),
     "custo": (lambda w: CostDialog(_products(w)), "*_on_confirm", [
-        ({}, "Informe a descrição do custo."), ({"description_input": "Adubo"}, "Informe o valor do custo."), ({"amount_input": "abc"}, "O valor informado não é um número válido."), ({"amount_input": "0"}, "O valor deve ser maior que zero."),
+        ({}, "Informe a descrição do custo."), ({"description_input": "Adubo"}, "Informe o valor do custo."), ({"amount_input": "abc"}, "“abc” não é um número"), ({"amount_input": "0"}, "O valor deve ser maior que zero."),
         ({"amount_input": "10,00", "allocation_combo": 0, "product_combo": 1}, None)]),
     "colheita": (lambda w: ProductionDialog(_members(w), _products(w)), "save_btn", [
         ({"member_combo": "Ninguém"}, "Selecione um cooperado válido da lista."), ({"member_combo": 1, "product_combo": 0, "quantity_input": ""}, "Informe a quantidade produzida."),
-        ({"quantity_input": "abc"}, "Quantidade inválida. Digite um número válido."), ({"quantity_input": "0"}, "A quantidade deve ser maior que zero."), ({"quantity_input": "10", "unit_input": ""}, "Informe a unidade de medida."),
+        ({"quantity_input": "abc"}, "“abc” não é um número"), ({"quantity_input": "0"}, "A quantidade deve ser maior que zero."), ({"quantity_input": "10", "unit_input": ""}, "Informe a unidade de medida."),
         ({"unit_input": "kg", "price_input": "-1"}, "Informe um preço unitário válido maior ou igual a zero"), ({"price_input": "abc"}, "Informe um preço unitário válido maior ou igual a zero"),
         ({"price_input": "", "total_input": "-5"}, "Informe um valor total válido maior ou igual a zero"), ({"total_input": "x"}, "Informe um valor total válido maior ou igual a zero"), ({"total_input": ""}, None)]),
     "lançamento": (lambda w: TransactionDialog(w.s.finance_service.list_categories(), _members(w)), "save_btn", [
         ({"member_combo": "Ninguém"}, "Selecione um cooperado válido da lista ou escolha 'Nenhum /"), ({"member_combo": 0}, "A descrição do lançamento é obrigatória."), ({"desc_input": "Venda na feira"}, "Informe o valor do lançamento."),
-        ({"amount_input": "abc"}, "Valor monetário inválido. Use números e vírgula/ponto."), ({"amount_input": "0"}, "O valor deve ser maior que zero."), ({"amount_input": "10,00"}, None)]),
+        ({"amount_input": "abc"}, "“abc” não é um número"), ({"amount_input": "0,125"}, "use no máximo 2 casas depois da vírgula"), ({"amount_input": "0"}, "O valor deve ser maior que zero."), ({"amount_input": "10,00"}, None)]),
     "movimento de estoque": (lambda w: InventoryDialog(_products(w)), "save_btn", [
-        ({"qty_input": "abc"}, "Informe uma quantidade válida maior que zero."), ({"qty_input": "0"}, "Informe uma quantidade válida maior que zero."), ({"qty_input": "5", "cost_input": "abc"}, "Informe um custo estimado válido maior ou igual a zero"),
-        ({"cost_input": "-1"}, "Informe um custo estimado válido maior ou igual a zero"), ({"cost_input": "2,50"}, None)]),
+        ({"qty_input": "abc"}, "Informe uma quantidade válida maior que zero."), ({"qty_input": "0"}, "Informe uma quantidade válida maior que zero."), ({"qty_input": "5", "cost_input": "abc"}, "Informe um custo por unidade válido maior ou igual a zero"),
+        ({"cost_input": "-1"}, "Informe um custo por unidade válido maior ou igual a zero"), ({"cost_input": "2,50"}, None)]),
     "operador": (lambda w: UserFormDialog(), "btn_save", [
         ({}, "Por favor, informe o nome completo do operador."), ({"input_full_name": "Maria"}, "Por favor, informe o nome de usuário (login)."), ({"input_username": "maria"}, "Por favor, selecione o perfil de acesso do operador antes de"), ({"combo_role": 1, "input_password": "curta"}, "A senha inicial deve possuir no mínimo 10 caracteres."),
         ({"input_password": "frase-sintetica-1", "input_confirm": "outra"}, "A confirmação de senha não confere."),
@@ -128,12 +128,12 @@ FORMS = {
         ({"amount_input": ""}, "Informe o valor da baixa"), ({"amount_input": "abc"}, "Informe um valor de baixa válido maior que zero"), ({"amount_input": "0"}, "Informe um valor de baixa válido maior que zero"),
         ({"amount_input": "999,00"}, "O valor informado (R$ 999,00) excede o saldo em aberto do tí"), ({"amount_input": "10,00"}, None)]),
     "política de contribuição": (lambda w: ContributionPolicyDialog(w.s.contribution_service), "btn_save", [
-        ({}, "Percentual inválido ou fora do intervalo suportado."), ({"name_input": "Nova", "rate_input": "abc"}, "Percentual inválido ou fora do intervalo suportado."), ({"rate_input": "101"}, "O percentual de contribuição deve estar entre 0,00% e 100,00"),
+        ({}, "Percentual inválido: o campo está vazio."), ({"name_input": "Nova", "rate_input": "abc"}, "“abc” não é um número"), ({"rate_input": "101"}, "O percentual de contribuição deve estar entre 0,00% e 100,00"),
         ({"exempt_check": True, "has_end_check": True, "modality_combo": 1}, None)]),
     "operação mediada": (lambda w: CommercialOperationDialog(
         w.s.commercial_operation_service, _members(w), _products(w), w.s.buyer_service.list_buyers()), "btn_save", [
-        ({}, "Quantidade inválida ou fora do intervalo suportado."), ({"buyer_combo": "Feirante"}, "Quantidade inválida ou fora do intervalo suportado."), ({"qty_input": "abc", "gross_input": "10"}, "Quantidade inválida ou fora do intervalo suportado."),
-        ({"qty_input": "5", "gross_input": "abc"}, "Valor monetário inválido ou fora do intervalo suportado."), ({"gross_input": "10,00"}, "Informe comprador, produto e unidade da operação comercial."), ({"product_combo": 1, "member_combo": 0, "buyer_combo": 1}, None)]),
+        ({}, "Quantidade inválida: o campo está vazio."), ({"buyer_combo": "Feirante"}, "Quantidade inválida: o campo está vazio."), ({"qty_input": "abc", "gross_input": "10"}, "Quantidade inválida: “abc” não é um número"),
+        ({"qty_input": "5", "gross_input": "abc"}, "Valor monetário inválido: “abc” não é um número"), ({"gross_input": "10,00"}, "Informe comprador, produto e unidade da operação comercial."), ({"product_combo": 1, "member_combo": 0, "buyer_combo": 1}, None)]),
     "entrega da venda": (lambda w: SaleDeliveryEventDialog(
         w.s.sale_delivery_service, w.sale, SaleDeliveryType.DELIVERY,
         w.s.stock_reservation_service.list_reservations()), "btn_save", [
@@ -143,7 +143,7 @@ FORMS = {
         w.s.sale_delivery_service, w.sale, SaleDeliveryType.RETURN), "btn_save", [
         ({"qty_input": "9999"}, "Quantidade devolvida"), ({"qty_input": "1"}, None)]),
     "aceite da entrega": (lambda w: DeliveryAcceptanceDialog(w.s.sale_delivery_service, w.delivery), "btn_save", [
-        ({}, "Informe a quantidade aceita pelo comprador"), ({"accepted_input": "abc"}, "Quantidade inválida ou fora do intervalo suportado."), ({"accepted_input": "999"}, "A quantidade aceita"), ({"accepted_input": "15"}, None)]),
+        ({}, "Informe a quantidade aceita pelo comprador"), ({"accepted_input": "abc"}, "Quantidade inválida: “abc” não é um número"), ({"accepted_input": "999"}, "A quantidade aceita"), ({"accepted_input": "15"}, None)]),
     "motivo do estorno": (lambda w: ReasonDialog("Estornar", "Explique", with_receipt=True), "btn_confirm", [
         ({}, "Informe o motivo antes de confirmar."), ({"reason_input": "Cheque devolvido", "receipt_input": "R-1"}, None)]),
 }

@@ -16,7 +16,6 @@ from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
-    QDateEdit,
     QDialog,
     QFormLayout,
     QFrame,
@@ -49,6 +48,7 @@ from coopera.domain.value_objects import (
     Permission,
 )
 from coopera.presentation.components.action_state import set_action_state
+from coopera.presentation.components.date_field import DateField, dates_are_valid
 from coopera.presentation.components.responsive_layout import (
     keep_rows_visible,
     make_dialog_scrollable,
@@ -130,9 +130,7 @@ class ContributionPolicyDialog(QDialog):
         self.rate_input.setPlaceholderText("Informe o percentual escolhido (ex.: 0,00 ou 5,00)")
         form.addRow("Percentual (%)*:", self.rate_input)
 
-        self.from_date = QDateEdit(QDate.currentDate())
-        self.from_date.setCalendarPopup(True)
-        self.from_date.setDisplayFormat("dd/MM/yyyy")
+        self.from_date = DateField(QDate.currentDate())
         self.from_date.setAccessibleName("Data inicial de vigência")
         form.addRow("Vigência Início:", self.from_date)
 
@@ -141,9 +139,7 @@ class ContributionPolicyDialog(QDialog):
         self.has_end_check.toggled.connect(self._on_end_toggled)
         form.addRow("", self.has_end_check)
 
-        self.to_date = QDateEdit(QDate.currentDate().addMonths(12))
-        self.to_date.setCalendarPopup(True)
-        self.to_date.setDisplayFormat("dd/MM/yyyy")
+        self.to_date = DateField(QDate.currentDate().addMonths(12))
         self.to_date.setEnabled(False)
         self.to_date.setAccessibleName("Data final de vigência")
         form.addRow("Vigência Fim:", self.to_date)
@@ -198,6 +194,8 @@ class ContributionPolicyDialog(QDialog):
         self.to_date.setEnabled(checked)
 
     def _on_save(self) -> None:
+        if not dates_are_valid(self, self.from_date, self.to_date):
+            return
         try:
             rate = Decimal("0.00") if self.exempt_check.isChecked() else parse_percent(self.rate_input.text().strip())
             fq = self.from_date.date()
@@ -220,6 +218,8 @@ class ContributionPolicyDialog(QDialog):
             self.accept()
         except CooperaDomainError as exc:
             QMessageBox.warning(self, domain_error_title(exc), str(exc))
+        except ValueError as exc:
+            QMessageBox.warning(self, "Confira o percentual", str(exc))
         except Exception as exc:
             QMessageBox.critical(self, "Erro ao Salvar Política", str(exc))
 

@@ -12,7 +12,6 @@ from PySide6.QtCore import QDate, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QCheckBox,
-    QDateEdit,
     QDialog,
     QGridLayout,
     QHBoxLayout,
@@ -32,6 +31,7 @@ from coopera.application.session_context import SessionContext
 from coopera.domain.device_identity import domain_error_title
 from coopera.domain.exceptions import CooperaDomainError
 from coopera.domain.value_objects import ContributionPolicyState, Permission, TitleStatus, TitleType
+from coopera.presentation.components.date_field import DateField, dates_are_valid
 from coopera.presentation.components.responsive_layout import make_dialog_scrollable
 from coopera.presentation.components.stat_card import StatCard
 from coopera.presentation.components.table_utils import (
@@ -91,16 +91,12 @@ class MemberAccountDialog(QDialog):
         top_bar.addWidget(self.use_period_check)
 
         today = QDate.currentDate()
-        self.start_date = QDateEdit(QDate(today.year(), 1, 1))
-        self.start_date.setCalendarPopup(True)
-        self.start_date.setDisplayFormat("dd/MM/yyyy")
+        self.start_date = DateField(QDate(today.year(), 1, 1))
         self.start_date.setEnabled(False)
         self.start_date.setAccessibleName("Data inicial da conta individual")
         top_bar.addWidget(self.start_date)
 
-        self.end_date = QDateEdit(today)
-        self.end_date.setCalendarPopup(True)
-        self.end_date.setDisplayFormat("dd/MM/yyyy")
+        self.end_date = DateField(today)
         self.end_date.setEnabled(False)
         self.end_date.setAccessibleName("Data final da conta individual")
         top_bar.addWidget(self.end_date)
@@ -271,6 +267,8 @@ class MemberAccountDialog(QDialog):
         s_date: date | None = None
         e_date: date | None = None
         if self.use_period_check.isChecked():
+            if not dates_are_valid(self, self.start_date, self.end_date):
+                return
             sq = self.start_date.date()
             eq = self.end_date.date()
             s_date = date(sq.year(), sq.month(), sq.day())

@@ -80,9 +80,9 @@ class InventoryDialog(QDialog):
 
         # Custo Unitário Opcional
         self.cost_input = QLineEdit()
-        self.cost_input.setAccessibleName("Custo Estimado em Reais")
+        self.cost_input.setAccessibleName("Custo por unidade em reais")
         self.cost_input.setPlaceholderText("Ex: 12,00 (opcional)")
-        form_layout.addRow("Custo Estimado (R$):", self.cost_input)
+        form_layout.addRow("Custo por unidade (R$):", self.cost_input)
 
         # Motivo / Observações
         self.notes_input = QTextEdit()
@@ -138,9 +138,11 @@ class InventoryDialog(QDialog):
         try:
             qty = parse_quantity(self.qty_input.text())
             if qty <= Decimal("0.000"):
-                raise ValueError("Quantidade deve ser maior que zero.")
-        except Exception:
-            QMessageBox.warning(self, "Entrada Inválida", "Informe uma quantidade válida maior que zero.")
+                raise ValueError("A quantidade não pode ser zero nem negativa.")
+        except ValueError as exc:
+            QMessageBox.warning(
+                self, "Entrada Inválida", f"{exc}\n\nInforme uma quantidade válida maior que zero."
+            )
             self.qty_input.setFocus()
             return
 
@@ -149,12 +151,12 @@ class InventoryDialog(QDialog):
             try:
                 cost = parse_decimal(cost_txt)
                 if cost < Decimal("0.00"):
-                    raise ValueError("Custo estimado não pode ser negativo.")
-            except ValueError:
+                    raise ValueError("O custo não pode ser negativo.")
+            except ValueError as exc:
                 QMessageBox.warning(
                     self,
                     "Entrada Inválida",
-                    "Informe um custo estimado válido maior ou igual a zero (ex.: 12,00) ou deixe o campo em branco.",
+                    f"{exc}\n\nInforme um custo por unidade válido maior ou igual a zero (ex.: 12,00) ou deixe o campo em branco.",
                 )
                 self.cost_input.setFocus()
                 return

@@ -25,7 +25,7 @@ from coopera.domain.value_objects import Permission
 from coopera.presentation.components.export_paths import default_export_path
 from coopera.presentation.views.management_view import fill_table, make_table
 from coopera.utils.formatting import format_currency, format_quantity
-from coopera.utils.validators import parse_decimal, parse_quantity
+from coopera.utils.validators import parse_decimal, parse_percent, parse_quantity
 
 
 class PlanningView(QWidget):
@@ -151,7 +151,15 @@ class PlanningView(QWidget):
                     text = field.text().strip()
                     if not text:
                         raise ValueError(f"Informe {field.accessibleName().lower()}.")
-                    values[key] = (parse_quantity if key == "quantity" else parse_decimal)(text)
+                    parse = (
+                        parse_quantity if key == "quantity"
+                        else parse_percent if key.endswith("_percent")
+                        else parse_decimal
+                    )
+                    try:
+                        values[key] = parse(text)
+                    except ValueError as exc:
+                        raise ValueError(f"{field.accessibleName()}: {exc}") from exc
             inputs = PlanningInput(**values)
             self.current = (unit, inputs, self.service.calculate(inputs))
             self._show()

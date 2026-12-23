@@ -24,6 +24,7 @@ from coopera.application.session_context import SessionContext
 from coopera.application.sync.local_mutation_coordinator import LocalSyncMutationCoordinator
 from coopera.domain.entities import utc_now
 from coopera.domain.exceptions import EntityNotFoundError, ValidationError
+from coopera.domain.money_dates import check_money_date
 from coopera.domain.value_objects import AuditAction, CommercialModality, Permission, SyncStatus
 from coopera.infrastructure.database.connection import get_session_factory
 from coopera.infrastructure.database.models import CommercialOperationModel, MemberModel
@@ -84,8 +85,7 @@ class CommercialOperationService:
         cmd_id = (dto.command_id or "").strip()
         if not cmd_id:
             raise ValidationError("O identificador do comando da operação comercial é obrigatório.")
-        if type(dto.operation_date) is not date:
-            raise ValidationError("Informe uma data válida para a operação comercial.")
+        check_money_date(dto.operation_date, date.today(), what="da operação comercial")
         buyer_name = (dto.buyer_name or "").strip()
         product_name = (dto.product_name or "").strip()
         unit = (dto.unit or "").strip()

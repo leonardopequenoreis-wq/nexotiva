@@ -8,6 +8,8 @@ caixa para um mês já entregue ou para o futuro, e o relatório daquele mês mu
 
 Regras:
 
+- a data não pode ser anterior a ``EARLIEST_DATE``: ano ``0026`` ou ``1026`` é erro de digitação
+  (A8, 22/12/2026);
 - a data não pode passar de hoje mais ``FUTURE_TOLERANCE_DAYS`` dia. É a mesma folga da data
   da entrega (``receiving_service``), por causa do relógio e do fuso das estações;
 - quando há uma data de origem (a venda, a baixa estornada), a data não pode ser anterior a ela;
@@ -24,6 +26,18 @@ from datetime import date, timedelta
 from coopera.domain.exceptions import ValidationError
 
 FUTURE_TOLERANCE_DAYS = 1
+EARLIEST_DATE = date(2000, 1, 1)
+
+
+def check_sensible_year(when: object, *, what: str) -> date:
+    """Confere só o limite inferior; serve a datas que podem ser futuras (vencimento, vigência)."""
+    if type(when) is not date:
+        raise ValidationError(f"Informe uma data válida {what}.")
+    if when < EARLIEST_DATE:
+        # ``strftime`` escreveria "26" para o ano 26 em alguns sistemas; aqui sai sempre "0026".
+        shown = f"{when.day:02d}/{when.month:02d}/{when.year:04d}"
+        raise ValidationError(f"A data {what} ({shown}) é antiga demais. Confira o ano.")
+    return when
 
 
 def check_money_date(
@@ -39,8 +53,7 @@ def check_money_date(
     ``what`` completa as mensagens ("A data {what} ..."), por exemplo "do recebimento".
     ``not_before_label`` diz de onde vem o limite inferior, por exemplo "da venda".
     """
-    if type(when) is not date:
-        raise ValidationError(f"Informe uma data válida {what}.")
+    when = check_sensible_year(when, what=what)
     if when > today + timedelta(days=FUTURE_TOLERANCE_DAYS):
         raise ValidationError(f"A data {what} não pode estar no futuro. Confira o ano.")
     if not_before is not None and when < not_before:

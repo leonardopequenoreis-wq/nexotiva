@@ -15,7 +15,6 @@ from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
-    QDateEdit,
     QDialog,
     QFormLayout,
     QGridLayout,
@@ -58,6 +57,7 @@ from coopera.domain.value_objects import (
     TitleType,
 )
 from coopera.presentation.components.action_state import set_action_state
+from coopera.presentation.components.date_field import DateField, dates_are_valid
 from coopera.presentation.components.empty_state import EmptyState
 from coopera.presentation.components.responsive_layout import (
     keep_rows_visible,
@@ -145,15 +145,11 @@ class TitleDialog(QDialog):
         self.amount_input.setPlaceholderText("Ex.: 250,00")
         form.addRow("Valor Total (R$)*:", self.amount_input)
 
-        self.issue_date = QDateEdit(QDate.currentDate())
-        self.issue_date.setCalendarPopup(True)
-        self.issue_date.setDisplayFormat("dd/MM/yyyy")
+        self.issue_date = DateField(QDate.currentDate())
         self.issue_date.setAccessibleName("Data de emissão do título")
         form.addRow("Emissão:", self.issue_date)
 
-        self.due_date = QDateEdit(QDate.currentDate().addDays(30))
-        self.due_date.setCalendarPopup(True)
-        self.due_date.setDisplayFormat("dd/MM/yyyy")
+        self.due_date = DateField(QDate.currentDate().addDays(30))
         self.due_date.setAccessibleName("Data do primeiro vencimento")
         form.addRow("1º Vencimento:", self.due_date)
 
@@ -234,13 +230,16 @@ class TitleDialog(QDialog):
             amount = parse_decimal(raw_amount)
             if amount <= Decimal("0.00"):
                 raise ValueError("Valor deve ser maior que zero.")
-        except ValueError:
+        except ValueError as exc:
             QMessageBox.warning(
                 self,
                 "Valor Inválido",
-                "Informe um valor total válido maior que zero (ex.: 250,00).",
+                f"{exc}\n\nInforme um valor total válido maior que zero (ex.: 250,00).",
             )
             self.amount_input.setFocus()
+            return
+
+        if not dates_are_valid(self, self.issue_date, self.due_date):
             return
 
         try:
@@ -297,9 +296,7 @@ class SettleTitleDialog(QDialog):
         self.amount_input.setAccessibleName("Valor da baixa em reais")
         form.addRow("Valor da Baixa (R$)*:", self.amount_input)
 
-        self.date_edit = QDateEdit(QDate.currentDate())
-        self.date_edit.setCalendarPopup(True)
-        self.date_edit.setDisplayFormat("dd/MM/yyyy")
+        self.date_edit = DateField(QDate.currentDate())
         self.date_edit.setAccessibleName("Data da baixa")
         form.addRow("Data da Baixa:", self.date_edit)
 
@@ -374,13 +371,16 @@ class SettleTitleDialog(QDialog):
             amount = parse_decimal(raw_amount)
             if amount <= Decimal("0.00"):
                 raise ValueError("Valor da baixa deve ser maior que zero.")
-        except ValueError:
+        except ValueError as exc:
             QMessageBox.warning(
                 self,
                 "Valor Inválido",
-                "Informe um valor de baixa válido maior que zero (ex.: 150,00).",
+                f"{exc}\n\nInforme um valor de baixa válido maior que zero (ex.: 150,00).",
             )
             self.amount_input.setFocus()
+            return
+
+        if not dates_are_valid(self, self.date_edit):
             return
 
         try:
@@ -453,9 +453,7 @@ class RetainContributionDialog(QDialog):
             )
         self.assessment_combo.currentIndexChanged.connect(self._update_summary)
         form.addRow("Contribuição*:", self.assessment_combo)
-        self.date_edit = QDateEdit(QDate.currentDate())
-        self.date_edit.setCalendarPopup(True)
-        self.date_edit.setDisplayFormat("dd/MM/yyyy")
+        self.date_edit = DateField(QDate.currentDate())
         self.date_edit.setAccessibleName("Data da retenção")
         form.addRow("Data*:", self.date_edit)
         layout.addLayout(form)
@@ -525,6 +523,8 @@ class RetainContributionDialog(QDialog):
         a = self._selected()
         if a is None:
             return
+        if not dates_are_valid(self, self.date_edit):
+            return
         qd = self.date_edit.date()
         try:
             self.updated_assessment = self.contribution_service.retain_in_settlement(
@@ -592,9 +592,7 @@ class ReverseRetentionDialog(QDialog):
         self.reason_input.setAccessibleName("Motivo do estorno da retenção")
         self.reason_input.textChanged.connect(self._update_summary)
         form.addRow("Motivo*:", self.reason_input)
-        self.date_edit = QDateEdit(QDate.currentDate())
-        self.date_edit.setCalendarPopup(True)
-        self.date_edit.setDisplayFormat("dd/MM/yyyy")
+        self.date_edit = DateField(QDate.currentDate())
         self.date_edit.setAccessibleName("Data do estorno")
         form.addRow("Data*:", self.date_edit)
         layout.addLayout(form)
@@ -654,6 +652,8 @@ class ReverseRetentionDialog(QDialog):
         a = self._selected()
         reason = self.reason_input.text().strip()
         if a is None or not reason:
+            return
+        if not dates_are_valid(self, self.date_edit):
             return
         qd = self.date_edit.date()
         try:

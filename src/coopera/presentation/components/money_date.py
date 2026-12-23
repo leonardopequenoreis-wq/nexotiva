@@ -14,9 +14,10 @@ from __future__ import annotations
 from datetime import date
 
 from PySide6.QtCore import QDate, Qt
-from PySide6.QtWidgets import QDateEdit, QLabel
+from PySide6.QtWidgets import QLabel
 
 from coopera.domain.money_dates import is_previous_month
+from coopera.presentation.components.date_field import DateField
 from coopera.presentation.styles.palette import palette
 
 _MONTHS = (
@@ -35,7 +36,7 @@ def previous_month_warning(when: date, today: date) -> str:
     )
 
 
-def guard_money_date(date_edit: QDateEdit, *, not_before: date | None = None) -> QLabel:
+def guard_money_date(date_edit: DateField, *, not_before: date | None = None) -> QLabel:
     """Limita o calendário e devolve o rótulo de aviso, já ligado às mudanças de data."""
     today = QDate.currentDate()
     date_edit.setMaximumDate(today)
