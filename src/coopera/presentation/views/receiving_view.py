@@ -346,6 +346,26 @@ class _ProposalDialog(_ExplicitDialog):
             except Exception:
                 report_failure(self, watch)
 
+    def _confirm_same_day(self, product_id: str, unit: str) -> bool:
+        """Pergunta antes de gravar outra entrega igual em cooperado, produto e dia."""
+        day = self.occurred.date().toPython()
+        already = self.view.service.same_day_deliveries(
+            self.member.currentData(), product_id, day
+        )
+        if not already:
+            return True
+        amounts = ", ".join(format_quantity(quantity, unit) for quantity in already)
+        reply = QMessageBox.question(
+            self,
+            "Esta entrega já foi registrada?",
+            f"{self.member.currentText()} já tem entrega de {self.product.currentText()} em {day:%d/%m/%Y}: "
+            f"{amounts}.\n\nSe é a mesma entrega, não registre de novo: o estoque ficaria com produto que não "
+            "existe.\n\nÉ outra entrega, do mesmo dia?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        return reply == QMessageBox.StandardButton.Yes
+
     def _submit(self):
         if not dates_are_valid(self, self.occurred):
             return
@@ -358,6 +378,8 @@ class _ProposalDialog(_ExplicitDialog):
             product_id, unit = product
             mode = self.mode.currentData()
             weighed = mode == "WEIGHED"
+            if not self._confirm_same_day(product_id, unit):
+                return
             self.view.service.submit_proposal(
                 ReceivingProposalDTO(
                     command_id=self.command_id,
@@ -418,6 +440,7 @@ class _DecisionDialog(_ExplicitDialog):
         ):
             display = _readonly_display(value)
             _field(self.form, label, display)
+            display.setAccessibleDescription(value)
             self.summary_fields[label] = display
         if not (reverse or reject):
             self.amount = _field(
@@ -496,6 +519,7 @@ class _DecisionDialog(_ExplicitDialog):
             self.refused.setText(self._format_amount(refused))
         except (ValidationError, ValueError):
             self.refused.setText("Confira a quantidade aceita")
+        self.refused.setAccessibleDescription(self.refused.text())
 
     def _submit(self):
         watch = SaveWatch()
@@ -680,7 +704,9 @@ class ReceivingView(QWidget):
         self.tabs.addTab(tab, "Posição em custódia")
 
     def _tab_changed(self, index: int) -> None:
-        if index == 1:
+        if index == 0:  # um recebimento gerado na aba Coleta precisa aparecer aqui
+            self.refresh()
+        elif index == 1:
             self.refresh_position()
         elif self.logistics_panel is not None and self.tabs.widget(index) is self.logistics_panel:
             self.logistics_panel.refresh()
@@ -931,6 +957,7 @@ class ReceivingView(QWidget):
             self.refresh()
             if success_message:
                 self.feedback_label.setText(success_message)
+                self.feedback_label.setAccessibleDescription(success_message)
                 self.feedback_label.setVisible(True)
 
     def _decide(self):

@@ -11,12 +11,20 @@ from sqlalchemy.orm import Session
 
 from coopera.domain.entities import InventoryMovement, ensure_utc
 from coopera.domain.exceptions import ValidationError
-from coopera.domain.value_objects import MovementType, SaleStatus, SyncOperation, SyncStatus
+from coopera.domain.value_objects import (
+    MovementType,
+    RejectionDestination,
+    SaleDeliveryType,
+    SaleStatus,
+    SyncOperation,
+    SyncStatus,
+)
 from coopera.infrastructure.database.models import (
     DeliveryRejectionDestinationModel,
     InventoryMovementModel,
     ProductModel,
     SaleDeliveryModel,
+    SaleItemModel,
     SaleModel,
     StockReservationModel,
 )
@@ -585,9 +593,85 @@ class InventoryRepository(BaseRepository):
             DeliveryRejectionDestinationModel.source_id.in_(cancelled)
         )
         reference = func.coalesce(InventoryMovementModel.reference_id, "")
-        return self._dated_quantities(
+        returned = self._dated_quantities(
             {MovementType.ENTRY_SALE_RETURN: 1}, until, reference.not_in(cancelled), reference.not_in(rejected)
         )
+        return returned + self._redelivered(until) if returned else []  # sem devolução não há reentrega a procurar
+
+    def _redelivered(self, until: date | None) -> list[tuple[str, str | None, date, Decimal]]:
+        """O que foi devolvido e saiu de novo para o mesmo comprador, em negativo.
+
+        Sem isto, os mesmos 40 kg devolvidos e reentregues contavam como 40 kg a mais para vender e baixavam
+        o custo do vendido. Reentrega é o que passa da quantidade vendida: a venda comum nasce toda entregue,
+        e a venda entregue em partes só começa a reentregar depois de completar o que foi vendido. Repor o que
+        se perdeu na recusa não conta aqui, porque aquela quantidade não tinha voltado ao estoque.
+        """
+        came_back: dict[str, Decimal] = {}
+        returned = select(
+            SaleDeliveryModel.sale_item_id, SaleDeliveryModel.delivery_date, SaleDeliveryModel.quantity
+        ).where(
+            SaleDeliveryModel.delivery_type == SaleDeliveryType.RETURN.value, SaleDeliveryModel.deleted_at.is_(None)
+        )
+        refused = (
+            select(
+                SaleDeliveryModel.sale_item_id,
+                DeliveryRejectionDestinationModel.destination_date,
+                DeliveryRejectionDestinationModel.quantity,
+            )
+            .join(SaleDeliveryModel, SaleDeliveryModel.id == DeliveryRejectionDestinationModel.source_id)
+            .where(
+                DeliveryRejectionDestinationModel.destination == RejectionDestination.RETURNED_TO_STOCK.value,
+                DeliveryRejectionDestinationModel.deleted_at.is_(None),
+                SaleDeliveryModel.deleted_at.is_(None),
+            )
+        )
+        for source in (returned, refused):
+            for item_id, day, quantity in self.session.execute(source):
+                if until is None or day <= until:
+                    came_back[item_id] = came_back.get(item_id, Decimal(0)) + Decimal(str(quantity))
+        delivered_at_sale = (
+            select(InventoryMovementModel.id)
+            .where(
+                InventoryMovementModel.reference_type == "SALE",
+                InventoryMovementModel.reference_id == SaleModel.id,
+                InventoryMovementModel.product_id == SaleItemModel.product_id,
+                InventoryMovementModel.movement_type == MovementType.EXIT_SALE.value,
+                InventoryMovementModel.deleted_at.is_(None),
+            )
+            .exists()
+        )
+        stmt = (
+            select(
+                SaleItemModel.id,
+                SaleItemModel.product_id,
+                SaleItemModel.unit,
+                SaleItemModel.quantity,
+                delivered_at_sale,
+                SaleDeliveryModel.delivery_date,
+                SaleDeliveryModel.quantity,
+            )
+            .join(SaleItemModel, SaleItemModel.id == SaleDeliveryModel.sale_item_id)
+            .join(SaleModel, SaleModel.id == SaleDeliveryModel.sale_id)
+            .where(
+                SaleDeliveryModel.delivery_type == SaleDeliveryType.DELIVERY.value,
+                SaleDeliveryModel.deleted_at.is_(None),
+                SaleModel.deleted_at.is_(None),
+                SaleModel.status != SaleStatus.CANCELLED.value,
+            )
+            .order_by(SaleDeliveryModel.delivery_date, SaleDeliveryModel.created_at)
+        )
+        still_owed: dict[str, Decimal] = {}
+        rows = []
+        for item_id, product_id, unit, sold, at_sale, day, raw_quantity in self.session.execute(stmt):
+            quantity = Decimal(str(raw_quantity))
+            owed = still_owed.setdefault(item_id, Decimal(0) if at_sale else Decimal(str(sold)))
+            first_time = min(owed, quantity)
+            still_owed[item_id] = owed - first_time
+            again = min(quantity - first_time, came_back.get(item_id, Decimal(0)))
+            if again > 0 and (until is None or day <= until):
+                came_back[item_id] -= again
+                rows.append((product_id, unit, day, -again))
+        return rows
 
     def _dated_quantities(
         self, signs: dict[MovementType, int], until: date | None, *conditions

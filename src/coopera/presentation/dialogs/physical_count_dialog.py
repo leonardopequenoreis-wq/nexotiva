@@ -10,7 +10,7 @@ from decimal import Decimal
 from functools import partial
 from uuid import uuid4
 
-from PySide6.QtCore import QDate, Qt
+from PySide6.QtCore import QDate, Qt, QTimer
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QDialog,
@@ -41,7 +41,18 @@ from coopera.presentation.components.table_utils import (
     finalize_table_display,
 )
 from coopera.presentation.styles.palette import palette
+from coopera.utils.formatting import format_quantity
 from coopera.utils.validators import parse_quantity
+
+
+class _CountField(QLineEdit):
+    """Campo já preenchido com o saldo: ao entrar nele, o que se digita substitui, e não emenda."""
+
+    def focusInEvent(self, event) -> None:  # noqa: N802
+        super().focusInEvent(event)
+        if event.reason() == Qt.FocusReason.MouseFocusReason:
+            # O clique ainda vai posicionar o cursor e desfazer a seleção: espera ele terminar.
+            QTimer.singleShot(0, self.selectAll)
 
 
 class PhysicalCountDialog(QDialog):
@@ -137,7 +148,7 @@ class PhysicalCountDialog(QDialog):
             res_it = QTableWidgetItem(f"{pos.reserved_balance:.3f}".replace(".", ","))
             res_it.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
 
-            inp = QLineEdit(f"{pos.own_balance:.3f}".replace(".", ","))
+            inp = _CountField(f"{pos.own_balance:.3f}".replace(".", ","))
             inp.setAccessibleName(f"Quantidade contada para {pos.product_name}")
             inp.setAlignment(Qt.AlignmentFlag.AlignRight)
             inp.textChanged.connect(lambda _text, r=row: self._update_variance(r))
@@ -213,6 +224,32 @@ class PhysicalCountDialog(QDialog):
             var_it.setText("Inválido")
             var_it.setForeground(QColor(palette.expense_red))
 
+    def _confirms(self, items: list[PhysicalCountItemDTO]) -> bool:
+        """Mostra o que vai mudar no estoque antes de gravar. Sem diferença, não pergunta."""
+        lines = []
+        for row, (pos, item) in enumerate(zip(self.positions, items, strict=True)):
+            before, counted = self._expected[row], item.counted_quantity
+            if counted != before:
+                diff = counted - before
+                lines.append(
+                    f"• {pos.product_name}: de {format_quantity(before, pos.product_unit)} para "
+                    f"{format_quantity(counted, pos.product_unit)} "
+                    f"({'+' if diff > 0 else '−'}{format_quantity(abs(diff), pos.product_unit)})"
+                )
+        if not lines:
+            return True
+        more = f"\n… e mais {len(lines) - 12}." if len(lines) > 12 else ""
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Question)
+        box.setWindowTitle("Confira a contagem")
+        box.setText("O estoque vai mudar assim:\n\n" + "\n".join(lines[:12]) + more + "\n\nAs quantidades estão certas?")
+        apply_button = box.addButton("Aplicar", QMessageBox.ButtonRole.AcceptRole)
+        back_button = box.addButton("Voltar", QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(back_button)
+        box.setEscapeButton(back_button)
+        box.exec()
+        return box.clickedButton() is apply_button
+
     def _on_apply(self) -> None:
         if not dates_are_valid(self, self.date_edit):
             return
@@ -228,6 +265,8 @@ class PhysicalCountDialog(QDialog):
                 items.append(
                     PhysicalCountItemDTO(product_id=pos.product_id, counted_quantity=counted)
                 )
+            if not self._confirms(items):
+                return
             qd = self.date_edit.date()
             self.result_dto = self.inventory_service.apply_physical_count(
                 command_id=f"ui-pcount-{uuid4()}",

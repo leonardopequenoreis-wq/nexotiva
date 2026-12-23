@@ -25,6 +25,7 @@ from coopera.application.dtos import (
     ProductionCostUpdateDTO,
 )
 from coopera.domain.value_objects import AllocationMethod, CostCategory
+from coopera.presentation.components.correction import reason_field
 from coopera.presentation.components.date_field import DateField, dates_are_valid
 from coopera.presentation.components.responsive_layout import make_dialog_scrollable
 from coopera.presentation.components.searchable_combo import (
@@ -140,6 +141,10 @@ class CostDialog(QDialog):
         self.notes_input.setPlaceholderText("Observações adicionais (opcional)")
         self.notes_input.setMaximumHeight(80)
         form.addRow("Observações:", self.notes_input)
+
+        self.reason_input = reason_field()
+        if self._editing:
+            form.addRow("Motivo da correção *:", self.reason_input)
 
         layout.addLayout(form)
 
@@ -270,6 +275,11 @@ class CostDialog(QDialog):
         if not dates_are_valid(self, self.date_input):
             return
         cost_date = self.date_input.date().toPython()
+
+        if self._editing and not self.reason_input.text().strip():
+            QMessageBox.warning(self, "Campo obrigatório", "Escreva o motivo da correção.")
+            self.reason_input.setFocus()
+            return
 
         if self._editing:
             self.result_update = ProductionCostUpdateDTO(

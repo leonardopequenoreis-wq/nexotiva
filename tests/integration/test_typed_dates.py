@@ -88,6 +88,7 @@ def _cost(w):
 def _transaction(w):
     form = TransactionDialog(w.s.finance_service.list_categories(), w.s.member_service.list_members())
     form.desc_input.setText("Frete")
+    form.category_combo.setCurrentIndex(0)
     form.amount_input.setText("10,00")
 
     def save():

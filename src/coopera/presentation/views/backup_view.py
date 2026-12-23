@@ -714,7 +714,7 @@ class BackupView(QWidget):
                 4,
                 QTableWidgetItem(
                     "—" if bkp.is_locked
-                    else f"{bkp.productions_count} {plural(bkp.productions_count, 'entrega', 'entregas')}"
+                    else f"{bkp.productions_count} {plural(bkp.productions_count, 'colheita', 'colheitas')}"
                 ),
             )
 

@@ -6,7 +6,7 @@
 from datetime import date
 from decimal import Decimal
 
-from coopera.application.corrections import changed_fields, snapshot
+from coopera.application.corrections import changed_fields, required_reason, snapshot
 from coopera.application.dtos import (
     ProductionCostCreateDTO,
     ProductionCostDTO,
@@ -131,9 +131,12 @@ class CostService:
         self,
         dto: ProductionCostUpdateDTO,
         user: str = "administrador",
+        *,
+        reason: str,
     ) -> ProductionCostDTO:
-        """Atualiza lançamento de custo existente."""
+        """Corrige um custo lançado errado. O motivo e o valor anterior ficam na auditoria."""
         SessionContext.require_permission(Permission.COSTS_WRITE)
+        why = required_reason(reason, what="da correção")
 
         operator_name = SessionContext.get_current_username() if SessionContext.is_authenticated() else user
         operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
@@ -152,6 +155,9 @@ class CostService:
         existing.financial_transaction_id = dto.financial_transaction_id or existing.financial_transaction_id
         existing.notes = dto.notes
         existing.validate()
+        changes = changed_fields(before, self._audit_snapshot(existing))
+        if not changes:
+            raise ValidationError("Nada foi alterado. Mude algum campo ou cancele.")
         existing.mark_updated()
         session = self.cost_repo.session
         try:
@@ -165,7 +171,8 @@ class CostService:
                 details={
                     "description": saved.description,
                     "amount": str(saved.amount),
-                    "changes": changed_fields(before, self._audit_snapshot(saved)),
+                    "reason": why,
+                    "changes": changes,
                 },
                 session=session,
             )
@@ -175,9 +182,10 @@ class CostService:
             raise
         return self._to_dto(saved)
 
-    def delete_cost(self, cost_id: str, user: str = "administrador") -> None:
-        """Aplica soft delete em um lançamento de custo (preserva rastreabilidade)."""
+    def delete_cost(self, cost_id: str, user: str = "administrador", *, reason: str) -> None:
+        """Anula um custo que não existiu: sai das contas, mas o registro e o motivo continuam guardados."""
         SessionContext.require_permission(Permission.COSTS_WRITE)
+        why = required_reason(reason, what="da anulação")
 
         operator_name = SessionContext.get_current_username() if SessionContext.is_authenticated() else user
         operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
@@ -195,7 +203,7 @@ class CostService:
                 entity_id=cost_id,
                 user=operator_name,
                 user_id=operator_id,
-                details={"description": existing.description, "amount": str(existing.amount)},
+                details={"operation": "Anulação", "reason": why, **self._audit_snapshot(existing)},
                 session=session,
             )
             session.commit()

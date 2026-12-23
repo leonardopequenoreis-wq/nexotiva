@@ -74,6 +74,7 @@ Anota a colheita de cada cooperado, para os relatórios e indicadores.
 
 Controla o produto que chega para a cooperativa guardar, conferir ou vender.
 
+- Se o cooperado já tem entrega do mesmo produto no mesmo dia, o sistema pergunta antes de gravar outra. Registrar duas vezes a mesma entrega cria no estoque um produto que não existe.
 - A aba **Entregas** tem **Registrar entrega**, **Conferir**, **Corrigir**, **Recusar** e **Estornar**. Os campos com asterisco (*) são obrigatórios. Se o cooperado ainda não tem origem, use **Nova origem**.
 - Uma entrega recusada ou estornada sai da lista **A conferir**. Para consertar e enviar de novo, escolha **Todos os recebimentos** no filtro, selecione a entrega e clique em **Corrigir**.
 - A aba **Coleta & Expedição** cuida dos pontos de coleta e do transporte.
@@ -116,13 +117,14 @@ Vendas da cooperativa e os recebimentos de cada venda.
 - **+ Nova Venda** pede o comprador, a data, os itens e o **Status de Pagamento**:
   - **Aguardando Pagamento**: a venda fica em aberto até o dinheiro chegar.
   - **Pago Integralmente**: o sistema já grava uma baixa do total em **Baixas**. Essa baixa não entra no caixa sozinha: se o dinheiro entrou, faça também o lançamento no **Financeiro**.
+  - **Entregar depois, em partes**: marque se o produto ainda não saiu, ou se você quer registrar o que o comprador aceitou. O estoque só baixa em cada entrega registrada em **Entregas**. É com o aceite que o sistema calcula a contribuição do cooperado sobre a venda da cooperativa: antes da primeira entrega, informe em **Entregas** de qual cooperado vem o produto. É também a venda que se vincula a um contrato. Até cada entrega, o produto continua no saldo do **Estoque**; se o que já foi vendido passar do que há, o sistema avisa antes de gravar.
 - **Pagamento** registra um recebimento total ou parcial de uma venda em aberto. Para quem tem acesso ao Financeiro, a opção **Lançar entrada automaticamente no Financeiro** já vem marcada.
 - **Baixas** mostra todos os recebimentos da venda. É ali que um recebimento lançado por engano é **estornado**.
 - **Entregas** registra entregas parciais, o aceite do comprador e devoluções. Registre o aceite antes da devolução: a parte recusada volta ao estoque em **Destinar recusa**.
-- **Cancelar Venda** devolve ao estoque o que ainda está com o comprador; o que já voltou por devolução ou recusa não entra de novo. Se a venda já tem recebimento registrado (inclusive a baixa do total de uma venda **Pago Integralmente**), o cancelamento fica bloqueado: peça a um Gestor ou Administrador para estornar as baixas em **Baixas** e depois cancele.
+- **Cancelar Venda** devolve ao estoque o que ainda está com o comprador; o que já voltou por devolução ou recusa não entra de novo. Se a venda já tem recebimento registrado (inclusive a baixa do total de uma venda **Pago Integralmente**), o cancelamento fica bloqueado: peça a um Gestor ou Administrador para estornar as baixas em **Baixas** e depois cancele. Depois que o comprador aceita uma entrega que conta num contrato ou que gerou contribuição, a venda não pode mais ser cancelada.
 - Quando a coluna de pagamento mostra **Conferir** em vermelho, pare o mouse sobre ela para ver o motivo, por exemplo "Recebido a mais" ou "Venda cancelada com recebimento registrado". Resolva em **Baixas**.
 - Se aparecer "Baixa estornada mais de uma vez" (a mesma baixa estornada em duas estações, com saída no caixa nas duas), um Gestor ou Administrador seleciona a baixa em **Baixas** e usa **Compensar estorno duplicado**, informando o motivo. O sistema lança no caixa uma entrada "Compensação de estorno duplicado" de mesmo valor, e o caixa fica com uma saída só. Faça a compensação em uma estação só.
-- Na aba **Contratos & Oferta**, o **Balanço de Oferta** mostra se há produto para cumprir os contratos: **No Armazém** mais **A Chegar** (o que os cooperados prometeram e ainda não entregaram, inclusive com atraso de até 30 dias) menos **Falta Entregar**. Saldo negativo, em vermelho, é o que falta. Depois de vender para um contrato, registre a entrega nele: até lá, a quantidade vendida aparece em falta. O produto em **Reservas** não é descontado.
+- Na aba **Contratos & Oferta**, o **Balanço de Oferta** mostra se há produto para cumprir os contratos: **No Armazém** mais **A Chegar** (o que os cooperados prometeram e ainda não entregaram, inclusive com atraso de até 30 dias) menos **Falta Entregar** (dos contratos e das vendas marcadas com **Entregar depois, em partes**). Saldo negativo, em vermelho, é o que falta. Depois de vender para um contrato, registre a entrega nele: até lá, a quantidade vendida aparece em falta. O produto em **Reservas** não é descontado.
 
 ### Estoque
 
@@ -131,7 +133,7 @@ Saldo de cada produto.
 - **Entradas** soma o que chegou ao armazém e **Saídas**, o que saiu. A liberação de custódia não entra nessas contas: o produto só muda de dono, sem sair do armazém.
 - **Com saldo disponível** conta os produtos que podem ser vendidos agora: o que é da cooperativa e não está reservado.
 - **Estoque baixo ou zerado** conta os produtos com até 10 (quilos, latas, sacas...) livres para vender, inclusive os que estão só em custódia ou todos reservados. O aviso **Estoque baixo** do Painel Inicial usa a mesma conta. Produto que nunca teve entrada não aparece.
-- **Contagem Física** confere o saldo com o que existe de fato no armazém. Se a contagem foi feita em outro dia, escolha essa data: o sistema compara com o saldo daquele dia e aplica só a diferença.
+- **Contagem Física** confere o saldo com o que existe de fato no armazém. Se a contagem foi feita em outro dia, escolha essa data: o sistema compara com o saldo daquele dia e aplica só a diferença. Antes de gravar, ele mostra o que vai mudar em cada produto: confira se não sobrou ou faltou um algarismo.
 - **+ Apontar Perda / Ajuste** registra perdas e acertos, com a data em que aconteceram.
   - **Começando a usar o programa?** Lance o que já havia no armazém como **Ajuste de Estoque (Entrada / Sobra)**, com data anterior à primeira venda que você for registrar.
   - Produto estragado é **Perda**. O **Ajuste (Saída / Falta)** corrige a quantidade que chegou; com ele, o custo se divide pelo que restou.
@@ -143,6 +145,8 @@ Saldo de cada produto.
 ### Custos de Produção
 
 **+ Lançar Custo** registra os gastos (insumos, mão de obra, transporte). Esses valores alimentam os **Indicadores**. Os quadros de valor, no topo, somam todo o histórico, mesmo com filtro; **Lançamentos** conta só o que está na lista.
+
+**Corrigir** e **Anular** consertam o custo selecionado e pedem o motivo. O anulado sai das contas, mas continua guardado, e a **Auditoria** mostra o valor anterior.
 
 ### Indicadores
 

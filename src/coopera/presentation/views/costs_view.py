@@ -23,6 +23,7 @@ from coopera.application.product_service import ProductService
 from coopera.application.session_context import SessionContext
 from coopera.domain.value_objects import AllocationMethod, CostCategory, Permission
 from coopera.presentation.components.action_state import set_action_state
+from coopera.presentation.components.correction import ask_annul_reason
 from coopera.presentation.components.responsive_layout import (
     keep_rows_visible,
     scrollable_page_layout,
@@ -40,7 +41,7 @@ from coopera.presentation.components.table_utils import (
 )
 from coopera.presentation.dialogs.cost_dialog import CostDialog
 from coopera.presentation.styles.palette import palette
-from coopera.utils.formatting import format_currency
+from coopera.utils.formatting import format_currency, format_date
 
 
 class CostsView(QWidget):
@@ -118,13 +119,19 @@ class CostsView(QWidget):
         self.btn_new.clicked.connect(self._open_new_cost_dialog)
         action_bar.addWidget(self.btn_new)
 
-        self.btn_edit = QPushButton("Editar Selecionado")
+        self.btn_edit = QPushButton("Corrigir")
         self.btn_edit.setObjectName("secondaryBtn")
-        self.btn_edit.setAccessibleName("Editar lançamento de custo selecionado")
-        self.btn_edit.setToolTip("Editar o lançamento selecionado (ou clique duas vezes na linha)")
+        self.btn_edit.setAccessibleName("Corrigir o custo selecionado")
         self.btn_edit.setEnabled(False)
         self.btn_edit.clicked.connect(self._edit_selected_cost)
         action_bar.addWidget(self.btn_edit)
+
+        self.btn_annul = QPushButton("Anular")
+        self.btn_annul.setObjectName("secondaryBtn")
+        self.btn_annul.setAccessibleName("Anular o custo selecionado")
+        self.btn_annul.setEnabled(False)
+        self.btn_annul.clicked.connect(self._annul_selected_cost)
+        action_bar.addWidget(self.btn_annul)
         action_bar.addStretch()
         layout.addLayout(action_bar)
 
@@ -335,12 +342,28 @@ class CostsView(QWidget):
     def _update_action_buttons(self) -> None:
         has_sel = self._selected_cost() is not None
         if not self._can_write:
-            edit_reason = "Seu perfil não tem permissão para editar custos de produção."
+            edit_reason = "Seu perfil não tem permissão para corrigir ou anular custos de produção."
         elif not has_sel:
-            edit_reason = "Selecione um lançamento de custo na tabela para editar."
+            edit_reason = "Selecione um lançamento de custo na tabela para corrigir ou anular."
         else:
             edit_reason = ""
-        set_action_state(self.btn_edit, self._can_write and has_sel, edit_reason)
+        for button in (self.btn_edit, self.btn_annul):
+            set_action_state(button, not edit_reason, edit_reason)
+
+    def _annul_selected_cost(self) -> None:
+        """Tira das contas o custo selecionado, com motivo."""
+        cost = self._selected_cost()
+        if cost is None or not self._can_write:
+            return
+        reason = ask_annul_reason(
+            self,
+            "Anular Custo",
+            f"Custo de {format_currency(cost.amount)} em {format_date(cost.cost_date)}: {cost.description}.",
+        )
+        if reason is None:
+            return
+        if try_save(self, self.cost_service.delete_cost, cost.id, reason=reason, refused="Erro ao Anular"):
+            refresh_after_save(self, self._load_data)
 
     def _edit_selected_cost(self) -> None:
         if not self._can_write:
@@ -376,9 +399,9 @@ class CostsView(QWidget):
         while dialog.exec() and dialog.result_update:
             if try_save(
                 self,
-                self.cost_service.update_cost, dialog.result_update,
-                refused="Erro ao Atualizar Custo",
+                lambda: self.cost_service.update_cost(dialog.result_update, reason=dialog.reason_input.text()),
+                refused="Erro ao Corrigir Custo",
             ):
-                QMessageBox.information(self, "Sucesso", "Lançamento de custo atualizado com sucesso!")
+                QMessageBox.information(self, "Sucesso", "Custo corrigido. O valor anterior ficou na Auditoria.")
                 refresh_after_save(self, self._load_data)
                 break

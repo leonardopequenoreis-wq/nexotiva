@@ -74,6 +74,7 @@ from coopera.infrastructure.database.models import (
     SaleModel,
 )
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
+from coopera.utils.formatting import format_quantity
 from coopera.utils.validators import parse_decimal, parse_quantity
 
 ZERO_QTY = Decimal("0.000")
@@ -319,8 +320,8 @@ class AutomaticContributionService:
                 item_qty = _q3(item.quantity)
                 if used + qty > item_qty:
                     raise ValidationError(
-                        f"A origem informada excede o item de venda: já há {used} de {item_qty} {item.unit} "
-                        "com origem registrada."
+                        f"A origem informada excede o item de venda: já há {format_quantity(used, item.unit)} "
+                        f"de {format_quantity(item_qty, item.unit)} com origem registrada."
                     )
                 now = utc_now()
                 row = SaleItemMemberOriginModel(

@@ -508,6 +508,27 @@ class ReceivingService:
                 f"({format_quantity(accepted, row.unit)}). Confira as liberações em Estoque → Custódia."
             )
 
+    def same_day_deliveries(
+        self, member_id: str, product_id: str, occurred_on: date
+    ) -> list[Decimal]:
+        """Quantidades já entregues pelo cooperado, deste produto, neste dia (sem recusadas e estornadas).
+
+        Serve para perguntar antes de gravar: registrar duas vezes a mesma entrega cria produto que não existe.
+        Vale também para o que outra pessoa registrou, por isso devolve só as quantidades.
+        """
+        SessionContext.require_permission(Permission.RECEIVING_SUBMIT)
+        with get_session_factory()() as session:
+            quantities = session.scalars(
+                select(ReceivingModel.net_quantity).where(
+                    ReceivingModel.member_id == member_id,
+                    ReceivingModel.product_id == product_id,
+                    ReceivingModel.occurred_on == occurred_on,
+                    ReceivingModel.deleted_at.is_(None),
+                    ReceivingModel.status.not_in([ReceivingStatus.REJECTED.value, ReceivingStatus.REVERSED.value]),
+                )
+            ).all()
+        return [Decimal(str(quantity)) for quantity in quantities]
+
     def list_receipts(self, *, pending: bool = False) -> list[ReceivingDTO]:
         SessionContext.require_permission(Permission.RECEIVING_READ)
         with get_session_factory()() as session:
@@ -777,7 +798,7 @@ class ReceivingService:
                     [
                         [p.product_name, p.unit, p.member_name, p.member_id[:8],
                          p.origin_description, p.deliveries, p.accepted, p.released, p.quantity,
-                         p.first_on.isoformat(), p.last_on.isoformat(), p.conflicts]
+                         p.first_on, p.last_on, p.conflicts]
                         for p in positions
                     ],
                 ),
@@ -785,7 +806,7 @@ class ReceivingService:
                     ["Recebimento", "Data", "Cooperado", "Origem", "Produto", "Unidade",
                      "Aceito", "Liberado", "Saldo em custódia", "Em conciliação"],
                     [
-                        [lot.id, lot.occurred_on.isoformat(), lot.member_name,
+                        [lot.id, lot.occurred_on, lot.member_name,
                          lot.origin_description, lot.product_name, lot.unit,
                          lot.accepted_quantity, lot.released_quantity, lot.custody_balance,
                          "Sim" if lot.requires_review else "Não"]

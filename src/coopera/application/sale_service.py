@@ -15,7 +15,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from coopera.application import code_labels
-from coopera.application.contract_fulfillment_service import destined_for_delivery
+from coopera.application.contract_fulfillment_service import (
+    accepted_for_sale_item,
+    active_link_for_sale_item,
+    destined_for_delivery,
+    has_loose_exit,
+    loose_sale_exits,
+    promised_by_product,
+)
 from coopera.application.dtos import (
     LegacyAttestationEvidenceDTO,
     LegacyCashEvidenceDTO,
@@ -40,6 +47,7 @@ from coopera.domain.exceptions import EntityNotFoundError, ValidationError
 from coopera.domain.money_dates import check_money_date
 from coopera.domain.value_objects import (
     AuditAction,
+    ContributionAssessmentStatus,
     MovementType,
     PaymentMethod,
     PaymentStatus,
@@ -50,7 +58,10 @@ from coopera.domain.value_objects import (
     TransactionType,
 )
 from coopera.infrastructure.database.connection import get_session_factory
-from coopera.infrastructure.database.models import SaleDeliveryModel
+from coopera.infrastructure.database.models import (
+    ContributionAssessmentModel,
+    SaleDeliveryModel,
+)
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
 from coopera.infrastructure.repositories.buyer_repo import BuyerRepository
 from coopera.infrastructure.repositories.finance_repo import FinanceRepository
@@ -61,7 +72,7 @@ from coopera.infrastructure.repositories.sale_repo import (
     SaleRepository,
     duplicate_reversal_compensation_id,
 )
-from coopera.utils.formatting import format_currency, format_local_datetime, plural
+from coopera.utils.formatting import format_currency, format_local_datetime, format_quantity, plural
 from coopera.utils.validators import parse_decimal, parse_quantity
 
 
@@ -101,6 +112,34 @@ def stock_already_back(session: Session, sale_id: str) -> dict[str, Decimal]:
             change = destined - Decimal(str(row.quantity))
         back[row.product_id] = back.get(row.product_id, Decimal("0.000")) + change
     return back
+
+
+def _refuse_when_acceptance_counts(session: Session, sale_id: str, items: list[SaleItem]) -> None:
+    """O aceite já cumpriu contrato ou gerou contribuição: cancelar deixaria os dois sem a venda.
+
+    DECISÃO PENDENTE: como desfazer um aceite que já conta. Até lá o cancelamento fica bloqueado, como a
+    devolução em item vinculado a contrato ("Manter bloqueado", 11/12/2026).
+    """
+    if any(active_link_for_sale_item(session, item.id) and accepted_for_sale_item(session, item.id) > 0 for item in items):
+        raise ValidationError(
+            "Esta venda não pode ser cancelada: o comprador já aceitou entregas, e elas contam no contrato vinculado. "
+            "Por enquanto, não há como desfazer um aceite."
+        )
+    charged = session.execute(
+        select(ContributionAssessmentModel.id).where(
+            ContributionAssessmentModel.operation_type == "SaleDelivery",
+            ContributionAssessmentModel.operation_id.in_(
+                select(SaleDeliveryModel.id).where(SaleDeliveryModel.sale_id == sale_id)
+            ),
+            ContributionAssessmentModel.status != ContributionAssessmentStatus.CANCELLED.value,
+            ContributionAssessmentModel.deleted_at.is_(None),
+        )
+    ).first()
+    if charged:
+        raise ValidationError(
+            "Esta venda não pode ser cancelada: o comprador já aceitou entregas, e delas nasceu a contribuição do "
+            "cooperado. Por enquanto, não há como desfazer um aceite."
+        )
 
 
 class SaleService:
@@ -1195,6 +1234,38 @@ class SaleService:
                 s.close()
         return result
 
+    def promise_warnings(self, dto: SaleCreateDTO) -> list[str]:
+        """Produtos em que esta venda, somada ao que já foi vendido em partes e não saiu, passa do estoque próprio.
+
+        É só aviso: vender antes de o produto chegar é normal na venda entregue em partes.
+        """
+        SessionContext.require_permission(Permission.SALES_WRITE)
+        needed: dict[str, Decimal] = {}
+        for item in dto.items:
+            needed[item.product_id] = needed.get(item.product_id, Decimal("0.000")) + item.quantity
+        warnings = []
+        s = self._create_session()
+        try:
+            promised: dict[str, Decimal] = {}
+            for (product_id, _unit), quantity in promised_by_product(s).items():
+                promised[product_id] = promised.get(product_id, Decimal("0.000")) + quantity
+            for product_id, quantity in needed.items():
+                product = self.product_repo.get_by_id(product_id, session=s)
+                if product is None:
+                    continue
+                unit = product.default_unit
+                own = self.inventory_repo.get_balance_by_product(product_id, session=s, unit=unit, custody_regime="OWN")
+                already = promised.get(product_id, Decimal("0.000"))
+                if quantity + already > own:
+                    warnings.append(
+                        f"{product.name}: há {format_quantity(own, unit)} da cooperativa no estoque, "
+                        + (f"{format_quantity(already, unit)} já vendidos e não entregues, " if already else "")
+                        + f"e esta venda é de {format_quantity(quantity, unit)}."
+                    )
+        finally:
+            s.close()
+        return warnings
+
     def cancel_sale(
         self,
         sale_id: str,
@@ -1245,9 +1316,15 @@ class SaleService:
             expected = Counter((item.product_id, item.quantity) for item in items)
             recorded = Counter((move.product_id, move.quantity) for move in exits
                                if move.movement_type == MovementType.EXIT_SALE)
-            if (not items or len(exits) != len(items) or recorded != expected
+            loose = loose_sale_exits(s)
+            # Sem saída na venda, ela é entregue em partes: o que voltará é o que as entregas levaram.
+            in_parts = not exits and not any(
+                has_loose_exit(loose, item.product_id, item.quantity, sale.sale_date) for item in items
+            )
+            if (not items or (not in_parts and (len(exits) != len(items) or recorded != expected))
                     or sum(item.subtotal for item in items) != sale.total_amount):
                 raise ValidationError("Concilie as saídas de estoque da venda antes de cancelar.")
+            _refuse_when_acceptance_counts(s, sale.id, items)
 
             # Atualizar status da venda para CANCELLED
             updated_sale = self.sale_repo.update_status(
@@ -1260,7 +1337,16 @@ class SaleService:
 
             # Entradas compensatórias (ENTRY_SALE_REVERSAL) só do que ainda está com o comprador.
             # E1 (22/12/2026): o que já voltou por devolução ou recusa entrava uma segunda vez.
-            for original in exits:
+            outgoing = [
+                InventoryMovement(
+                    product_id=item.product_id, movement_type=MovementType.EXIT_SALE, quantity=item.quantity, unit=item.unit
+                )
+                for item in items
+            ] if in_parts else exits
+            if in_parts:  # o que nunca saiu do armazém conta como "já está aqui"
+                for item in items:
+                    came_back[item.product_id] = came_back.get(item.product_id, Decimal("0.000")) + item.quantity
+            for original in outgoing:
                 discount = min(original.quantity, came_back.get(original.product_id, Decimal("0.000")))
                 if discount:
                     came_back[original.product_id] -= discount

@@ -260,7 +260,8 @@ def test_editing_a_cost_keeps_its_cash_link_and_shows_the_old_amount(coop):
         ProductionCostUpdateDTO(
             id=cost.id, cost_date=TODAY, category=CostCategory.INPUTS, amount=D("90"), description="Adubo",
             allocation_method=AllocationMethod.PROPORTIONAL,
-        )
+        ),
+        reason="Faltou a vírgula",
     )
     assert saved.financial_transaction_id == tx.id
     assert _last_audit(coop, "ProductionCost")[1]["changes"] == {"amount": {"before": "900.00", "after": "90.00"}}

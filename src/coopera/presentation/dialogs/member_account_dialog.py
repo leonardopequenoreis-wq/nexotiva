@@ -138,7 +138,7 @@ class MemberAccountDialog(QDialog):
         self.card_contrib = StatCard(
             title="Contribuições",
             value="R$ 0,00",
-            subtitle="Snapshots gravados",
+            subtitle="Já apuradas",
             icon="economic",
             variant="default",
         )

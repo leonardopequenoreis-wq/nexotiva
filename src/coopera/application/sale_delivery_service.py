@@ -32,7 +32,7 @@ from coopera.application.dtos import (
 )
 from coopera.application.session_context import SessionContext
 from coopera.application.sync.local_mutation_coordinator import LocalSyncMutationCoordinator
-from coopera.domain.entities import InventoryMovement, utc_now
+from coopera.domain.entities import InventoryMovement, sale_calendar_date, utc_now
 from coopera.domain.exceptions import EntityNotFoundError, ValidationError
 from coopera.domain.money_dates import check_money_date
 from coopera.domain.value_objects import (
@@ -56,7 +56,7 @@ from coopera.infrastructure.database.models import (
 )
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
 from coopera.infrastructure.repositories.inventory_repo import InventoryRepository
-from coopera.utils.formatting import format_quantity
+from coopera.utils.formatting import format_date, format_quantity
 from coopera.utils.validators import parse_quantity
 
 ZERO_QTY = Decimal("0.000")
@@ -245,6 +245,12 @@ class SaleDeliveryService:
                 if item is None or item.deleted_at is not None or item.sale_id != sale.id:
                     raise EntityNotFoundError("Item de venda não encontrado para entrega/devolução.")
 
+                sold_on = sale_calendar_date(sale.sale_date)
+                if dto.delivery_date < sold_on:
+                    raise ValidationError(
+                        f"A data informada ({format_date(dto.delivery_date)}) é anterior à venda "
+                        f"({format_date(sold_on)}). Confira a data."
+                    )
                 summary = self._compute_item_summary(s, item)
                 event_id = str(uuid4())
                 now = utc_now()
@@ -572,6 +578,11 @@ class SaleDeliveryService:
                     if row.rejected_quantity is None
                     else Decimal(str(row.rejected_quantity)).quantize(Decimal("0.001"))
                 )
+                if destination_date < row.delivery_date:
+                    raise ValidationError(
+                        f"A data informada ({format_date(destination_date)}) é anterior à entrega "
+                        f"({format_date(row.delivery_date)}). Confira a data."
+                    )
                 already = destined_for_delivery(s, row.id)
                 if (already + qty) > rejected:
                     raise ValidationError(

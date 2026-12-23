@@ -8,6 +8,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from PySide6.QtCore import QDate, QModelIndex, QSize, QSortFilterProxyModel, Qt, QTimer
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QCompleter,
     QDialog,
@@ -278,6 +279,18 @@ class SaleDialog(QDialog):
         layout.addWidget(notes_lbl)
         layout.addWidget(self.notes_input)
 
+        # Entrega em partes: é também o caminho para registrar o aceite do comprador.
+        self.in_parts_check = QCheckBox("Entregar depois, em partes")
+        self.in_parts_check.setAccessibleName("Entregar esta venda depois, em partes")
+        self.in_parts_check.setToolTip(
+            "Marque se o produto ainda não saiu, ou se você quer registrar o que o comprador aceitou.\n"
+            "O estoque só baixa em cada entrega registrada em \"Entregas\"."
+        )
+        self.in_parts_check.toggled.connect(
+            lambda on: self.save_btn.setText("Confirmar Venda" if on else "Confirmar Venda e Dar Baixa")
+        )
+        layout.addWidget(self.in_parts_check)
+
         # Botões Rodapé
         btn_layout = QHBoxLayout()
         btn_layout.addStretch()
@@ -541,7 +554,16 @@ class SaleDialog(QDialog):
             f"Confirma o registro da venda para {buyer.name}?\n\n"
             f"Quantidade de itens: {count} {item_word}\n"
             f"Total da venda: {format_currency(total)}\n\n"
-            "O estoque será baixado imediatamente.",
+            + (
+                "O estoque não baixa agora: registre cada entrega em \"Entregas\"."
+                if self.in_parts_check.isChecked()
+                else "O estoque será baixado imediatamente."
+            )
+            + (
+                "\n\nO valor recebido não entra no caixa sozinho: lance também no Financeiro."
+                if self.payment_status_combo.currentData() == PaymentStatus.PAID
+                else ""
+            ),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )

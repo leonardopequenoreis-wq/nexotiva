@@ -24,16 +24,17 @@ abate de novo.
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import date
 from decimal import Decimal
 from uuid import uuid4
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from coopera.application.dtos import ContractItemBalanceDTO, ContractItemSaleLinkDTO
 from coopera.application.session_context import SessionContext
 from coopera.application.sync.local_mutation_coordinator import LocalSyncMutationCoordinator
-from coopera.domain.entities import utc_now
+from coopera.domain.entities import sale_calendar_date, utc_now
 from coopera.domain.exceptions import EntityNotFoundError, ValidationError
 from coopera.domain.value_objects import (
     AuditAction,
@@ -89,6 +90,88 @@ def accepted_for_sale_item(session: Session, sale_item_id: str) -> Decimal:
         )
     ).scalar_one()
     return _q(total)
+
+
+def loose_sale_exits(session: Session) -> list[tuple[str, Decimal, date | None]]:
+    """Saídas de venda gravadas sem dizer de qual venda: (produto, quantidade, dia). Não deveriam existir."""
+    rows = session.execute(
+        select(
+            InventoryMovementModel.product_id, InventoryMovementModel.quantity, InventoryMovementModel.movement_date
+        ).where(
+            InventoryMovementModel.movement_type == MovementType.EXIT_SALE.value,
+            InventoryMovementModel.reference_id.is_(None),
+            InventoryMovementModel.deleted_at.is_(None),
+        )
+    )
+    return [(product_id, _q(quantity), day) for product_id, quantity, day in rows]
+
+
+def has_loose_exit(loose: list[tuple[str, Decimal, date | None]], product_id: str, quantity, sale_day) -> bool:
+    """Uma dessas saídas é igual ao item? Então a venda já baixou o estoque e não é entregue em partes."""
+    return any(
+        (product, out) == (product_id, _q(quantity)) and day in (None, sale_calendar_date(sale_day))
+        for product, out, day in loose
+    )
+
+
+def promised_by_product(session: Session, *, linked: bool = True) -> dict[tuple[str, str], Decimal]:
+    """Σ do que foi vendido para entregar em partes e ainda não saiu, por produto e unidade.
+
+    Fórmula, por item, a mesma do pendente da janela Entregas: vendido − entregue + devolvido. Com aceite
+    registrado, só o aceito conta como entregue.
+    Venda que baixou o estoque ao ser criada não deve nada. ``linked=False`` deixa de fora a venda vinculada a
+    contrato, que já aparece no que falta cumprir dele. Venda de outra estação também fica de fora: as entregas
+    dela não chegam aqui.
+    """
+    left_at_sale = select(InventoryMovementModel.reference_id).where(
+        InventoryMovementModel.reference_type == "SALE",
+        InventoryMovementModel.reference_id.is_not(None),
+        InventoryMovementModel.deleted_at.is_(None),
+    )
+    delivered = (
+        select(
+            func.coalesce(
+                func.sum(
+                    case(
+                        (SaleDeliveryModel.delivery_type == SaleDeliveryType.RETURN.value, -SaleDeliveryModel.quantity),
+                        else_=func.coalesce(SaleDeliveryModel.accepted_quantity, SaleDeliveryModel.quantity),
+                    )
+                ),
+                0,
+            )
+        )
+        .where(
+            SaleDeliveryModel.sale_item_id == SaleItemModel.id,
+            SaleDeliveryModel.deleted_at.is_(None),
+        )
+        .scalar_subquery()
+    )
+    stmt = (
+        select(SaleItemModel.product_id, SaleItemModel.unit, SaleItemModel.quantity, SaleModel.sale_date, delivered)
+        .join(SaleModel, SaleModel.id == SaleItemModel.sale_id)
+        .where(
+            SaleModel.deleted_at.is_(None),
+            SaleItemModel.deleted_at.is_(None),
+            SaleModel.status != SaleStatus.CANCELLED.value,
+            SaleModel.sync_status != SyncStatus.SYNCED.value,
+            SaleModel.id.not_in(left_at_sale),
+        )
+    )
+    if not linked:
+        stmt = stmt.where(
+            SaleItemModel.id.not_in(
+                select(ContractItemSaleLinkModel.sale_item_id).where(
+                    ContractItemSaleLinkModel.status == LINK_ACTIVE, ContractItemSaleLinkModel.deleted_at.is_(None)
+                )
+            )
+        )
+    promised: dict[tuple[str, str], Decimal] = {}
+    loose = loose_sale_exits(session)
+    for product_id, unit, sold, day, sent in session.execute(stmt):
+        missing = max(ZERO_QTY, _q(sold) - _q(sent))
+        if missing and not has_loose_exit(loose, product_id, sold, day):
+            promised[product_id, unit] = promised.get((product_id, unit), ZERO_QTY) + missing
+    return promised
 
 
 def destined_for_delivery(session: Session, delivery_id: str) -> Decimal:
@@ -375,8 +458,9 @@ class ContractFulfillmentService:
                 ).scalar_one_or_none()
                 if immediate_exit is not None:
                     raise ValidationError(
-                        "Para vincular ao contrato, a venda precisa ter entregas registradas uma a uma "
-                        "(entrega fracionada), para que o comprador possa aceitar cada entrega."
+                        "Esta venda já saiu inteira do estoque, por isso não pode ser vinculada. Registre o que "
+                        "foi entregue em \"Entrega Manual\". Da próxima vez, marque \"Entregar depois, em partes\" "
+                        "ao criar a venda."
                     )
                 if active_link_for_sale_item(s, sale_item.id) is not None:
                     raise ValidationError("Este item de venda já está vinculado a um contrato.")

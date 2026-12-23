@@ -21,6 +21,7 @@ from coopera.application.receiving_service import ReceivingService
 from coopera.application.session_context import SessionContext
 from coopera.domain.value_objects import (
     BankReconciliationStatus,
+    ContributionAssessmentStatus,
     MovementType,
     Permission,
     PriceFixationStatus,
@@ -35,6 +36,8 @@ from coopera.domain.value_objects import (
 from coopera.infrastructure.database.connection import get_session_factory
 from coopera.infrastructure.database.models import (
     BankStatementEntryModel,
+    ContractItemSaleLinkModel,
+    ContributionAssessmentModel,
     DeliveryRejectionDestinationModel,
     FinancialTitleModel,
     FinancialTitleSettlementModel,
@@ -103,7 +106,7 @@ class BooksCheckService:
         SessionContext.require_permission(Permission.PRIVATE_MEMBER_READ)
         checks: tuple[Callable[[Session], BooksCheckItemDTO], ...] = (
             self._sales, self._sale_cash, self._titles, self._title_cash, self._fixations,
-            self._own_stock, self._cancelled_sales, self._bank, self._stored_values,
+            self._own_stock, self._cancelled_sales, self._accepted_then_cancelled, self._bank, self._stored_values,
         )
         with get_session_factory()() as session:
             session.connection().exec_driver_sql("BEGIN")  # todas as contas sobre a mesma fotografia
@@ -284,6 +287,30 @@ class BooksCheckService:
                 kind = "Devolução" if row.delivery_type == SaleDeliveryType.RETURN.value else "Entrega"
                 problems.append(f"{kind} da venda {row.sale_id[:8]} em {row.delivery_date:%d/%m/%Y} sem o movimento de estoque.")
         return BooksCheckItemDTO("Estoque de vendas canceladas e entregas", len(cancelled) + len(deliveries), tuple(problems))
+
+    def _accepted_then_cancelled(self, session: Session) -> BooksCheckItemDTO:
+        """Venda cancelada não pode seguir contando em contrato nem em contribuição."""
+        cancelled = {
+            sale.id: sale for sale in _alive(session, SaleModel) if sale.status == SaleStatus.CANCELLED.value
+        }
+        accepted = {
+            row.id: row for row in _alive(session, SaleDeliveryModel) if row.sale_id in cancelled and row.accepted_quantity
+        }
+        linked = {link.sale_item_id for link in _alive(session, ContractItemSaleLinkModel) if link.status == "ACTIVE"}
+        in_contract = sorted({row.sale_id for row in accepted.values() if row.sale_item_id in linked})
+        problems = [
+            f"Venda cancelada {sale_id[:8]}, de {cancelled[sale_id].sale_date:%d/%m/%Y}: as entregas dela ainda contam "
+            "como cumpridas no contrato."
+            for sale_id in in_contract
+        ]
+        for row in _alive(session, ContributionAssessmentModel):
+            delivery = accepted.get(row.operation_id) if row.operation_type == "SaleDelivery" else None
+            if delivery and row.status != ContributionAssessmentStatus.CANCELLED.value:
+                problems.append(
+                    f"Venda cancelada {delivery.sale_id[:8]}: a contribuição de {format_currency(row.computed_amount)} "
+                    "calculada sobre ela continua valendo."
+                )
+        return BooksCheckItemDTO("Contratos e contribuições de vendas canceladas", len(cancelled), tuple(problems))
 
     def _bank(self, session: Session) -> BooksCheckItemDTO:
         """Item conciliado precisa apontar para dinheiro que ainda vale, no mesmo valor."""

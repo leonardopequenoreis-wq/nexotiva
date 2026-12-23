@@ -486,7 +486,7 @@ class RestoreCoordinator:
                                 user=operator_name,
                                 user_id=operator_id,
                                 details={
-                                    "backup_date": metadata.get("created_at_local", ""),
+                                    "backup_date": format_backup_datetime(metadata.get("created_at_local", "")),
                                     "schema_version": CURRENT_SCHEMA_VERSION,
                                     "safety_snapshot": str(safety_snapshot_file),
                                     "origin_verified": origin_verified,

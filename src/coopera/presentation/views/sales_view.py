@@ -822,14 +822,44 @@ class SalesView(QWidget):
             return
         dialog = SaleDialog(buyers=buyers, products=products, parent=self)
         while dialog.exec() == QDialog.DialogCode.Accepted:
+            if not self._accepts_promise(dialog):
+                continue
             if try_save(
                 self,
-                lambda: self.sale_service.create_sale(dialog.get_create_dto()),
+                lambda: self.sale_service.create_sale(
+                    dialog.get_create_dto(), defer_stock_exit=dialog.in_parts_check.isChecked()
+                ),
                 refused="Não foi possível registrar a venda",
             ):
-                QMessageBox.information(self, "Sucesso", "Venda confirmada e estoque baixado com sucesso!")
+                QMessageBox.information(
+                    self,
+                    "Sucesso",
+                    "Venda confirmada. Agora registre cada entrega em \"Entregas\"."
+                    if dialog.in_parts_check.isChecked()
+                    else "Venda confirmada e estoque baixado com sucesso!",
+                )
                 refresh_after_save(self, self.refresh)
                 break
+
+    def _accepts_promise(self, dialog) -> bool:
+        """Avisa quando a cooperativa promete mais do que tem. Quem vende decide: a colheita pode estar chegando."""
+        warnings: list[str] = []
+        if not try_save(
+            self,
+            lambda: warnings.extend(self.sale_service.promise_warnings(dialog.get_create_dto())),
+            refused="Não foi possível registrar a venda",
+        ):
+            return False
+        if not warnings or not (dialog.in_parts_check.isChecked() or any("não entregues" in w for w in warnings)):
+            return True  # venda comum sem produto: a gravação já recusa e explica
+        reply = QMessageBox.question(
+            self,
+            "Falta produto para entregar",
+            "\n".join(warnings) + "\n\nRegistrar a venda assim mesmo?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        return reply == QMessageBox.StandardButton.Yes
 
     def _cancel_sale(self, sale_id: str) -> None:
         if not SessionContext.has_permission(Permission.SALES_WRITE):
