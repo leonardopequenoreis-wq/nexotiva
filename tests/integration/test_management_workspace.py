@@ -47,7 +47,7 @@ def test_management_reconciles_chart_details_and_previous_period(finance_service
     assert (result.previous_start, result.previous_end) == (date(2025, 2, 1), date(2025, 2, 28))
     assert sum(point.income for point in result.months) == result.income
     assert sum(row.amount for row in result.entries if row.kind == "ENTRADA") == result.income
-    assert len(queries) <= 4
+    assert len(queries) <= 5  # 23/12/2026: +1 consulta fixa, que separa os estornos
     assert len(result.entries) == 2
 
 

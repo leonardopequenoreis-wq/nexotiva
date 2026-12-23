@@ -9,6 +9,7 @@ from coopera.application.dtos import (
     BuyerDTO,
     BuyerUpdateDTO,
 )
+from coopera.application.member_privacy import can_read_cpf, visible_cpf
 from coopera.application.session_context import SessionContext
 from coopera.domain.entities import Buyer
 from coopera.domain.exceptions import EntityNotFoundError, ValidationError
@@ -45,7 +46,7 @@ class BuyerService:
             id=buyer.id,
             name=buyer.name,
             buyer_type=buyer.buyer_type,
-            document=buyer.document,
+            document=visible_cpf(buyer.document),
             phone=buyer.phone,
             email=buyer.email,
             address=buyer.address,
@@ -172,7 +173,7 @@ class BuyerService:
     def search_buyers(self, query: str, active_only: bool = True) -> list[BuyerDTO]:
         """Busca compradores por termo."""
         SessionContext.require_permission(Permission.SALES_READ)
-        buyers = self.buyer_repo.search(query, active_only=active_only)
+        buyers = self.buyer_repo.search(query, active_only=active_only, partial_cpf=can_read_cpf())
         return [self._to_dto(b) for b in buyers]
 
     def deactivate_buyer(self, buyer_id: str, user: str = "administrador") -> BuyerDTO:

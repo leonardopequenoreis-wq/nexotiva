@@ -13,6 +13,7 @@ from coopera.application.dtos import (
     TransactionCreateDTO,
     TransactionDTO,
 )
+from coopera.application.member_privacy import visible_cpf
 from coopera.application.session_context import SessionContext
 from coopera.application.title_service import mask_private_cash, private_cash_labels
 from coopera.domain.entities import FinancialCategory, FinancialTransaction
@@ -36,7 +37,7 @@ _CORRECTABLE = ("category_id", "member_id", *_CORRECTABLE_LABELS)
 
 _ORIGIN_HELP = {
     "SALE": "Este lançamento veio do pagamento de uma venda. Corrija em Vendas, no botão Baixas.",
-    "TITLE": "Este lançamento veio da baixa de um título. Estorne a baixa na aba Títulos.",
+    "TITLE": "Este lançamento veio da baixa de um título. Estorne a baixa na aba Títulos, na estação que a registrou.",
     "BANK": "Este lançamento já foi conferido com o banco. Desfaça a conciliação antes, na aba Conciliação.",
     "COST": "Este lançamento está ligado a um custo de produção. Corrija o custo antes.",
 }
@@ -65,6 +66,7 @@ class FinanceService:
         mem_cpf: str | None = None,
         mem_community: str | None = None,
         resolve_lookups: bool = True,
+        is_refund: bool | None = None,
     ) -> TransactionDTO:
         if resolve_lookups:
             if cat_name is None and entity.category_id:
@@ -91,11 +93,12 @@ class FinanceService:
             member_id=entity.member_id,
             member_name=mem_name,
             member_internal_code=mem_code,
-            member_cpf=mem_cpf,
+            member_cpf=visible_cpf(mem_cpf),
             member_community=mem_community,
             payment_method=entity.payment_method,
             notes=entity.notes,
             responsible_user=entity.responsible_user,
+            is_refund=entity.id in self.finance_repo.reversal_ids() if is_refund is None else is_refund,
         )
 
     def _to_dtos_batch(self, txs: list[FinancialTransaction]) -> list[TransactionDTO]:
@@ -107,6 +110,7 @@ class FinanceService:
             if any(t.member_id for t in txs)
             else {}
         )
+        refunds = self.finance_repo.reversal_ids()
         dtos: list[TransactionDTO] = []
         for t in txs:
             mem = members_by_id.get(t.member_id) if t.member_id else None
@@ -119,6 +123,7 @@ class FinanceService:
                     mem_cpf=mem.cpf if mem else None,
                     mem_community=mem.community if mem else None,
                     resolve_lookups=False,
+                    is_refund=t.id in refunds,
                 )
             )
         return dtos
@@ -345,15 +350,17 @@ class FinanceService:
         return self._to_dtos_batch(mask_private_cash(self.finance_repo.session, txs))
 
     def get_period_summary(self, start_date: date, end_date: date) -> PeriodSummaryDTO:
-        """Calcula receitas, despesas e saldo líquido consolidado no período."""
+        """Receitas, despesas, estornos e saldo líquido do período (fórmula em ``CashTotals``)."""
         SessionContext.require_permission(Permission.FINANCE_READ)
-        income, expenses, balance = self.finance_repo.get_period_totals(start_date, end_date)
+        totals = self.finance_repo.get_period_totals(start_date, end_date)
         return PeriodSummaryDTO(
             start_date=start_date,
             end_date=end_date,
-            total_income=income,
-            total_expenses=expenses,
-            net_balance=balance,
+            total_income=totals.income,
+            total_expenses=totals.expenses,
+            net_balance=totals.balance,
+            refunds_in=totals.refunds_in,
+            refunds_out=totals.refunds_out,
         )
 
     def get_monthly_summary(self, year: int, month: int) -> PeriodSummaryDTO:

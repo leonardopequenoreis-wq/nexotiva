@@ -13,6 +13,7 @@ from coopera.application.dtos import (
     ProductionRecordDTO,
     ProductionSummaryDTO,
 )
+from coopera.application.member_privacy import visible_cpf
 from coopera.application.session_context import SessionContext
 from coopera.domain.entities import Member, Product, ProductionRecord
 from coopera.domain.exceptions import EntityNotFoundError, ValidationError
@@ -91,7 +92,7 @@ class ProductionService:
             total_value=entity.total_value if can_read_finance else None,
             notes=entity.notes,
             member_internal_code=member_internal_code,
-            member_cpf=member_cpf,
+            member_cpf=visible_cpf(member_cpf),
             member_community=member_community,
         )
 

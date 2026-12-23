@@ -114,16 +114,19 @@ def stock_already_back(session: Session, sale_id: str) -> dict[str, Decimal]:
     return back
 
 
+UNDO_FIRST = "Peça a um Gestor ou Administrador para usar \"Desfazer Aceite\" em \"Entregas\" e depois cancele a venda."
+
+
 def _refuse_when_acceptance_counts(session: Session, sale_id: str, items: list[SaleItem]) -> None:
     """O aceite já cumpriu contrato ou gerou contribuição: cancelar deixaria os dois sem a venda.
 
-    DECISÃO PENDENTE: como desfazer um aceite que já conta. Até lá o cancelamento fica bloqueado, como a
-    devolução em item vinculado a contrato ("Manter bloqueado", 11/12/2026).
+    O aceite se desfaz em ``SaleDeliveryService.undo_acceptance`` (decisão de 23/12/2026); depois disso a
+    venda pode ser cancelada.
     """
     if any(active_link_for_sale_item(session, item.id) and accepted_for_sale_item(session, item.id) > 0 for item in items):
         raise ValidationError(
             "Esta venda não pode ser cancelada: o comprador já aceitou entregas, e elas contam no contrato vinculado. "
-            "Por enquanto, não há como desfazer um aceite."
+            + UNDO_FIRST
         )
     charged = session.execute(
         select(ContributionAssessmentModel.id).where(
@@ -138,7 +141,7 @@ def _refuse_when_acceptance_counts(session: Session, sale_id: str, items: list[S
     if charged:
         raise ValidationError(
             "Esta venda não pode ser cancelada: o comprador já aceitou entregas, e delas nasceu a contribuição do "
-            "cooperado. Por enquanto, não há como desfazer um aceite."
+            "cooperado. " + UNDO_FIRST
         )
 
 

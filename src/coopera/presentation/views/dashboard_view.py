@@ -302,7 +302,9 @@ class DashboardView(QWidget):
         if can_read_finance:
             self.card_income.update_value(metrics.formatted_month_income)
             self.card_expense.update_value(metrics.formatted_month_expenses)
-            self.card_balance.update_value(metrics.formatted_month_balance)
+            self.card_balance.update_value(
+                metrics.formatted_month_balance, metrics.current_month_refunds_note or "Resultado líquido do mês"
+            )
 
         # Atualiza painel de alertas operacionais (estoque baixo e contas a receber)
         alert_lines: list[str] = []

@@ -83,6 +83,10 @@ Este arquivo resume, para quem usa o Nexotiva, o que muda em cada versão e o qu
 - Correção: a entrega ou a devolução de uma venda não aceita data anterior à venda, e a data de ingresso do cooperado não pode estar no futuro.
 - **Recebimentos** pergunta antes de gravar outra entrega do mesmo cooperado, produto e dia, e a **Contagem Física** mostra o que vai mudar no estoque antes de gravar.
 - No **Financeiro**, a categoria do lançamento precisa ser escolhida; a primeira da lista não vem mais marcada. A **Auditoria** mostra em português os campos que apareciam em inglês.
+- Mudou: o estorno de um pagamento ou de um recebimento não soma mais em **Entradas** nem em **Saídas**. Ele aparece à parte, como **Estorno**, e continua contando no saldo. Vale para o caixa, o Painel Inicial, a Análise Gerencial, os relatórios e a planilha. O saldo não muda. Com duas estações, o estorno de título feito antes desta versão continua somando em **Entradas** ou **Saídas** na estação que só o recebeu.
+- Mudou: no perfil **Consulta / Fiscal**, o CPF de cooperados e compradores aparece só em parte (`***.456.789-**`), na tela, nos relatórios e na **Auditoria**, mesmo quando foi digitado no título ou no número de um documento.
+- Novo em **Entregas**: **Desfazer Aceite**, para Gestor ou Administrador, com motivo. O contrato volta atrás e a contribuição ainda não cobrada é cancelada; depois, o aceite pode ser refeito ou a venda cancelada.
+- Correção: a baixa de um título e o seu estorno só se desfazem na estação que os registrou. Antes, a outra estação podia anular um dos dois como lançamento avulso, e o saldo dela mudava sozinho.
 
 ## [0.9.4] — dezembro de 2026
 

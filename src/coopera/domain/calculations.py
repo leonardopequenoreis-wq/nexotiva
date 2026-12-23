@@ -71,6 +71,40 @@ def calculate_balance(income: Decimal, expenses: Decimal) -> Decimal:
     return (income - expenses).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
+@dataclass(frozen=True)
+class CashTotals:
+    """Totais do caixa com os estornos à parte (decisão do responsável pelo produto, 23/12/2026).
+
+    Fórmula:
+        Saldo = Entradas + Estornos recebidos - Saídas - Estornos devolvidos
+
+    Estornar um pagamento traz o dinheiro de volta, mas não é receita; estornar um recebimento leva o
+    dinheiro embora, mas não é despesa. Os dois contam no saldo e ficam fora de Entradas e Saídas.
+    """
+
+    income: Decimal = Decimal("0.00")
+    expenses: Decimal = Decimal("0.00")
+    refunds_in: Decimal = Decimal("0.00")
+    refunds_out: Decimal = Decimal("0.00")
+
+    @property
+    def balance(self) -> Decimal:
+        return calculate_balance(self.income + self.refunds_in, self.expenses + self.refunds_out)
+
+
+def summarize_cash(rows: Iterable[tuple[str, Decimal, bool]]) -> CashTotals:
+    """Soma o caixa a partir de (tipo, valor, é estorno?). Fórmula em ``CashTotals``."""
+    totals = {(kind, refund): Decimal("0.00") for kind in ("ENTRADA", "SAIDA") for refund in (False, True)}
+    for kind, amount, refund in rows:
+        totals[getattr(kind, "value", kind), bool(refund)] += amount
+    return CashTotals(
+        income=totals["ENTRADA", False],
+        expenses=totals["SAIDA", False],
+        refunds_in=totals["ENTRADA", True],
+        refunds_out=totals["SAIDA", True],
+    )
+
+
 def calculate_margin(revenue: Decimal, costs: Decimal) -> Decimal:
     """Calcula a margem bruta absoluta.
 

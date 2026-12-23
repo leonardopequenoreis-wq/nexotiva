@@ -19,6 +19,7 @@ from typing import Any
 from coopera.utils.formatting import format_currency
 
 TRANSACTION_TYPE_LABELS: Mapping[str, str] = {"ENTRADA": "Entrada", "SAIDA": "Saída"}
+REFUND_TYPE_LABELS: Mapping[str, str] = {"ENTRADA": "Estorno (entrada)", "SAIDA": "Estorno (saída)"}
 CATEGORY_TYPE_LABELS: Mapping[str, str] = {"ENTRADA": "Receita (Entrada)", "SAIDA": "Despesa (Saída)"}
 PAYMENT_METHOD_LABELS: Mapping[str, str] = {
     "DINHEIRO": "Dinheiro", "PIX": "Pix", "TRANSFERENCIA": "Transferência", "CHEQUE": "Cheque",

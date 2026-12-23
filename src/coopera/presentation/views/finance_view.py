@@ -448,7 +448,8 @@ class FinanceView(QWidget):
         self.card_expenses.update_value(summary.formatted_expenses)
         self.card_balance.update_value(
             summary.formatted_balance,
-            "Sobra em todo o período" if summary.is_positive else "Falta em todo o período",
+            summary.refunds_note
+            or ("Sobra em todo o período" if summary.is_positive else "Falta em todo o período"),
         )
 
         # Obtém lista de transações

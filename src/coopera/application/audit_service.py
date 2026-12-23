@@ -22,6 +22,7 @@ from coopera.application.export_service import (
     _sanitize_spreadsheet_text,
     validate_safe_export_path,
 )
+from coopera.application.member_privacy import visible_text
 from coopera.application.session_context import SessionContext
 from coopera.config import config
 from coopera.domain.entities import AuditLog
@@ -78,7 +79,7 @@ class AuditService:
             action=log_entity.action,
             entity_name=log_entity.entity_name,
             entity_id=log_entity.entity_id,
-            details_json=log_entity.details_json,
+            details_json=visible_text(log_entity.details_json),
         )
 
     @staticmethod

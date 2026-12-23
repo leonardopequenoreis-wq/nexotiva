@@ -19,13 +19,21 @@ def reason_field() -> QLineEdit:
 
 def ask_annul_reason(parent: QWidget, title: str, summary: str) -> str | None:
     """Mostra o que será anulado e pede o motivo. ``None`` quando a pessoa desiste."""
+    return ask_reason(
+        parent,
+        title,
+        f"{summary}\n\nO que for anulado sai dos totais e dos relatórios, inclusive dos meses já entregues.\n"
+        "O registro continua guardado, e a Auditoria mostra quem anulou.",
+        action="Anular",
+    )
+
+
+def ask_reason(parent: QWidget, title: str, explanation: str, *, action: str) -> str | None:
+    """Explica o que vai acontecer e pede o motivo. ``None`` quando a pessoa desiste."""
     dialog = QInputDialog(parent)
     dialog.setWindowTitle(title)
-    dialog.setLabelText(
-        f"{summary}\n\nO que for anulado sai dos totais e dos relatórios, inclusive dos meses já entregues.\n"
-        "O registro continua guardado, e a Auditoria mostra quem anulou.\n\nMotivo:"
-    )
+    dialog.setLabelText(f"{explanation}\n\nMotivo:")
     # "Cancelar" ao lado de "anular" confunde: os botões dizem o que cada um faz.
-    dialog.setOkButtonText("Anular")
+    dialog.setOkButtonText(action)
     dialog.setCancelButtonText("Voltar")
     return dialog.textValue().strip() if dialog.exec() else None

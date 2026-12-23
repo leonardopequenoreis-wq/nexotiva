@@ -146,7 +146,7 @@ def test_cash_chart_works_with_the_keyboard_and_the_mouse(window):
     QTest.keyClick(chart, Qt.Key.Key_Right)
     assert chosen == []
     points = tuple(
-        SimpleNamespace(month=f"2026-{m:02d}", income=Decimal(m), expenses=Decimal(1)) for m in (10, 11, 12)
+        SimpleNamespace(month=f"2026-{m:02d}", income=Decimal(m), expenses=Decimal(1), net=Decimal(m - 1)) for m in (10, 11, 12)
     )
     chart.set_points(points)
     chart.resize(400, 220)

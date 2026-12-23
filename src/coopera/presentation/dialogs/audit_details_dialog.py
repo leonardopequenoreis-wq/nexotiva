@@ -235,6 +235,8 @@ _AUDIT_VALUE_LABELS: dict[str, str] = {
     "MEDIATED_DIRECT": "Venda mediada",
     "PRIVATE_MEMBER": "Venda particular do cooperado",
     "COOPERATIVE_OWN": "Venda própria da cooperativa",
+    "acceptance_undone": "Aceite desfeito",
+    "undone_acceptance": "Aceite desfeito",
     "ENTRADA": "Entrada",
     "SAIDA": "Saída",
     "ACTIVE": "Ativo",

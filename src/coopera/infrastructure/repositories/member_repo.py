@@ -178,8 +178,12 @@ class MemberRepository(BaseRepository):
         models = self.session.execute(stmt).scalars().all()
         return [self._to_domain(m) for m in models]
 
-    def search(self, query: str, active_only: bool = False) -> list[Member]:
-        """Pesquisa cooperados ignorando acentos/caixa e normalizando CPF (inclusive legado)."""
+    def search(self, query: str, active_only: bool = False, *, partial_cpf: bool = True) -> list[Member]:
+        """Pesquisa cooperados ignorando acentos/caixa e normalizando CPF (inclusive legado).
+
+        ``partial_cpf=False``: só o CPF completo acha alguém. Quem não pode ver o CPF não o descobre
+        testando pedaços dele na pesquisa.
+        """
         clean_q = query.strip()
         candidates = self.list_all(include_inactive=not active_only)
         if not clean_q:
@@ -194,10 +198,12 @@ class MemberRepository(BaseRepository):
                 folded_q in _fold_search_text(member.name)
                 or folded_q in _fold_search_text(member.community)
                 or folded_q in _fold_search_text(member.internal_code)
-                or folded_q in _fold_search_text(member.cpf)
+                or (partial_cpf and folded_q in _fold_search_text(member.cpf))
             )
             cpf_match = bool(cpf_q_digits and member.cpf) and (
                 cpf_q_digits in re.sub(r"[^0-9]", "", member.cpf or "")
+                if partial_cpf
+                else cpf_q_digits == re.sub(r"[^0-9]", "", member.cpf or "")
             )
             if text_match or cpf_match:
                 matches.append(member)

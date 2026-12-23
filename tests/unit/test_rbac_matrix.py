@@ -10,8 +10,8 @@ from coopera.domain.value_objects import ROLE_PERMISSIONS, Permission, UserRole
 class TestRbacMatrix:
     """Valida a concessão estrita de permissões atômicas e o princípio deny-by-default."""
 
-    def test_all_26_atomic_permissions_defined(self):
-        assert len(Permission) == 26
+    def test_all_27_atomic_permissions_defined(self):
+        assert len(Permission) == 27
         assert Permission.BACKUP_CREATE in Permission
         assert Permission.BACKUP_RESTORE in Permission
         assert Permission.USER_MANAGE in Permission
@@ -24,6 +24,9 @@ class TestRbacMatrix:
         assert len(admin_perms) == len(Permission)
         for perm in Permission:
             assert perm in admin_perms
+
+    def test_only_the_reader_profile_does_not_see_the_whole_cpf(self):
+        assert [role for role in UserRole if Permission.CPF_READ not in ROLE_PERMISSIONS[role]] == [UserRole.CONSULTA]
 
     def test_gestor_permissions(self):
         gestor_perms = ROLE_PERMISSIONS[UserRole.GESTOR]

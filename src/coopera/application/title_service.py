@@ -54,7 +54,12 @@ from coopera.infrastructure.database.models import (
     SaleModel,
 )
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
-from coopera.infrastructure.repositories.finance_repo import FinanceRepository
+from coopera.infrastructure.repositories.finance_repo import (
+    SETTLEMENT_PREFIX,
+    SETTLEMENT_REVERSAL_PREFIX,
+    FinanceRepository,
+    settlement_reversal_transaction_id,
+)
 from coopera.infrastructure.repositories.title_repo import TitleRepository
 from coopera.utils.formatting import format_currency, plural
 from coopera.utils.validators import parse_decimal
@@ -608,7 +613,7 @@ class TitleService:
                 cat_id = dto.category_id or self._default_category_id(s, tx_type, title.origin_type)
                 fin_tx = FinancialTransaction(
                     transaction_date=dto.settlement_date,
-                    description=f"Baixa de título: {title.description}",
+                    description=f"{SETTLEMENT_PREFIX}{title.description}",
                     amount=amount,
                     transaction_type=tx_type,
                     category_id=cat_id,
@@ -766,9 +771,11 @@ class TitleService:
                     else TransactionType.ENTRADA
                 )
                 cat_id = self._default_category_id(s, comp_type)
+                comp_id = settlement_reversal_transaction_id(original.financial_transaction_id)
                 comp_tx = FinancialTransaction(
+                    id=comp_id,
                     transaction_date=rev_date,
-                    description=f"Estorno de baixa: {title.description}",
+                    description=f"{SETTLEMENT_REVERSAL_PREFIX}{title.description}",
                     amount=rev_amount,
                     transaction_type=comp_type,
                     category_id=cat_id,

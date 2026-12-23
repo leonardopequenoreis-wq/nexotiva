@@ -158,12 +158,19 @@ class BuyerRepository(BaseRepository):
         models = self.session.execute(stmt).scalars().all()
         return [self._to_domain(m) for m in models]
 
-    def search(self, query: str, active_only: bool = True) -> list[Buyer]:
-        """Pesquisa compradores por nome, documento, e-mail ou telefone ignorando acentos e caixa."""
+    def search(self, query: str, active_only: bool = True, *, partial_cpf: bool = True) -> list[Buyer]:
+        """Pesquisa compradores por nome, documento, e-mail ou telefone ignorando acentos e caixa.
+
+        ``partial_cpf=False``: comprador pessoa física só é achado pelo CPF completo (ver ``MemberRepository``).
+        """
         folded_q = fold_search_text(query)
         if not folded_q:
             return self.list_all(include_inactive=not active_only)
         query_digits = clean_document(query)
+
+        def searchable(document: str | None) -> bool:
+            digits = clean_document(document)
+            return partial_cpf or len(digits) == 14 or query_digits == digits
 
         stmt = select(BuyerModel).where(BuyerModel.deleted_at.is_(None))
         if active_only:
@@ -175,12 +182,12 @@ class BuyerRepository(BaseRepository):
             for m in models
             if folded_q in fold_search_text(m.name)
             or folded_q in fold_search_text(m.email)
-            or folded_q in fold_search_text(m.document)
+            or (searchable(m.document) and folded_q in fold_search_text(m.document))
             or folded_q in fold_search_text(m.phone)
             or (
                 bool(query_digits)
                 and (
-                    query_digits in clean_document(m.document)
+                    (searchable(m.document) and query_digits in clean_document(m.document))
                     or query_digits in clean_document(m.phone)
                 )
             )

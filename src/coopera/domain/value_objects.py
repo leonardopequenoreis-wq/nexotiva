@@ -25,6 +25,8 @@ class Permission(str, Enum):
     """Permissões atômicas do sistema COOPERA para aplicação do princípio deny-by-default."""
     MEMBER_READ = "MEMBER_READ"
     MEMBER_WRITE = "MEMBER_WRITE"
+    # 23/12/2026: CPF por inteiro. Sem ela (perfil Consulta), só aparece ***.456.789-**.
+    CPF_READ = "CPF_READ"
     RECEIVING_READ = "RECEIVING_READ"
     RECEIVING_SUBMIT = "RECEIVING_SUBMIT"
     RECEIVING_DECIDE = "RECEIVING_DECIDE"
@@ -58,6 +60,7 @@ ROLE_PERMISSIONS: dict[UserRole, set[Permission]] = {
         Permission.RECEIVING_SUBMIT,
         Permission.RECEIVING_DECIDE,
         Permission.MEMBER_READ,
+        Permission.CPF_READ,
         Permission.MEMBER_WRITE,
         Permission.PRODUCTION_READ,
         Permission.PRODUCTION_WRITE,
@@ -86,6 +89,7 @@ ROLE_PERMISSIONS: dict[UserRole, set[Permission]] = {
         Permission.RECEIVING_SUBMIT,
         Permission.RECEIVING_DECIDE,
         Permission.MEMBER_READ,
+        Permission.CPF_READ,
         Permission.MEMBER_WRITE,
         Permission.PRODUCTION_READ,
         Permission.PRODUCTION_WRITE,
@@ -109,6 +113,7 @@ ROLE_PERMISSIONS: dict[UserRole, set[Permission]] = {
     # PRIVATE_MEMBER_READ; vendas particulares são dados privados do cooperado.
     UserRole.FINANCEIRO: {
         Permission.MEMBER_READ,
+        Permission.CPF_READ,
         Permission.PRODUCTION_READ,
         Permission.SALES_READ,
         Permission.SALES_WRITE,
@@ -125,6 +130,7 @@ ROLE_PERMISSIONS: dict[UserRole, set[Permission]] = {
         Permission.RECEIVING_READ,
         Permission.RECEIVING_SUBMIT,
         Permission.MEMBER_READ,
+        Permission.CPF_READ,
         Permission.MEMBER_WRITE,
         Permission.PRODUCTION_READ,
         Permission.PRODUCTION_WRITE,

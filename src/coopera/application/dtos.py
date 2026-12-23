@@ -119,6 +119,22 @@ class CategoryDTO:
         return code_labels.label(code_labels.CATEGORY_TYPE_LABELS, self.category_type)
 
 
+def cash_type_label(kind: TransactionType | str, is_refund: bool) -> str:
+    """"Entrada" ou "Saída"; estorno aparece como tal, porque fica fora desses dois totais."""
+    labels = code_labels.REFUND_TYPE_LABELS if is_refund else code_labels.TRANSACTION_TYPE_LABELS
+    return code_labels.label(labels, kind)
+
+
+def refunds_note(refunds_in: Decimal, refunds_out: Decimal) -> str:
+    """Explica por que o saldo não é só Entradas menos Saídas; vazio quando não houve estorno."""
+    parts = []
+    if refunds_in:
+        parts.append(f"+ {format_currency(refunds_in)}")
+    if refunds_out:
+        parts.append(f"− {format_currency(refunds_out)}")
+    return f"Conta também estornos: {' e '.join(parts)}" if parts else ""
+
+
 @dataclass
 class TransactionDTO:
     """Dados de visualização de um lançamento financeiro."""
@@ -137,6 +153,7 @@ class TransactionDTO:
     payment_method: PaymentMethod = PaymentMethod.DINHEIRO
     notes: str | None = None
     responsible_user: str | None = None
+    is_refund: bool = False
 
     @property
     def formatted_amount(self) -> str:
@@ -148,7 +165,7 @@ class TransactionDTO:
 
     @property
     def type_label(self) -> str:
-        return code_labels.label(code_labels.TRANSACTION_TYPE_LABELS, self.transaction_type)
+        return cash_type_label(self.transaction_type, self.is_refund)
 
 
 @dataclass
@@ -174,6 +191,12 @@ class PeriodSummaryDTO:
     total_income: Decimal
     total_expenses: Decimal
     net_balance: Decimal
+    refunds_in: Decimal = Decimal("0.00")
+    refunds_out: Decimal = Decimal("0.00")
+
+    @property
+    def refunds_note(self) -> str:
+        return refunds_note(self.refunds_in, self.refunds_out)
 
     @property
     def formatted_income(self) -> str:
@@ -255,6 +278,7 @@ class DashboardMetricsDTO:
     overdue_receivables_count: int = 0
     backup_health: BackupHealthDTO | None = None
     unverified_receivables_count: int = 0
+    current_month_refunds_note: str = ""
 
     @property
     def formatted_month_income(self) -> str:
@@ -1959,6 +1983,7 @@ class ContributionAccountabilityReportDTO:
     expenses_by_category: list[ContributionExpenseCategoryDTO]
     total_operational_expenses: Decimal
     transparency_note: str
+    refunds_note: str = ""
 
 
 # ---------------------------------------------------------------------------

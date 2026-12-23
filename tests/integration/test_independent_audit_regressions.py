@@ -182,7 +182,8 @@ def test_f03_f04_f05_no_n_plus_one_queries_in_lists_dashboard_and_indicators(
         assert len(dash.recent_transactions) == 5
         # Inc 208: +1 consulta fixa (livro de baixas de todas as vendas em lote, não por venda).
         # Rodada 6 (22/12/2026): +1 consulta fixa, porque o Painel usa a posição de estoque da tela Estoque.
-        assert len(queries) <= 17
+        # 23/12/2026: +2 consultas fixas (estornos à parte no resumo do mês e nos últimos lançamentos).
+        assert len(queries) <= 19
 
         queries.clear()
         economic_indicators_service.get_economic_report_summary(
