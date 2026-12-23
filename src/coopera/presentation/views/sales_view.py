@@ -43,7 +43,6 @@ from coopera.application.sale_delivery_service import SaleDeliveryService
 from coopera.application.sale_service import SaleService
 from coopera.application.session_context import SessionContext
 from coopera.application.stock_reservation_service import StockReservationService
-from coopera.domain.device_identity import domain_error_title
 from coopera.domain.exceptions import CooperaDomainError
 from coopera.domain.value_objects import PaymentMethod, PaymentStatus, Permission, SaleStatus
 from coopera.presentation.components.action_state import set_action_state
@@ -52,6 +51,11 @@ from coopera.presentation.components.money_date import guard_money_date
 from coopera.presentation.components.responsive_layout import (
     keep_rows_visible,
     scrollable_page_layout,
+)
+from coopera.presentation.components.screen_feedback import (
+    reads_screen,
+    refresh_after_save,
+    try_save,
 )
 from coopera.presentation.components.stat_card import StatCard
 from coopera.presentation.components.table_utils import (
@@ -377,6 +381,12 @@ class SalesView(QWidget):
             self.contracts_panel.table_balance.setRowCount(0)
             self.contracts_panel._update_buttons()
 
+    def clear_unread(self) -> None:
+        self.current_sales = []
+        self.empty_sales.setVisible(False)
+        self._update_action_buttons()
+
+    @reads_screen
     def refresh(self) -> None:
         """Atualiza listas, opções e tabela."""
         self._can_write = SessionContext.has_permission(Permission.SALES_WRITE)
@@ -404,6 +414,7 @@ class SalesView(QWidget):
         if self.contracts_panel is not None:
             self.contracts_panel.refresh()
 
+    @reads_screen
     def _load_data(self) -> None:
         buyer_id = self.buyer_filter_combo.currentData()
 
@@ -418,6 +429,7 @@ class SalesView(QWidget):
                 s
                 for s in sales
                 if s.status != SaleStatus.CANCELLED
+                and s.total_amount > Decimal("0.00")
                 and s.payment_status in (PaymentStatus.PENDING, PaymentStatus.PARTIALLY_PAID, PaymentStatus.OVERDUE)
             ]
         elif payment_filter in PaymentStatus._value2member_map_:
@@ -586,6 +598,7 @@ class SalesView(QWidget):
             price_fixation_service=self.price_fixation_service,
         )
         dlg.exec()
+        self.refresh()  # a entrega muda o saldo do contrato
 
     def _open_register_payment_dialog(self) -> None:
         """Abre modal para dar baixa de pagamento (integral ou parcial) e lançar entrada no Financeiro."""
@@ -740,32 +753,44 @@ class SalesView(QWidget):
                 method_combo.setFocus()
                 continue
 
-            try:
-                self.sale_service.register_sale_payment(
-                    sale.id,
-                    payment_date=pay_date,
-                    payment_method=payment_method,
-                    record_in_finance=chk_finance.isChecked(),
-                    received_amount=parsed_amount,
-                    notes=notes_input.text().strip() or None,
-                )
+            if not self._confirm_repeated_payment(sale.id, parsed_amount, pay_date):
+                continue
+
+            if try_save(
+                self,
+                self.sale_service.register_sale_payment, sale.id,
+                        payment_date=pay_date,
+                        payment_method=payment_method,
+                        record_in_finance=chk_finance.isChecked(),
+                        received_amount=parsed_amount,
+                        notes=notes_input.text().strip() or None,
+                refused="Erro ao Registrar Pagamento",
+            ):
                 QMessageBox.information(
                     self,
                     "Pagamento Registrado",
                     "Baixa de pagamento registrada com sucesso!",
                 )
-                self.refresh()
+                refresh_after_save(self, self.refresh)
                 break
-            except CooperaDomainError as e:
-                QMessageBox.warning(self, domain_error_title(e, "Erro ao Registrar Pagamento"), str(e))
-            except ValueError as e:
-                QMessageBox.warning(self, "Valor inválido", str(e))
-            except Exception as e:
-                QMessageBox.critical(
-                    self,
-                    "Erro Inesperado",
-                    f"Não foi possível registrar o pagamento: {e}",
-                )
+
+    def _confirm_repeated_payment(self, sale_id: str, amount: Decimal, day: date) -> bool:
+        """Recebimento igual (mesmo valor e data) pode ser engano: pergunta antes de gravar (D16)."""
+        try:
+            entries = self.sale_service.get_payment_ledger(sale_id).entries
+        except CooperaDomainError:
+            return True  # a própria gravação explica o que impede
+        if not any(e.amount == amount and e.payment_date == day and not e.reversed for e in entries):
+            return True
+        reply = QMessageBox.question(
+            self,
+            "Recebimento repetido?",
+            f"Esta venda já tem um recebimento de {format_currency(amount)} em {day:%d/%m/%Y}.\n\n"
+            "Registrar outro igual?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        return reply == QMessageBox.StandardButton.Yes
 
     def _cancel_selected_sale(self) -> None:
         if not self._can_write:
@@ -797,16 +822,14 @@ class SalesView(QWidget):
             return
         dialog = SaleDialog(buyers=buyers, products=products, parent=self)
         while dialog.exec() == QDialog.DialogCode.Accepted:
-            try:
-                dto = dialog.get_create_dto()
-                self.sale_service.create_sale(dto)
+            if try_save(
+                self,
+                lambda: self.sale_service.create_sale(dialog.get_create_dto()),
+                refused="Não foi possível registrar a venda",
+            ):
                 QMessageBox.information(self, "Sucesso", "Venda confirmada e estoque baixado com sucesso!")
-                self.refresh()
+                refresh_after_save(self, self.refresh)
                 break
-            except CooperaDomainError as e:
-                QMessageBox.warning(self, domain_error_title(e, "Não foi possível registrar a venda"), str(e))
-            except Exception as e:
-                QMessageBox.critical(self, "Erro Inesperado", f"Ocorreu um erro: {e}")
 
     def _cancel_sale(self, sale_id: str) -> None:
         if not SessionContext.has_permission(Permission.SALES_WRITE):
@@ -826,27 +849,16 @@ class SalesView(QWidget):
             QMessageBox.StandardButton.No,
         )
         if resp == QMessageBox.StandardButton.Yes:
-            try:
-                self.sale_service.cancel_sale(sale_id)
+            if try_save(self, self.sale_service.cancel_sale, sale_id, refused="Aviso"):
                 QMessageBox.information(self, "Venda Cancelada", "A venda foi cancelada e os estoques estornados.")
-                self.refresh()
-            except CooperaDomainError as e:
-                QMessageBox.warning(self, domain_error_title(e, "Aviso"), str(e))
-            except Exception as e:
-                QMessageBox.critical(self, "Erro", f"Não foi possível cancelar: {e}")
+                refresh_after_save(self, self.refresh)
 
     def _open_buyers_management(self) -> None:
         if not SessionContext.has_permission(Permission.SALES_WRITE):
             return
         dialog = BuyerDialog(parent=self)
         while dialog.exec() == QDialog.DialogCode.Accepted:
-            try:
-                dto = dialog.get_create_dto()
-                self.buyer_service.create_buyer(dto)
+            if try_save(self, lambda: self.buyer_service.create_buyer(dialog.get_create_dto()), refused="Aviso"):
                 QMessageBox.information(self, "Sucesso", "Comprador cadastrado com sucesso!")
-                self.refresh()
+                refresh_after_save(self, self.refresh)
                 break
-            except CooperaDomainError as e:
-                QMessageBox.warning(self, domain_error_title(e, "Aviso"), str(e))
-            except Exception as e:
-                QMessageBox.critical(self, "Erro", str(e))

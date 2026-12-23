@@ -40,6 +40,7 @@ from coopera.presentation.components.responsive_layout import (
     make_dialog_scrollable,
     scrollable_page_layout,
 )
+from coopera.presentation.components.screen_feedback import reads_screen
 from coopera.presentation.components.table_utils import (
     configure_responsive_table,
     finalize_table_display,
@@ -296,6 +297,7 @@ class QualityInspectionPanel(QWidget):
         set_action_state(self.btn_approve, not approve_reason, approve_reason)
         set_action_state(self.btn_reject, not reject_reason, reject_reason)
 
+    @reads_screen
     def refresh(self) -> None:
         if not SessionContext.has_any_permission(
             Permission.PRODUCTION_READ, Permission.INVENTORY_READ, Permission.REPORT_VIEW

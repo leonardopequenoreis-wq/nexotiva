@@ -22,8 +22,10 @@ from PySide6.QtWidgets import (
 
 from coopera.application.dtos import LegacyUnitPendingDTO
 from coopera.application.inventory_service import InventoryService
+from coopera.application.save_watch import SaveWatch
 from coopera.domain.exceptions import CooperaDomainError
 from coopera.presentation.components.responsive_layout import install_responsive_dialog_fit
+from coopera.presentation.components.screen_feedback import report_failure
 from coopera.presentation.components.table_utils import (
     configure_responsive_table,
     finalize_table_display,
@@ -162,6 +164,7 @@ class LegacyUnitDialog(QDialog):
         item = self._selected()
         if item is None or not self.apply_button.isEnabled():
             return
+        watch = SaveWatch()
         try:
             count = self.service.regularize_legacy_units_for_product(
                 item.product_id,
@@ -172,6 +175,9 @@ class LegacyUnitDialog(QDialog):
         except CooperaDomainError as exc:
             QMessageBox.warning(self, self.windowTitle(), str(exc))
             self.load()
+            return
+        except Exception:
+            report_failure(self, watch)
             return
         self.regularized += count
         QMessageBox.information(

@@ -41,6 +41,11 @@ from coopera.presentation.components.responsive_layout import (
     keep_rows_visible,
     scrollable_page_layout,
 )
+from coopera.presentation.components.screen_feedback import (
+    reads_screen,
+    refresh_after_save,
+    try_save,
+)
 from coopera.presentation.components.searchable_combo import (
     configure_searchable_combo,
     resolve_combo_data,
@@ -423,6 +428,11 @@ class FinanceView(QWidget):
         end_date = date(year, month, last_day)
         return start_date, end_date
 
+    def clear_unread(self) -> None:
+        self.current_transactions = []
+        self.status_bar.setText("Lançamentos não carregados.")
+
+    @reads_screen
     def _on_filter_changed(self) -> None:
         start_date, end_date = self._get_current_period()
         raw_tx_type = self.type_combo.currentData()
@@ -514,6 +524,7 @@ class FinanceView(QWidget):
             self.bank_reconciliation_panel.table.setRowCount(0)
             self.bank_reconciliation_panel._update_buttons()
 
+    @reads_screen
     def refresh(self) -> None:
         """Recarrega os lançamentos do banco SQLite."""
         self._on_filter_changed()
@@ -590,15 +601,10 @@ class FinanceView(QWidget):
         dialog = TransactionDialog(categories=cats, members=members, parent=self)
         while dialog.exec():
             dto = dialog.get_dto()
-            try:
-                self.finance_service.record_transaction(dto)
+            if try_save(self, self.finance_service.record_transaction, dto, refused="Erro ao Registrar"):
                 QMessageBox.information(self, "Sucesso", "Lançamento financeiro registrado com sucesso!")
-                self.refresh()
+                refresh_after_save(self, self.refresh)
                 break
-            except CooperaDomainError as e:
-                QMessageBox.warning(self, domain_error_title(e, "Erro ao Registrar"), str(e))
-            except Exception as e:
-                QMessageBox.critical(self, "Erro ao Registrar", str(e))
 
     def _selected_transaction(self) -> TransactionDTO | None:
         row = self.table.currentRow()
@@ -622,14 +628,13 @@ class FinanceView(QWidget):
             categories=self.finance_service.list_categories(), members=members, parent=self, transaction=tx
         )
         while dialog.exec():
-            try:
-                self.finance_service.correct_transaction(tx.id, dialog.get_dto(), reason=dialog.reason_input.text())
-                self.refresh()
+            if try_save(
+                self,
+                lambda: self.finance_service.correct_transaction(tx.id, dialog.get_dto(), reason=dialog.reason_input.text()),
+                refused="Erro ao Corrigir",
+            ):
+                refresh_after_save(self, self.refresh)
                 break
-            except CooperaDomainError as e:
-                QMessageBox.warning(self, domain_error_title(e, "Erro ao Corrigir"), str(e))
-            except Exception as e:
-                QMessageBox.critical(self, "Erro ao Corrigir", str(e))
 
     def annul_selected(self) -> None:
         """Tira do caixa o lançamento selecionado, com motivo (C7)."""
@@ -645,10 +650,11 @@ class FinanceView(QWidget):
             )
             if reason is None:
                 return
-            self.finance_service.annul_transaction(tx.id, reason=reason)
-            self.refresh()
         except CooperaDomainError as e:
             QMessageBox.warning(self, domain_error_title(e, "Erro ao Anular"), str(e))
+            return
+        if try_save(self, self.finance_service.annul_transaction, tx.id, reason=reason, refused="Erro ao Anular"):
+            refresh_after_save(self, self.refresh)
 
     def open_link_member_dialog(self) -> None:
         """Abre modal para vincular ou desvincular um cooperado do lançamento selecionado."""

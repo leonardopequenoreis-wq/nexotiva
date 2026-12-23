@@ -242,6 +242,7 @@ def create_db_engine(db_url: str | None = None) -> Engine:
     engine = create_engine(
         url,
         echo=False,
+        hide_parameters=True,  # a mensagem de erro não leva valores (senha resumida, CPF) para a tela nem para o log
         connect_args={"check_same_thread": False},
     )
 
@@ -434,6 +435,11 @@ class DatabaseManager:
             cls._writes_cond.notify_all()
 
     @classmethod
+    def committed_writes(cls) -> int:
+        """Quantas transações com escrita esta thread já confirmou (ver ``application/save_watch.py``)."""
+        return getattr(cls._tls, "committed_writes", 0)
+
+    @classmethod
     def enter_write_operation(cls) -> None:
         """Registra início de uma escrita ou lança exceção se em manutenção."""
         with cls._state_lock:
@@ -470,6 +476,7 @@ class DatabaseManager:
         """
         if session.info.get("coopera_maintenance_internal") or cls.is_in_maintenance_internal_scope():
             return
+        session.info["coopera_has_writes"] = True
         if session.info.get("coopera_write_tracked_by_cm") or session.info.get("coopera_write_tracked_by_tx"):
             return
         cls.enter_write_operation()
@@ -509,7 +516,9 @@ class DatabaseManager:
                     eng.dispose(close=True)
                 except Exception:  # noqa: S110 - descarte de engine de melhor esforço no encerramento
                     pass
-            cls._known_engines.clear()
+            # As engines antigas seguem conhecidas enquanto alguém as usa (é um WeakSet): repositório que
+            # recebeu a sessão de outro continua preso à engine anterior e a reabre. Esquecê-la deixava o
+            # arquivo aberto e a segunda restauração falhava com "Acesso negado" no Windows (22/12/2026).
             cls._engine = None
             cls._session_factory = None
         # Fora do lock: a coleta pode ser feita pela thread principal (R5-01), e um finalizador
@@ -631,10 +640,18 @@ def _track_core_dml_in_session_execute(orm_execute_state: Any) -> None:
         DatabaseManager.register_session_write(session)
 
 
+@event.listens_for(Session, "after_commit")
+def _count_committed_write(session: Session) -> None:
+    """Conta a transação raiz confirmada que gravou algo (ponto de salvamento não conta)."""
+    if session.info.get("coopera_has_writes") and not session.in_nested_transaction():
+        DatabaseManager._tls.committed_writes = DatabaseManager.committed_writes() + 1
+
+
 @event.listens_for(Session, "after_transaction_end")
 def _release_session_write_on_root_tx_end(session: Session, transaction: Any) -> None:
     """Libera o contador e o lock interprocessos ao encerrar a transação raiz (commit, rollback ou close)."""
     if getattr(transaction, "parent", None) is None:
+        session.info.pop("coopera_has_writes", None)
         cross_lock = session.info.pop("coopera_cross_proc_lock", None)
         if cross_lock is not None:
             cross_lock.release()

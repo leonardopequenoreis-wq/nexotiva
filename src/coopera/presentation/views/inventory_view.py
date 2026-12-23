@@ -34,8 +34,6 @@ from coopera.application.price_fixation_service import PriceFixationService
 from coopera.application.product_service import ProductService
 from coopera.application.session_context import SessionContext
 from coopera.application.stock_reservation_service import StockReservationService
-from coopera.domain.device_identity import domain_error_title
-from coopera.domain.exceptions import CooperaDomainError
 from coopera.domain.value_objects import Permission
 from coopera.presentation.components.action_state import set_action_state
 from coopera.presentation.components.brand_logo import load_tab_icon
@@ -43,6 +41,11 @@ from coopera.presentation.components.readable_tooltip import as_wrapped_tooltip
 from coopera.presentation.components.responsive_layout import (
     keep_rows_visible,
     scrollable_page_layout,
+)
+from coopera.presentation.components.screen_feedback import (
+    reads_screen,
+    refresh_after_save,
+    try_save,
 )
 from coopera.presentation.components.stat_card import StatCard
 from coopera.presentation.components.table_utils import (
@@ -313,6 +316,7 @@ class InventoryView(QWidget):
             return date(today.year, 1, 1)
         return None
 
+    @reads_screen
     def _refresh_kardex(self) -> None:
         movements = self.inventory_service.list_movements(start_date=self._kardex_start_date())
         self._populate_kardex(movements)
@@ -360,6 +364,12 @@ class InventoryView(QWidget):
         if self.reservations_panel is not None:
             self.reservations_panel.reset_session()
 
+    def clear_unread(self) -> None:
+        self.empty_balances.setVisible(False)
+        self.empty_kardex.setVisible(False)
+        self.lbl_kardex_count.setText("")
+
+    @reads_screen
     def refresh(self) -> None:
         """Carrega saldos atuais e histórico de movimentações."""
         can_write = SessionContext.has_permission(Permission.INVENTORY_WRITE)
@@ -483,11 +493,12 @@ class InventoryView(QWidget):
             return
         reason, ok = QInputDialog.getText(self, "Unidade do estoque", "Documento ou evidência consultada")
         if ok:
-            try:
-                self.inventory_service.regularize_legacy_unit(movement_id, unit, reason)
-                self.refresh()
-            except CooperaDomainError as exc:
-                QMessageBox.warning(self, "Unidade do estoque", str(exc))
+            if try_save(
+                self,
+                self.inventory_service.regularize_legacy_unit, movement_id, unit, reason,
+                refused="Unidade do estoque",
+            ):
+                refresh_after_save(self, self.refresh)
 
     def _populate_kardex(self, movements: list[InventoryMovementDTO]) -> None:
         self.table_kardex.setUpdatesEnabled(False)
@@ -551,13 +562,11 @@ class InventoryView(QWidget):
             return
         dialog = InventoryDialog(products=products, parent=self)
         while dialog.exec() == QDialog.DialogCode.Accepted:
-            try:
-                dto = dialog.get_create_dto()
-                self.inventory_service.register_movement(dto)
+            if try_save(
+                self,
+                lambda: self.inventory_service.register_movement(dialog.get_create_dto()),
+                refused="Aviso de Validação",
+            ):
                 QMessageBox.information(self, "Sucesso", "Movimentação registrada com sucesso!")
-                self.refresh()
+                refresh_after_save(self, self.refresh)
                 break
-            except CooperaDomainError as e:
-                QMessageBox.warning(self, domain_error_title(e, "Aviso de Validação"), str(e))
-            except Exception as e:
-                QMessageBox.critical(self, "Erro Inesperado", f"Ocorreu um erro: {e}")

@@ -46,6 +46,7 @@ from coopera.domain.value_objects import AuditAction, Permission
 from coopera.presentation.components.action_state import set_action_state
 from coopera.presentation.components.export_paths import default_export_path
 from coopera.presentation.components.readable_tooltip import as_wrapped_tooltip
+from coopera.presentation.components.screen_feedback import reads_screen
 from coopera.presentation.components.searchable_combo import (
     _AccentInsensitiveComboCompleter,
     _AccentInsensitiveComboProxyModel,
@@ -384,6 +385,12 @@ class AuditLogView(QWidget):
             offset=0,
         )
 
+    def clear_unread(self) -> None:
+        self.current_logs = []
+        self.lbl_count.setText("Registros não carregados.")
+        self._update_action_states()
+
+    @reads_screen
     def refresh(self) -> None:
         """Carrega e renderiza os logs conforme filtros aplicados."""
         if self._validate_period() is None:
@@ -412,14 +419,6 @@ class AuditLogView(QWidget):
                 self,
                 "Consulta de Auditoria",
                 plain_error_text(exc, action="consultar a trilha de auditoria"),
-            )
-            return
-        except Exception as exc:
-            logger.warning("Erro inesperado ao consultar auditoria: %s", exc)
-            QMessageBox.critical(
-                self,
-                "Erro ao Consultar Auditoria",
-                "Não foi possível consultar a trilha de auditoria. Tente novamente.",
             )
             return
 

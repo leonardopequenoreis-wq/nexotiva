@@ -22,10 +22,13 @@ from coopera.application.dtos import MemberDTO
 from coopera.application.member_account_service import MemberAccountService
 from coopera.application.member_service import MemberService
 from coopera.application.session_context import SessionContext
-from coopera.domain.device_identity import domain_error_title
-from coopera.domain.exceptions import CooperaDomainError
 from coopera.domain.value_objects import Permission
 from coopera.presentation.components.action_state import set_action_state
+from coopera.presentation.components.screen_feedback import (
+    reads_screen,
+    refresh_after_save,
+    try_save,
+)
 from coopera.presentation.components.table_utils import (
     configure_responsive_table,
     finalize_table_display,
@@ -178,6 +181,12 @@ class MembersView(QWidget):
             self._search_timer.stop()
         self._on_search_changed()
 
+    def clear_unread(self) -> None:
+        self.current_members = []
+        self.status_bar.setText("Cooperados não carregados.")
+        self._update_buttons_state()
+
+    @reads_screen
     def _on_search_changed(self) -> None:
         if not SessionContext.is_authenticated() or not SessionContext.has_permission(Permission.MEMBER_READ):
             self.current_members = []
@@ -191,6 +200,7 @@ class MembersView(QWidget):
         self.current_members = self.member_service.search_members(query, active_only=active_only)
         self._populate_table()
 
+    @reads_screen
     def refresh(self) -> None:
         """Recarrega a lista de cooperados do banco SQLite preservando a seleção atual."""
         self._execute_search_now()
@@ -333,19 +343,10 @@ class MembersView(QWidget):
         dialog = MemberDialog(parent=self, communities=self._load_known_communities())
         while dialog.exec():
             dto = dialog.get_create_dto()
-            try:
-                self.member_service.create_member(dto)
+            if try_save(self, self.member_service.create_member, dto, refused="Erro de Validação"):
                 QMessageBox.information(self, "Sucesso", f"Cooperado '{dto.name}' cadastrado com sucesso!")
-                self.refresh()
+                refresh_after_save(self, self.refresh)
                 break
-            except CooperaDomainError as e:
-                QMessageBox.warning(self, domain_error_title(e, "Erro de Validação"), str(e))
-            except Exception as exc:
-                QMessageBox.critical(
-                    self,
-                    "Erro Inesperado",
-                    f"Não foi possível cadastrar o cooperado: {exc}",
-                )
 
     def open_edit_member_dialog(self) -> None:
         """Abre modal para editar cooperado selecionado (preserva entradas se houver erro)."""
@@ -359,19 +360,10 @@ class MembersView(QWidget):
         dialog = MemberDialog(member=selected, parent=self, communities=self._load_known_communities())
         while dialog.exec():
             dto = dialog.get_update_dto()
-            try:
-                self.member_service.update_member(dto)
+            if try_save(self, self.member_service.update_member, dto, refused="Erro ao Atualizar"):
                 QMessageBox.information(self, "Sucesso", "Dados do cooperado atualizados!")
-                self.refresh()
+                refresh_after_save(self, self.refresh)
                 break
-            except CooperaDomainError as e:
-                QMessageBox.warning(self, domain_error_title(e, "Erro ao Atualizar"), str(e))
-            except Exception as exc:
-                QMessageBox.critical(
-                    self,
-                    "Erro Inesperado",
-                    f"Não foi possível atualizar o cooperado: {exc}",
-                )
 
     def toggle_member_status(self) -> None:
         """Alterna a situação do cooperado selecionado entre Ativo e Inativo."""
@@ -391,17 +383,8 @@ class MembersView(QWidget):
             )
             if confirm != QMessageBox.StandardButton.Yes:
                 return
-            try:
-                self.member_service.deactivate_member(selected.id)
-                self.refresh()
-            except CooperaDomainError as e:
-                QMessageBox.warning(self, domain_error_title(e, "Não Permitido"), str(e))
-            except Exception as exc:
-                QMessageBox.critical(
-                    self,
-                    "Erro Inesperado",
-                    f"Não foi possível inativar o cooperado: {exc}",
-                )
+            if try_save(self, self.member_service.deactivate_member, selected.id, refused="Não Permitido"):
+                refresh_after_save(self, self.refresh)
         else:
             confirm = QMessageBox.question(
                 self,
@@ -412,14 +395,5 @@ class MembersView(QWidget):
             )
             if confirm != QMessageBox.StandardButton.Yes:
                 return
-            try:
-                self.member_service.activate_member(selected.id)
-                self.refresh()
-            except CooperaDomainError as e:
-                QMessageBox.warning(self, domain_error_title(e, "Não Permitido"), str(e))
-            except Exception as exc:
-                QMessageBox.critical(
-                    self,
-                    "Erro Inesperado",
-                    f"Não foi possível reativar o cooperado: {exc}",
-                )
+            if try_save(self, self.member_service.activate_member, selected.id, refused="Não Permitido"):
+                refresh_after_save(self, self.refresh)

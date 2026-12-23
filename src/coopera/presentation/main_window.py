@@ -26,6 +26,7 @@ from coopera.domain.value_objects import ROLE_PERMISSIONS, Permission
 from coopera.presentation.components.brand_logo import load_brand_icon
 from coopera.presentation.components.header import Header
 from coopera.presentation.components.responsive_layout import install_responsive_window_fit
+from coopera.presentation.components.screen_feedback import load_screen
 from coopera.presentation.components.sidebar import Sidebar
 from coopera.presentation.dialogs.about_dialog import AboutDialog
 from coopera.presentation.dialogs.cooperative_settings_dialog import CooperativeSettingsDialog
@@ -283,7 +284,7 @@ class MainWindow(QMainWindow):
         widget = self.stack.currentWidget()
         refresh_fn = getattr(widget, "refresh", None)
         if callable(refresh_fn):
-            refresh_fn()
+            load_screen(widget, refresh_fn)
 
     def _trigger_new_in_active_view(self) -> None:
         """Aciona o diálogo de criação principal da tela ativa (atalho Ctrl+N)."""
@@ -593,103 +594,103 @@ class MainWindow(QMainWindow):
                 "Painel de Gestão",
                 "Visão geral de indicadores econômico-produtivos da cooperativa",
             )
-            self.view_dashboard.refresh()
+            load_screen(self.view_dashboard, self.view_dashboard.refresh)
         elif key == "management":
             self.stack.setCurrentWidget(self.view_management)
             self.header.set_title("Análise Gerencial", "Caixa, evolução mensal e composição dos resultados")
-            self.view_management.refresh()
+            load_screen(self.view_management, self.view_management.refresh)
         elif key == "planning":
             self.stack.setCurrentWidget(self.view_planning)
             self.header.set_title("Planejamento", "Cenários de preço, margem e capital de giro")
-            self.view_planning.refresh()
+            load_screen(self.view_planning, self.view_planning.refresh)
         elif key == "members":
             self.stack.setCurrentIndex(1)
             self.header.set_title(
                 "Quadro de Cooperados",
                 "Cadastro, histórico e situação dos produtores rurais vinculados",
             )
-            self.view_members.refresh()
+            load_screen(self.view_members, self.view_members.refresh)
         elif key == "production":
             self.stack.setCurrentIndex(2)
             self.header.set_title(
                 "Gestão da Produção",
                 "Colheitas, entregas por cooperado e volumes por produto",
             )
-            self.view_production.refresh()
+            load_screen(self.view_production, self.view_production.refresh)
         elif key == "finance":
             self.stack.setCurrentIndex(3)
             self.header.set_title(
                 "Controle Financeiro",
                 "Entradas, saídas operacionais e fluxo de caixa do período",
             )
-            self.view_finance.refresh()
+            load_screen(self.view_finance, self.view_finance.refresh)
         elif key == "sales":
             self.stack.setCurrentIndex(4)
             self.header.set_title(
                 "Comercialização & Vendas",
                 "Contratos de fornecimento, clientes e faturamento agroflorestal",
             )
-            self.view_sales.refresh()
+            load_screen(self.view_sales, self.view_sales.refresh)
         elif key == "receiving":
             self.stack.setCurrentWidget(self.view_receiving)
             self.header.set_title("Recebimentos", "Conferência de entregas e saldos em custódia")
-            self.view_receiving.refresh()
+            load_screen(self.view_receiving, self.view_receiving.refresh)
         elif key == "inventory":
             self.stack.setCurrentIndex(5)
             self.header.set_title(
                 "Controle de Estoque Físico",
                 "Saldos atuais e histórico de entradas e saídas",
             )
-            self.view_inventory.refresh()
+            load_screen(self.view_inventory, self.view_inventory.refresh)
         elif key == "costs":
             self.stack.setCurrentIndex(6)
             self.header.set_title(
                 "Custos de Produção",
                 "Lançamento e análise de custos diretos e indiretos da cooperativa",
             )
-            self.view_costs.refresh()
+            load_screen(self.view_costs, self.view_costs.refresh)
         elif key == "economic":
             self.stack.setCurrentIndex(7)
             self.header.set_title(
                 "Indicadores Econômicos",
                 "CUP, Margem Bruta, Ponto de Equilíbrio e rentabilidade por produto",
             )
-            self.view_economic.refresh()
+            load_screen(self.view_economic, self.view_economic.refresh)
         elif key == "reports":
             self.stack.setCurrentIndex(8)
             self.header.set_title(
                 "Relatórios & Exportações",
                 "Emissão de documentos formais A4 em PDF e exportação para Excel/CSV",
             )
-            self.view_reports.refresh()
+            load_screen(self.view_reports, self.view_reports.refresh)
         elif key == "backup":
             self.stack.setCurrentIndex(9)
             self.header.set_title(
                 "Cópias de Segurança & Restauração",
                 "Cópias de segurança e restauração com conferência de integridade",
             )
-            self.view_backup.refresh()
+            load_screen(self.view_backup, self.view_backup.refresh)
         elif key == "audit":
             self.stack.setCurrentIndex(10)
             self.header.set_title(
                 "Trilha de Auditoria & Conformidade",
                 "Rastreamento cronológico de acessos, alterações e operações do sistema",
             )
-            self.view_audit.refresh()
+            load_screen(self.view_audit, self.view_audit.refresh)
         elif key == "users":
             self.stack.setCurrentIndex(11)
             self.header.set_title(
                 "Controle de Operadores & Acesso",
                 "Gestão de usuários, papéis, regras de permissão e senhas",
             )
-            self.view_users.refresh()
+            load_screen(self.view_users, self.view_users.refresh)
         elif key == "sync":
             self.stack.setCurrentIndex(12)
             self.header.set_title(
                 "Sincronização Local & Conflitos",
                 "Envio e recebimento de dados entre dispositivos",
             )
-            self.view_sync.refresh()
+            load_screen(self.view_sync, self.view_sync.refresh)
 
     def _navigate_to_target(self, key: str, tab_index: int = 0) -> None:
         """Drill-down acionável a partir dos alertas do Dashboard (F31/F32)."""

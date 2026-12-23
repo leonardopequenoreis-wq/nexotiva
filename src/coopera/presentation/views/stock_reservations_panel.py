@@ -49,6 +49,7 @@ from coopera.presentation.components.responsive_layout import (
     keep_rows_visible,
     make_dialog_scrollable,
 )
+from coopera.presentation.components.screen_feedback import reads_screen
 from coopera.presentation.components.table_utils import (
     configure_responsive_table,
     finalize_table_display,
@@ -336,6 +337,11 @@ class StockReservationsPanel(QWidget):
         """Limpa tabela, seleções e caches de compradores ao encerrar ou trocar sessão."""
         self._clear_data("Nenhuma reserva carregada.")
 
+    def clear_unread(self) -> None:
+        self._clear_data("Não foi possível carregar as reservas de estoque no momento.")
+        self.empty_state.setVisible(False)
+
+    @reads_screen
     def refresh(self) -> None:
         if not SessionContext.has_any_permission(Permission.INVENTORY_READ, Permission.SALES_READ):
             self._clear_data("Seu perfil de acesso não permite consultar reservas de estoque.")
@@ -354,9 +360,6 @@ class StockReservationsPanel(QWidget):
             self.current_rows = self.reservation_service.list_reservations()
         except CooperaDomainError:
             self._clear_data("Seu perfil de acesso não permite consultar estas reservas.")
-            return
-        except Exception:
-            self._clear_data("Não foi possível carregar as reservas de estoque no momento.")
             return
 
         self.table.setUpdatesEnabled(False)

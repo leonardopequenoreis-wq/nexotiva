@@ -145,7 +145,7 @@ class EconomicIndicatorsService:
         """Preço médio de venda = Receita / Quantidade vendida."""
         if quantity_sold <= Decimal("0.000"):
             return Decimal("0.00")
-        return (revenue / quantity_sold).quantize(Decimal("0.0001"))
+        return (revenue / quantity_sold).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
 
     def _calc_quantity_sold(
         self, product_id: str, start_date: date | None, end_date: date | None

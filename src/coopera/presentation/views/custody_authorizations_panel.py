@@ -40,6 +40,7 @@ from coopera.application.dtos import (
 from coopera.application.member_service import MemberService
 from coopera.application.price_fixation_service import PriceFixationService
 from coopera.application.product_service import ProductService
+from coopera.application.save_watch import SaveWatch
 from coopera.application.session_context import SessionContext
 from coopera.domain.device_identity import domain_error_title
 from coopera.domain.exceptions import CooperaDomainError
@@ -49,6 +50,7 @@ from coopera.presentation.components.responsive_layout import (
     keep_rows_visible,
     make_dialog_scrollable,
 )
+from coopera.presentation.components.screen_feedback import report_failure
 from coopera.presentation.components.table_utils import (
     configure_responsive_table,
     finalize_table_display,
@@ -327,32 +329,42 @@ class CustodyAuthorizationsPanel(QWidget):
         btns.accepted.connect(dlg.accept)
         btns.rejected.connect(dlg.reject)
         form.addRow(btns)
-        if dlg.exec() != QDialog.DialogCode.Accepted:
-            return
-        try:
-            fix = self.price_fixation_service.create_fixation(
-                PriceFixationCreateDTO(
-                    command_id=str(uuid4()),
-                    member_id=sel.member_id,
-                    product_id=sel.product_id,
-                    custody_authorization_id=sel.id,
-                    receiving_id=sel.receiving_id,
-                    fixation_date=date.today(),
-                    fixed_quantity=parse_quantity(ed_qty.text()),
-                    unit=sel.unit,
-                    unit_price=parse_decimal(ed_price.text()),
-                    reference_document=ed_ref.text(),
-                    create_payable_title=True,
+        command_id = str(uuid4())  # o mesmo em toda tentativa: repetir não fixa duas vezes
+        while dlg.exec() == QDialog.DialogCode.Accepted:
+            watch = SaveWatch()
+            try:
+                fix = self.price_fixation_service.create_fixation(
+                    PriceFixationCreateDTO(
+                        command_id=command_id,
+                        member_id=sel.member_id,
+                        product_id=sel.product_id,
+                        custody_authorization_id=sel.id,
+                        receiving_id=sel.receiving_id,
+                        fixation_date=date.today(),
+                        fixed_quantity=parse_quantity(ed_qty.text()),
+                        unit=sel.unit,
+                        unit_price=parse_decimal(ed_price.text()),
+                        reference_document=ed_ref.text(),
+                        create_payable_title=True,
+                    )
                 )
-            )
+            except CooperaDomainError as exc:
+                QMessageBox.warning(self, domain_error_title(exc), str(exc))
+                continue
+            except ValueError as exc:
+                QMessageBox.warning(self, "Confira a quantidade e o preço", str(exc))
+                continue
+            except Exception:
+                if report_failure(self, watch):
+                    return
+                continue
             QMessageBox.information(
                 self,
                 "Preço Fixado",
                 f"Fixação registrada com valor bruto de {format_currency(fix.gross_amount)} "
                 "e título a pagar gerado no módulo Financeiro.",
             )
-        except CooperaDomainError as exc:
-            QMessageBox.warning(self, domain_error_title(exc), str(exc))
+            return
 
     def _clear_data(self, status_text: str = "Nenhuma autorização carregada.") -> None:
         self.current_rows = []

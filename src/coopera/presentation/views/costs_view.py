@@ -21,13 +21,16 @@ from coopera.application.cost_service import CostService
 from coopera.application.dtos import ProductionCostDTO
 from coopera.application.product_service import ProductService
 from coopera.application.session_context import SessionContext
-from coopera.domain.device_identity import domain_error_title
-from coopera.domain.exceptions import CooperaDomainError
 from coopera.domain.value_objects import AllocationMethod, CostCategory, Permission
 from coopera.presentation.components.action_state import set_action_state
 from coopera.presentation.components.responsive_layout import (
     keep_rows_visible,
     scrollable_page_layout,
+)
+from coopera.presentation.components.screen_feedback import (
+    reads_screen,
+    refresh_after_save,
+    try_save,
 )
 from coopera.presentation.components.stat_card import StatCard
 from coopera.presentation.components.table_utils import (
@@ -227,6 +230,11 @@ class CostsView(QWidget):
         self.card_count.update_value("0")
         self._update_action_buttons()
 
+    def clear_unread(self) -> None:
+        self._costs = []
+        self._update_action_buttons()
+
+    @reads_screen
     def refresh(self) -> None:
         """Recarrega dados do banco e atualiza a tela."""
         self._can_write = SessionContext.has_permission(Permission.COSTS_WRITE)
@@ -237,6 +245,7 @@ class CostsView(QWidget):
         )
         self._load_data()
 
+    @reads_screen
     def _load_data(self) -> None:
         raw_cat = self.category_filter.currentData()
         raw_alloc = self.allocation_filter.currentData()
@@ -350,15 +359,14 @@ class CostsView(QWidget):
         products = self.product_service.list_products()
         dialog = CostDialog(products=products, parent=self)
         while dialog.exec() and dialog.result_create:
-            try:
-                self.cost_service.create_cost(dialog.result_create)
-                self._load_data()
+            if try_save(
+                self,
+                self.cost_service.create_cost, dialog.result_create,
+                refused="Erro ao Lançar Custo",
+            ):
                 QMessageBox.information(self, "Sucesso", "Lançamento de custo registrado com sucesso!")
+                refresh_after_save(self, self._load_data)
                 break
-            except CooperaDomainError as exc:
-                QMessageBox.warning(self, domain_error_title(exc, "Erro ao Lançar Custo"), str(exc))
-            except Exception as exc:
-                QMessageBox.critical(self, "Erro ao Lançar Custo", str(exc))
 
     def _open_edit_dialog(self, cost: ProductionCostDTO) -> None:
         if not SessionContext.has_permission(Permission.COSTS_WRITE):
@@ -366,12 +374,11 @@ class CostsView(QWidget):
         products = self.product_service.list_products()
         dialog = CostDialog(products=products, cost_dto=cost, parent=self)
         while dialog.exec() and dialog.result_update:
-            try:
-                self.cost_service.update_cost(dialog.result_update)
-                self._load_data()
+            if try_save(
+                self,
+                self.cost_service.update_cost, dialog.result_update,
+                refused="Erro ao Atualizar Custo",
+            ):
                 QMessageBox.information(self, "Sucesso", "Lançamento de custo atualizado com sucesso!")
+                refresh_after_save(self, self._load_data)
                 break
-            except CooperaDomainError as exc:
-                QMessageBox.warning(self, domain_error_title(exc, "Erro ao Atualizar Custo"), str(exc))
-            except Exception as exc:
-                QMessageBox.critical(self, "Erro ao Atualizar Custo", str(exc))

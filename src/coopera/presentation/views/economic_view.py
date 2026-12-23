@@ -29,6 +29,7 @@ from coopera.presentation.components.responsive_layout import (
     keep_rows_visible,
     scrollable_page_layout,
 )
+from coopera.presentation.components.screen_feedback import reads_screen
 from coopera.presentation.components.stat_card import StatCard
 from coopera.presentation.components.table_utils import (
     configure_responsive_table,
@@ -268,6 +269,12 @@ class EconomicView(QWidget):
             self.notes_frame.setVisible(False)
         self.empty_state_label.setHidden(True)
 
+    def clear_unread(self) -> None:
+        self._indicators = []
+        self.notes_frame.setVisible(False)
+        self.empty_state_label.setHidden(True)
+
+    @reads_screen
     def refresh(self) -> None:
         """Recalcula todos os indicadores e atualiza a interface."""
         summary = self.indicators_service.get_economic_report_summary()
