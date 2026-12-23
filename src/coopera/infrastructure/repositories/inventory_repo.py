@@ -11,10 +11,13 @@ from sqlalchemy.orm import Session
 
 from coopera.domain.entities import InventoryMovement, ensure_utc
 from coopera.domain.exceptions import ValidationError
-from coopera.domain.value_objects import MovementType, SyncOperation, SyncStatus
+from coopera.domain.value_objects import MovementType, SaleStatus, SyncOperation, SyncStatus
 from coopera.infrastructure.database.models import (
+    DeliveryRejectionDestinationModel,
     InventoryMovementModel,
     ProductModel,
+    SaleDeliveryModel,
+    SaleModel,
     StockReservationModel,
 )
 from coopera.infrastructure.repositories.base_repo import BaseRepository
@@ -556,23 +559,55 @@ class InventoryRepository(BaseRepository):
         return [self._to_domain(m) for m in models]
 
     def list_arrivals(self, until: date | None = None) -> list[tuple[str, str | None, date, Decimal]]:
-        """O que chegou ao armazém até ``until`` (produto, unidade, dia, quantidade): recebimentos, com os
-        estornos negativos, e entradas avulsas de produção. Devolução, liberação e ajuste não são mercadoria nova."""
-        signs = {
-            MovementType.ENTRY_RECEIVING_CUSTODY: 1,
-            MovementType.ENTRY_PRODUCTION: 1,
-            MovementType.EXIT_RECEIVING_REVERSAL: -1,
-        }
+        """O que chegou ao armazém até ``until`` (produto, unidade, dia, quantidade): recebimentos, entradas
+        avulsas de produção e ajustes de inventário (é assim que entra o estoque inicial). Estorno e ajuste de
+        saída vêm negativos. Perda, devolução, cancelamento e liberação não são mercadoria nova nem correção."""
+        return self._dated_quantities(
+            {
+                MovementType.ENTRY_RECEIVING_CUSTODY: 1,
+                MovementType.ENTRY_PRODUCTION: 1,
+                MovementType.ENTRY_INVENTORY_ADJUSTMENT: 1,
+                MovementType.EXIT_RECEIVING_REVERSAL: -1,
+                MovementType.EXIT_INVENTORY_ADJUSTMENT: -1,
+            },
+            until,
+        )
+
+    def list_sale_returns(self, until: date | None = None) -> list[tuple[str, str | None, date, Decimal]]:
+        """O que voltou do comprador e pode ser vendido de novo. Venda cancelada fica de fora: ela inteira já
+        sai da conta das vendas, e somar a devolução dela contaria a mercadoria duas vezes."""
+        cancelled = (
+            select(SaleDeliveryModel.id)
+            .join(SaleModel, SaleModel.id == SaleDeliveryModel.sale_id)
+            .where(SaleModel.status == SaleStatus.CANCELLED.value)
+        )
+        rejected = select(DeliveryRejectionDestinationModel.id).where(
+            DeliveryRejectionDestinationModel.source_id.in_(cancelled)
+        )
+        reference = func.coalesce(InventoryMovementModel.reference_id, "")
+        return self._dated_quantities(
+            {MovementType.ENTRY_SALE_RETURN: 1}, until, reference.not_in(cancelled), reference.not_in(rejected)
+        )
+
+    def _dated_quantities(
+        self, signs: dict[MovementType, int], until: date | None, *conditions
+    ) -> list[tuple[str, str | None, date, Decimal]]:
         stmt = select(
             InventoryMovementModel.product_id,
             InventoryMovementModel.unit,
             InventoryMovementModel.movement_date,
+            InventoryMovementModel.created_at,
             InventoryMovementModel.movement_type,
             InventoryMovementModel.quantity,
-        ).where(InventoryMovementModel.deleted_at.is_(None), InventoryMovementModel.movement_type.in_(list(signs)))
-        if until is not None:
-            stmt = stmt.where(InventoryMovementModel.movement_date <= until)
-        return [
-            (product_id, unit, day, signs[MovementType(kind)] * Decimal(str(quantity)))
-            for product_id, unit, day, kind, quantity in self.session.execute(stmt)
-        ]
+        ).where(
+            InventoryMovementModel.deleted_at.is_(None),
+            InventoryMovementModel.movement_type.in_(list(signs)),
+            *conditions,
+        )
+        rows = []
+        for product_id, unit, movement_date, created_at, kind, quantity in self.session.execute(stmt):
+            # Movimento anterior à versão 010 não tem data própria: vale o dia em que foi gravado.
+            day = movement_date or ensure_utc(created_at).astimezone().date()
+            if until is None or day <= until:
+                rows.append((product_id, unit, day, signs[MovementType(kind)] * Decimal(str(quantity))))
+        return rows
