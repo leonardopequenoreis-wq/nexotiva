@@ -302,11 +302,12 @@ def test_e4_02_and_e4_16_tables_column_widths_tooltips_and_homonyms_in_980x620(w
     QApplication.processEvents()
     assert window.view_audit.table.columnWidth(5) >= 180
 
-    # Sincronização: cabeçalho "Detectado em (UTC)" não corta em 980x620
+    # Sincronização: cabeçalho "Detectado em" não corta em 980x620
     window._on_navigate("sync")
     QApplication.processEvents()
+    sync_header = window.view_sync.table_conflicts.horizontalHeaderItem(5).text()
     sync_hdr_fm = window.view_sync.table_conflicts.horizontalHeader().fontMetrics()
-    assert window.view_sync.table_conflicts.columnWidth(5) >= sync_hdr_fm.horizontalAdvance("Detectado em (UTC)") + 8
+    assert window.view_sync.table_conflicts.columnWidth(5) >= sync_hdr_fm.horizontalAdvance(sync_header) + 8
 
     # ConfirmRestoreDialog: coluna "Detalhes" larga
     rst_dlg = ConfirmRestoreDialog({"app_version": "0.9.1"}, "bkp.coopera-backup", parent=window)

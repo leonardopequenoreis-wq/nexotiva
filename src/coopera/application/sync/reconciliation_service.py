@@ -46,6 +46,7 @@ from coopera.application.sync.projections import (
 )
 from coopera.config import config
 from coopera.domain.backup_exceptions import DatabaseUnderMaintenanceError
+from coopera.domain.calculations import calculate_line_amount
 from coopera.domain.entities import sale_storage_datetime
 from coopera.domain.exceptions import (
     EntityNotFoundError,
@@ -412,7 +413,7 @@ def _validate_projected_domain_invariants(entity_type: str, projected: dict[str,
         if projected.get("subtotal") is not None:
             subtotal = _parse_finite_decimal(projected.get("subtotal"), "SaleItem.subtotal")
             try:
-                expected_subtotal = (qty * unit_price).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                expected_subtotal = calculate_line_amount(qty, unit_price)
                 subtotal_q = subtotal.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
             except DecimalException as exc:
                 raise ValidationError(

@@ -42,7 +42,7 @@ def test_record_production_success(
         notes="Açaí colhido pela manhã em lote orgânico.",
     )
 
-    record = production_service.record_production(dto, user="fiscal_entreposto")
+    record = production_service.record_production(dto)
 
     assert record.id is not None
     assert record.member_name == "Dona Raimunda"
@@ -203,7 +203,6 @@ def test_audit_log_recorded_on_production(
             quantity=50,
             unit="kg",
         ),
-        user="auditor_responsavel",
     )
 
     logs = audit_repo.list_recent(limit=10)

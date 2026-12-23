@@ -100,6 +100,7 @@ Entradas e saídas de dinheiro.
 - As abas são **Fluxo de Caixa**, **Títulos** (contas a pagar e a receber), **Contribuição** e **Conciliação** (comparar com o extrato do banco).
 - Num título com várias parcelas, elas vencem **todo mês, no mesmo dia**; se o mês for mais curto, no último dia dele. Para outro prazo, escolha **A cada tantos dias** em **Vencem** e informe o **Intervalo**.
 - Os quadros do topo somam o período inteiro. Os filtros **Tipo** e **Vínculo** mudam só a lista. Em **Títulos** é igual: só o **Horizonte** muda os quadros.
+- O filtro de ano do **Fluxo de Caixa** e o de **Produção** começam no ano do registro mais antigo.
 - Em **Títulos**, o que está em aberto aparece sempre, de qualquer ano. Os títulos quitados ou cancelados em anos anteriores só aparecem com **Todo o histórico** em **Período**.
 
 Para conferir o caixa com o banco, na aba **Conciliação**:
@@ -124,6 +125,7 @@ A lista e os quadros do topo começam no **ano atual**. Se houver vendas mais an
 - **Pagamento** registra um recebimento total ou parcial de uma venda em aberto. Para quem tem acesso ao Financeiro, a opção **Lançar entrada automaticamente no Financeiro** já vem marcada.
 - **Baixas** mostra todos os recebimentos da venda. É ali que um recebimento lançado por engano é **estornado**.
 - **Entregas** registra entregas parciais, o aceite do comprador e devoluções. Registre o aceite antes da devolução: a parte recusada volta ao estoque em **Destino da Recusa**. A devolução depois do aceite também reduz a contribuição do cooperado, na proporção devolvida; o valor da venda não muda. Se a contribuição já foi cobrada ou retida, a devolução só entra depois de desfazer a cobrança em **Financeiro → Títulos**.
+  - No **Resumo por Item**, **Aceito** é o que ficou com o comprador; sem aceite registrado, vale a quantidade entregue. Do estoque sai tudo o que foi levado, aceito e recusado. Por isso a saída no estoque pode ser maior que o **Aceito** até a parte recusada voltar pelo **Destino da Recusa**.
   - **Origem do Produto** diz de qual cooperado veio o que foi vendido, e é sobre isso que a contribuição é calculada. O sistema só aceita os quilos que o cooperado liberou e que ainda não são origem de outra venda: a lista de provas mostra quanto sobra de cada liberação. Informe antes da primeira entrega.
   - Se a origem foi informada por engano, selecione-a e clique em **Retirar Origem**, com o motivo. O que o comprador já aceitou continua valendo. Depois da primeira entrega, só Gestor ou Administrador pode retirar, e não dá mais para informar outra.
   - **Desfazer Aceite** é só para Gestor ou Administrador e pede o motivo. O contrato deixa de contar a entrega, e a contribuição que nasceu dela é cancelada. O estoque não muda, porque o produto continua com o comprador. Depois, registre o aceite certo ou cancele a venda. Se a contribuição já foi cobrada ou retida, desfaça antes a cobrança em **Financeiro → Títulos**.
@@ -166,6 +168,7 @@ Mostra receita, custo total, margem bruta e ponto de equilíbrio, também por pr
 - Lance o custo no mês da venda ou antes. Um custo lançado depois de vender tudo fica em "ainda não vendido", e a tela avisa: se for da próxima safra, está certo; se não for, corrija a data dele em **Custos de Produção**.
 - O que se perdeu e o que foi devolvido pelo comprador não mudam a margem sozinhos: a perda continua em "ainda não vendido", e a venda devolvida continua com a receita e o custo dela. O produto que voltou pode ser vendido de novo, sem custo novo.
 - O **Ponto de Equilíbrio** usa o custo inteiro, vendido ou não. Por isso a margem pode ser positiva antes de a venda chegar a ele.
+- No **Ponto de Equilíbrio**, conta como custo fixo a categoria **Custo Indireto** e todo custo lançado com alocação **Proporcional (Rateio)**, qualquer que seja a categoria. O resto conta como variável.
 
 Para um mês ou um ano, use o boletim econômico em **Relatórios**. "Sem venda" ou "Sem colheita" quer dizer que falta esse registro para fazer a conta. **Atualizar** recalcula.
 
@@ -199,7 +202,7 @@ Veja a seção 8.
 
 Lista tudo o que foi criado, alterado ou inativado, com quem fez e quando. **Filtrar** procura por período ou por operador. **Ver Detalhes do Evento** mostra o antes e o depois; de CPF, telefone, endereço e outros dados pessoais aparece só que mudaram. **Exportar CSV** e **Exportar Excel (XLSX)** geram planilhas.
 
-**Conferir Números** refaz as contas de vendas, caixa, títulos, preços fixados, pesagem, aceites e devoluções, origem do produto vendido, contribuições, estoque e custódia a partir dos registros e mostra o que não fecha. Só o Administrador e o Gestor usam, e nada é alterado. Use antes de uma assembleia ou de um fechamento.
+**Conferir Números** refaz as contas de vendas, caixa, títulos, preços fixados, pesagem, aceites e devoluções, origem do produto vendido, contribuições, estoque, custódia e ligações entre registros a partir dos dados gravados e mostra o que não fecha. Só o Administrador e o Gestor usam, e nada é alterado. Use antes de uma assembleia ou de um fechamento.
 
 ### Operadores
 

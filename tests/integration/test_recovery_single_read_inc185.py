@@ -67,7 +67,7 @@ def test_quarantine_authenticates_the_bytes_it_read(db_session, stations, quaran
 
 
 def test_quarantine_refuses_a_path_with_traversal_before_reading(stations, tmp_path):
-    with pytest.raises(ValidationError, match="Path Traversal"):
+    with pytest.raises(ValidationError, match="não é aceito"):
         stations["r"].quarantine_recovery_events(
             peer_id=_quarantine.PEER, package_path=tmp_path / ".." / "devolucao.coopera-data"
         )

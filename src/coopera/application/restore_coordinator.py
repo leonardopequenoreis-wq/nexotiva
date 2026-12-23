@@ -290,7 +290,6 @@ class RestoreCoordinator:
     def restore_backup(
         self,
         backup_path: str | Path,
-        user: str = "administrador",
         allow_unverified_origin: bool = False,
         expected_db_sha256: str | None = None,
         expected_archive_sha256: str | None = None,
@@ -305,7 +304,7 @@ class RestoreCoordinator:
         """
         SessionContext.require_permission(Permission.BACKUP_RESTORE)
 
-        operator_name = SessionContext.get_current_username() if SessionContext.is_authenticated() else user
+        operator_name = SessionContext.get_current_username()
         operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
 
         backup_file = Path(backup_path)

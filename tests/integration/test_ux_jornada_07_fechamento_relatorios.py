@@ -572,7 +572,7 @@ def test_j7_happy_path_integridade_financeira_pdf_csv_xlsx(
     assert "175,375 kg" in prod_all_html
     assert "12,50 L" in prod_all_html
     assert "R$ 1.503,00" in prod_all_html
-    assert "1 registro sem avaliação econômica pendente" in prod_all_html
+    assert "1 registro sem avaliação econômica" in prod_all_html
 
     joao_idx = view.member_combo.findData(world["joao"].id)
     assert joao_idx > 0

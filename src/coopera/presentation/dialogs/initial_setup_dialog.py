@@ -206,7 +206,7 @@ class InitialSetupDialog(QDialog):
         layout.addLayout(form_layout)
 
         tip_lbl = QLabel(
-            "Dica: Você pode usar uma frase com espaços (ex: <i>castanha do para saf 2026</i>)."
+            "Dica: Você pode usar uma frase com espaços (ex: <i>castanha do pará safra 2026</i>)."
         )
         tip_lbl.setStyleSheet(
             f"font-size: 12px; color: {c.text_muted}; background: transparent;"

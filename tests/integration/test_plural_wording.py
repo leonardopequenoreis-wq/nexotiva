@@ -123,7 +123,7 @@ def test_inventory_and_management_labels():
         "3 registros antigos de 2 produtos sem unidade. Saídas desses produtos ficam bloqueadas até a conferência.")
     assert LegacyUnitDialog.regularized_text(1, "Açaí", "kg") == "1 registro de Açaí regularizado em kg."
     assert LegacyUnitDialog.regularized_text(4, "Açaí", "kg") == "4 registros de Açaí regularizados em kg."
-    assert ManagementView.detail_text("2026-12", 1, 0) == "Lançamentos de origem — 2026-12 — 1 registro, página 1"
+    assert ManagementView.detail_text("2026-12", 1, 0) == "Lançamentos de origem — dez/2026 — 1 registro, página 1"
     assert ManagementView.detail_text(None, 300, 1) == (
         "Lançamentos de origem — período completo — 300 registros, página 2")
 

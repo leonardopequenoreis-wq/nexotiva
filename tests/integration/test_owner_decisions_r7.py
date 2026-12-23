@@ -166,7 +166,7 @@ def test_screen_shows_the_new_columns(coop):
     view = EconomicView(coop.svcs.economic_service)
     view.refresh()
     shown = {view.table.horizontalHeaderItem(c).text(): view.table.item(0, c).text() for c in range(view.table.columnCount())}
-    assert (shown["Custo do Vendido"], shown["Margem Bruta"], shown["Status"]) == ("R$ 200,00", "R$ 120,00", "Lucrativo")
+    assert (shown["Custo do Vendido"], shown["Margem Bruta"], shown["Situação"]) == ("R$ 200,00", "R$ 120,00", "Lucrativo")
     assert view.card_total_cost.sub_label.text() == "R$ 300,00 ainda não vendido"
 
 

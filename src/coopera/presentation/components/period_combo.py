@@ -12,6 +12,17 @@ from PySide6.QtWidgets import QComboBox
 ALL_HISTORY = "Todo o histórico"
 
 
+def include_years_since(combo: QComboBox, oldest: date | None) -> None:
+    """Põe no filtro de anos os anteriores ao primeiro da lista, até o do registro mais antigo (R41)."""
+    first = combo.itemData(0)
+    if oldest is None or first is None:
+        return
+    combo.blockSignals(True)
+    for year in range(first - 1, oldest.year - 1, -1):
+        combo.insertItem(0, str(year), year)
+    combo.blockSignals(False)
+
+
 class PeriodCombo(QComboBox):
     """"Ano atual" (já escolhido) ou "Todo o histórico"."""
 

@@ -141,7 +141,7 @@ class TestBackupRestoreAdversarial:
             old_snaps.append(snap)
 
         coordinator = RestoreCoordinator(active_db_path=active_db, max_safety_snapshots=2)
-        result = coordinator.restore_backup(bkp_dto.file_path, user="admin_b2")
+        result = coordinator.restore_backup(bkp_dto.file_path)
         assert result.success is True
         # Sessão deve ser compulsoriamente invalidada após restauração
         assert SessionContext.is_authenticated() is False

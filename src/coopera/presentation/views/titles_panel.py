@@ -536,6 +536,13 @@ class RetainContributionDialog(QDialog):
             )
             self.btn_save.setEnabled(False)
             return
+        if a.computed_amount > balance:
+            self.summary_label.setText(
+                f"Saldo do acerto {format_currency(balance)}; contribuição {format_currency(a.computed_amount)}."
+            )
+            self.hint_label.setText("A contribuição é maior que o saldo deste acerto e não pode ser retida nele.")
+            self.btn_save.setEnabled(False)
+            return
         self.summary_label.setText(
             f"Saldo do acerto {format_currency(balance)} − contribuição {format_currency(a.computed_amount)}"
             f" = repasse de {format_currency(balance - a.computed_amount)}."
@@ -919,6 +926,10 @@ class TitlesPanel(QWidget):
             fit_content_cols=(0, 1, 4, 5, 6, 7),
             stretch_col=2,
         )
+        # R15: na janela estreita sobra coluna para rolar. Situação e Em Aberto ficam antes das que
+        # podem esperar; muda só a ordem na tela, não o número das colunas.
+        self.table.horizontalHeader().moveSection(7, 3)
+        self.table.horizontalHeader().moveSection(7, 4)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
@@ -1212,6 +1223,7 @@ class TitlesPanel(QWidget):
         has_filter = (
             self.type_combo.currentData() is not None
             or self.status_combo.currentData() is not None
+            or self.overdue_check.isChecked()
             or self._only_older_titles
         )
         self.table.setVisible(n > 0)
@@ -1220,7 +1232,7 @@ class TitlesPanel(QWidget):
             if has_filter:
                 self.empty_state.title_label.setText("Nenhum título para os filtros atuais")
                 self.empty_state.description_label.setText(
-                    "Ajuste os filtros de tipo, situação ou período para consultar outros títulos financeiros."
+                    "Ajuste os filtros de tipo, situação, período ou vencidos para consultar outros títulos financeiros."
                 )
             elif can_write:
                 self.empty_state.title_label.setText("Nenhum título financeiro registrado")

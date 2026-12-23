@@ -38,7 +38,7 @@ _KEY_DOMAIN = b"COOPERA-PAYLOAD-AEAD-V1\x00"
 _AAD_EXCLUDED = frozenset({"payload_sha256", "hmac_sha256"})
 
 LEGACY_PLAINTEXT_MESSAGE = (
-    "Pacote em formato antigo, sem criptografia. Atualize o COOPERA na outra estação e gere o "
+    "Pacote em formato antigo, sem criptografia. Atualize o Nexotiva na outra estação e gere o "
     "pacote de novo. Nada foi gravado."
 )
 UNSUPPORTED_ENCRYPTION_MESSAGE = "Pacote com criptografia em formato não suportado. Nada foi gravado."

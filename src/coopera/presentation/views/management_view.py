@@ -296,7 +296,7 @@ class ManagementView(QWidget):
     def detail_text(month: str | None, count: int, page: int) -> str:
         """Cabeçalho do detalhe; ``page`` começa em 0 e aparece a partir de 1."""
         return (
-            f"Lançamentos de origem — {month or 'período completo'} — "
+            f"Lançamentos de origem — {format_month(month) if month else 'período completo'} — "
             f"{count} {plural(count, 'registro', 'registros')}, página {page + 1}"
         )
 

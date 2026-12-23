@@ -54,7 +54,6 @@ from coopera.infrastructure.database.connection import DatabaseManager
 from coopera.infrastructure.database.migration_service import (
     check_database_schema_compatibility,
     database_file_exists,
-    get_current_schema_revision,
     run_database_migrations,
 )
 
@@ -132,11 +131,6 @@ def check_schema_compatibility() -> None:
 def is_first_installation() -> bool:
     """Retorna True exclusivamente quando o arquivo físico SQLite ainda não existe."""
     return not database_file_exists()
-
-
-def get_schema_revision() -> str | None:
-    """Retorna a revisão Alembic atual do banco ou None se ainda não provisionado."""
-    return get_current_schema_revision()
 
 
 def initialize_database_schema() -> tuple[str | None, str]:

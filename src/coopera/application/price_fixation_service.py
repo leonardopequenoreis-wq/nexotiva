@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import date
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 from uuid import uuid4
 
 from sqlalchemy import select
@@ -33,6 +33,7 @@ from coopera.application.fixation_rules import (
 from coopera.application.session_context import SessionContext
 from coopera.application.sync.local_mutation_coordinator import LocalSyncMutationCoordinator
 from coopera.application.title_service import TitleService
+from coopera.domain.calculations import calculate_line_amount
 from coopera.domain.entities import utc_now
 from coopera.domain.exceptions import EntityNotFoundError, ValidationError
 from coopera.domain.money_dates import check_money_date
@@ -125,7 +126,7 @@ class PriceFixationService:
         if price <= ZERO_MONEY:
             raise ValidationError("O preço unitário fixado deve ser maior que zero.")
 
-        gross = (qty * price).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        gross = calculate_line_amount(qty, price)
         operator_name = SessionContext.get_current_username()
         operator_id = SessionContext.get_current_user_id()
 

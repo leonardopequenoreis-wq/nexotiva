@@ -28,6 +28,7 @@ from coopera.application.dtos import (
     ProductionRecordDTO,
 )
 from coopera.application.session_context import SessionContext
+from coopera.domain.calculations import calculate_line_amount
 from coopera.domain.value_objects import Permission
 from coopera.presentation.components.correction import reason_field
 from coopera.presentation.components.date_field import DateField, dates_are_valid
@@ -311,7 +312,7 @@ class ProductionDialog(QDialog):
             ):
                 self.total_input.clear()
                 return
-            total = (qty * price).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            total = calculate_line_amount(qty, price)
             self._total_typed = False
             self.total_input.setText(f"{total:,.2f}".replace(",", "X").replace(".", ",").replace("X", "."))
         except ValueError:

@@ -59,11 +59,11 @@ class BuyerService:
             notes=buyer.notes,
         )
 
-    def create_buyer(self, dto: BuyerCreateDTO, user: str = "administrador") -> BuyerDTO:
+    def create_buyer(self, dto: BuyerCreateDTO) -> BuyerDTO:
         """Cadastra um novo comprador/cliente."""
         SessionContext.require_permission(Permission.SALES_WRITE)
 
-        operator_name = SessionContext.get_current_username() if SessionContext.is_authenticated() else user
+        operator_name = SessionContext.get_current_username()
         operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
 
         if not dto.name or not dto.name.strip():
@@ -105,11 +105,11 @@ class BuyerService:
             raise
         return self._to_dto(saved)
 
-    def update_buyer(self, dto: BuyerUpdateDTO, user: str = "administrador") -> BuyerDTO:
+    def update_buyer(self, dto: BuyerUpdateDTO) -> BuyerDTO:
         """Atualiza dados cadastrais de um comprador."""
         SessionContext.require_permission(Permission.SALES_WRITE)
 
-        operator_name = SessionContext.get_current_username() if SessionContext.is_authenticated() else user
+        operator_name = SessionContext.get_current_username()
         operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
 
         existing = self.buyer_repo.get_by_id(dto.id)
@@ -183,11 +183,11 @@ class BuyerService:
         buyers = self.buyer_repo.search(query, active_only=active_only, partial_cpf=can_read_cpf())
         return [self._to_dto(b) for b in buyers]
 
-    def deactivate_buyer(self, buyer_id: str, user: str = "administrador") -> BuyerDTO:
+    def deactivate_buyer(self, buyer_id: str) -> BuyerDTO:
         """Inativa um comprador."""
         SessionContext.require_permission(Permission.SALES_WRITE)
 
-        operator_name = SessionContext.get_current_username() if SessionContext.is_authenticated() else user
+        operator_name = SessionContext.get_current_username()
         operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
 
         existing = self.buyer_repo.get_by_id(buyer_id)
@@ -215,11 +215,11 @@ class BuyerService:
             raise
         return self._to_dto(saved)
 
-    def activate_buyer(self, buyer_id: str, user: str = "administrador") -> BuyerDTO:
+    def activate_buyer(self, buyer_id: str) -> BuyerDTO:
         """Reativa um comprador."""
         SessionContext.require_permission(Permission.SALES_WRITE)
 
-        operator_name = SessionContext.get_current_username() if SessionContext.is_authenticated() else user
+        operator_name = SessionContext.get_current_username()
         operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
 
         existing = self.buyer_repo.get_by_id(buyer_id)

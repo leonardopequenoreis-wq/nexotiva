@@ -34,6 +34,7 @@ class EmptyState(QFrame):
 
         self.title_label = QLabel(title)
         self.title_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.title_label.setWordWrap(True)
         self.title_label.setStyleSheet(
             f"background: transparent; color: {c.primary}; font-size: 15px; font-weight: 700;"
         )

@@ -6,7 +6,6 @@
 from __future__ import annotations
 
 from datetime import UTC, date, datetime, time
-from decimal import Decimal
 
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
@@ -190,7 +189,3 @@ class TitleRepository(BaseRepository):
             ),
         )
         return list(sess.execute(stmt).scalars().all())
-
-    @staticmethod
-    def quantize_money(value: Decimal) -> Decimal:
-        return value.quantize(Decimal("0.01"))

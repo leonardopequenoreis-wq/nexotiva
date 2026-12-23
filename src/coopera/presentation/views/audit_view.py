@@ -269,13 +269,6 @@ class AuditLogView(QWidget):
         layout.addLayout(footer_bar)
         self._update_action_states()
 
-    @staticmethod
-    def _filter_input_style() -> str:
-        return (
-            f"border: 1px solid {palette.border_control}; border-radius: 6px; padding: 5px 8px; "
-            "font-size: 12px; background: #FFFFFF;"
-        )
-
     def _selected_log(self) -> AuditLogDTO | None:
         selected_rows = self.table.selectionModel().selectedRows() if self.table.selectionModel() else []
         row = selected_rows[0].row() if selected_rows else -1

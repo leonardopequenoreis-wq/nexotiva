@@ -168,7 +168,7 @@ class WindowsDpapiChannelKeyStore:
             raise ValueError(f"Referência de chave inválida ou insegura: {key_ref!r}")
         target = (self._storage_dir / f"{key_ref}.dpapi").resolve()
         if not target.is_relative_to(self._storage_dir):
-            raise ValueError(f"Path Traversal bloqueado em key_ref: {key_ref!r}")
+            raise ValueError("O nome da chave de proteção não pode ter \"..\".")
         return target
 
     def store_channel_keys(

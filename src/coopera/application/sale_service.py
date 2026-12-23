@@ -9,7 +9,7 @@ import uuid
 from collections import Counter
 from collections.abc import Callable
 from datetime import date
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -35,6 +35,7 @@ from coopera.application.dtos import (
 from coopera.application.receiving_contracts import receiving_text
 from coopera.application.session_context import SessionContext
 from coopera.application.sync.local_mutation_coordinator import LocalSyncMutationCoordinator
+from coopera.domain.calculations import calculate_line_amount
 from coopera.domain.entities import (
     FinancialTransaction,
     InventoryMovement,
@@ -221,7 +222,6 @@ class SaleService:
     def create_sale(
         self,
         dto: SaleCreateDTO,
-        user: str = "administrador",
         allow_negative_stock: bool = False,
         session: Session | None = None,
         *,
@@ -232,7 +232,7 @@ class SaleService:
         if allow_negative_stock:
             SessionContext.require_permission(Permission.USER_MANAGE)
 
-        operator_name = SessionContext.get_current_username() if SessionContext.is_authenticated() else user
+        operator_name = SessionContext.get_current_username()
         operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
 
         if dto.payment_status == PaymentStatus.PARTIALLY_PAID:
@@ -289,7 +289,7 @@ class SaleService:
                 if unit_price < Decimal("0.00"):
                     raise ValidationError(f"O preço unitário do produto '{product.name}' não pode ser negativo.")
 
-                subtotal = (qty * unit_price).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                subtotal = calculate_line_amount(qty, unit_price)
                 if subtotal > Decimal("9999999999.99"):
                     raise ValidationError(
                         f"O subtotal do produto '{product.name}' excede o limite máximo suportado "
@@ -371,7 +371,7 @@ class SaleService:
                 # Venda de valor zero não tem baixa (o livro só aceita valor positivo): fica paga.
                 sale.payment_status = PaymentStatus.PAID
                 paid_on_creation = False
-            ledger_operator = self._ledger_operator(user) if paid_on_creation else None
+            ledger_operator = self._ledger_operator() if paid_on_creation else None
 
             # 6. Persistir venda e itens na mesma sessão atômica
             saved_sale = self.sale_repo.add_with_items(sale, domain_items, commit=False, session=s)
@@ -507,7 +507,6 @@ class SaleService:
         received_amount: Decimal | str | None = None,
         mark_as_paid: bool | None = None,
         notes: str | None = None,
-        user: str = "administrador",
         session: Session | None = None,
     ) -> SaleDTO:
         """Registra quitação ou recebimento parcial de uma venda, opcionalmente lançando entrada no Financeiro."""
@@ -515,7 +514,7 @@ class SaleService:
         if record_in_finance:
             SessionContext.require_permission(Permission.FINANCE_WRITE)
 
-        operator_name = self._ledger_operator(user)
+        operator_name = self._ledger_operator()
         operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
 
         try:
@@ -692,14 +691,14 @@ class SaleService:
         return text
 
     @staticmethod
-    def _ledger_operator(user: str) -> str:
+    def _ledger_operator() -> str:
         """Responsável gravado em baixas, estornos e conferências (Inc 211, revisão do PR #13).
 
         As outras estações só aceitam até 100 caracteres, sem caracteres de controle. Sem esta
         conferência, a baixa valeria aqui e seria recusada para sempre na outra estação, enquanto o
         lançamento de caixa dela seria aceito.
         """
-        name = SessionContext.get_current_username() if SessionContext.is_authenticated() else user
+        name = SessionContext.get_current_username()
         try:
             return receiving_text(name, "Responsável", 100, required=True)
         except ValidationError as exc:
@@ -825,7 +824,6 @@ class SaleService:
         amount: Decimal | str,
         origin: str,
         reason: str,
-        user: str = "administrador",
         session: Session | None = None,
     ) -> SalePaymentLedgerDTO:
         """Atesta o total já recebido de uma venda parcial antiga (D5): vira a baixa "Saldo atestado".
@@ -849,7 +847,7 @@ class SaleService:
         if origin not in code_labels.ATTESTATION_ORIGIN_LABELS:
             raise ValidationError("Informe a origem do valor atestado.")
         attested = parse_decimal(amount)
-        operator_name = self._ledger_operator(user)
+        operator_name = self._ledger_operator()
         operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
 
         is_external = session is not None
@@ -947,7 +945,6 @@ class SaleService:
         reason: str,
         receipt_reference: str | None = None,
         reversal_date: date | None = None,
-        user: str = "administrador",
         session: Session | None = None,
     ) -> SalePaymentLedgerDTO:
         """Estorna uma baixa (decisão D4): novo registro ligado à original; nada é apagado.
@@ -963,7 +960,7 @@ class SaleService:
             raise ValidationError("A referência do comprovante pode ter no máximo 100 caracteres.")
         if receipt is not None and any(ord(c) < 32 for c in receipt):
             raise ValidationError("A referência do comprovante não pode ter caracteres de controle.")
-        operator_name = self._ledger_operator(user)
+        operator_name = self._ledger_operator()
         operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
 
         is_external = session is not None
@@ -1074,7 +1071,6 @@ class SaleService:
         payment_id: str,
         *,
         reason: str,
-        user: str = "administrador",
         session: Session | None = None,
     ) -> SalePaymentLedgerDTO:
         """Compensa no caixa o estorno duplicado de uma baixa (decisão D3, 21/12/2026; R5-02).
@@ -1094,7 +1090,7 @@ class SaleService:
         self._require_review_permissions()
         SessionContext.require_permission(Permission.FINANCE_WRITE)
         reason_text = self._required_reason(reason, "da compensação")
-        operator_name = self._ledger_operator(user)
+        operator_name = self._ledger_operator()
         operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
 
         is_external = session is not None
@@ -1173,13 +1169,12 @@ class SaleService:
         second_payment_id: str,
         *,
         reason: str,
-        user: str = "administrador",
         session: Session | None = None,
     ) -> SalePaymentLedgerDTO:
         """Marca um par em possível duplicidade como "Conferido: são pagamentos diferentes" (D3)."""
         self._require_review_permissions()
         reason_text = self._required_reason(reason, "da conferência")
-        operator_name = self._ledger_operator(user)
+        operator_name = self._ledger_operator()
         operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
 
         is_external = session is not None
@@ -1272,7 +1267,6 @@ class SaleService:
     def cancel_sale(
         self,
         sale_id: str,
-        user: str = "administrador",
         session: Session | None = None,
     ) -> SaleDTO:
         """Cancela uma venda confirmada e estorna o estoque através de movimentações compensatórias.
@@ -1286,7 +1280,7 @@ class SaleService:
         """
         SessionContext.require_permission(Permission.SALES_WRITE)
 
-        operator_name = SessionContext.get_current_username() if SessionContext.is_authenticated() else user
+        operator_name = SessionContext.get_current_username()
         operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
 
         is_external = session is not None

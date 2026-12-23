@@ -124,6 +124,20 @@ Este arquivo resume, para quem usa o Nexotiva, o que muda em cada versão e o qu
 - O demonstrativo financeiro e o relatório de produção em PDF saem em menos tempo quando o período tem muitos lançamentos. Nas listas longas, o cabeçalho da tabela se repete de tempos em tempos.
 - A base de pesquisa em Excel e as listas com CPF fazem menos consultas ao banco.
 - Correção: **Backup Rápido** e a espera depois de várias senhas erradas não travam mais a janela.
+- Melhoria: nos PDFs, as assinaturas não ficam mais divididas entre duas páginas, o "R$" não se separa do valor, e a tabela da **Prestação de Contas das Contribuições** não corta mais palavras.
+- Correção: a nota do **Ponto de Equilíbrio** passa a dizer que todo custo com alocação **Proporcional (Rateio)** conta como fixo. A conta não mudou.
+- Correção: a **Auditoria** mostra em português os códigos de vendas, títulos, custódia, contratos, documentos, coletas e qualidade (por exemplo, "A Pagar" em vez de "PAYABLE"). Os códigos internos da sincronização continuam como estão.
+- Melhoria: em janela estreita, as colunas das tabelas encolhem antes de aparecer a rolagem lateral, e **Títulos** mostra **Situação** e **Em Aberto** logo depois da descrição. As páginas de **Relatórios**, **Contratos & Oferta** e **Contribuição** cabem na menor janela sem rolar para o lado.
+- Correção: quando um relatório não pode ser gravado (pasta sem permissão, disco cheio), a tela explica o que fazer em vez de mostrar "Falha inesperada" com o texto técnico.
+- Melhoria: em **Entregas** da venda, a coluna "Entregue" passa a se chamar **Aceito**, com uma explicação do que sai do estoque e de como a parte recusada volta.
+- Correção: duas cópias de segurança feitas no mesmo segundo não gravam mais uma por cima da outra. A segunda recebe o final "_2".
+- Correção: a recusa de um caminho de arquivo é explicada em português e não mostra mais o caminho interno.
+- Correção: o Nexotiva avisa e não fecha enquanto uma cópia de segurança está sendo gravada.
+- Correção: a aba **Custódia** mostra o motivo real quando não consegue carregar, e a entrega mediada não diz mais "Preço inválido" quando a falha é na consulta da contribuição.
+- Correção: em **Títulos**, a lista vazia com **Apenas vencidos** marcado fala do filtro, e não de falta de cadastro. Uma contribuição maior que o saldo do acerto não pode mais ser escolhida para retenção.
+- Correção: o filtro de ano do **Financeiro** e da **Produção** alcança o registro mais antigo.
+- Novo em **Conferir Números**: **Ligações entre registros** acusa registro que aponta para outro que não existe mais.
+- Segurança: nenhuma gravação pode mais sair na auditoria em nome de "administrador" sem alguém logado.
 
 ## [0.9.4] — dezembro de 2026
 

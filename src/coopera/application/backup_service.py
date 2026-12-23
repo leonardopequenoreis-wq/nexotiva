@@ -159,6 +159,24 @@ def read_copy_summary(path: Path, encryption: BackupEncryptionService) -> tuple[
     return summary, header.key_label
 
 
+
+def _place_without_overwriting(tmp_name: str, target: Path) -> Path:
+    """Põe a cópia pronta no destino; se o nome já existe, usa ``nome_2``, ``nome_3``... (R35).
+
+    Duas cópias no mesmo segundo tinham o mesmo nome, e a segunda apagava a primeira sem aviso.
+    """
+    for number in range(1, 1000):
+        candidate = target if number == 1 else target.with_name(f"{target.stem}_{number}{target.suffix}")
+        if candidate.exists():
+            continue
+        try:
+            os.rename(tmp_name, candidate)  # no Windows, recusa se outro programa criou o nome agora
+        except FileExistsError:
+            continue
+        return candidate
+    raise FileExistsError(f"Já existem cópias demais com o nome {target.name} nesta pasta. Escolha outra pasta.")
+
+
 class BackupService:
     """Orquestra a criação segura de arquivos .coopera-backup."""
 
@@ -242,7 +260,6 @@ class BackupService:
         reference_date: date | None = None,
         stale_days: int = BACKUP_STALE_DAYS,
         max_auto_backups: int = 5,
-        user: str = "administrador",
     ) -> BackupMetadataDTO | None:
         """Cria um backup automático quando não há cópia recente e aplica retenção apenas nos automáticos."""
         SessionContext.require_permission(Permission.BACKUP_CREATE)
@@ -260,7 +277,6 @@ class BackupService:
         created = self.create_backup(
             destination_dir=dest_dir,
             custom_filename=filename,
-            user=user,
         )
 
         # Retenção segura: remove apenas cópias automáticas antigas além de max_auto_backups
@@ -304,12 +320,11 @@ class BackupService:
         destination_dir: str | Path | None = None,
         custom_filename: str | None = None,
         progress_callback: Callable[[int, int], None] | None = None,
-        user: str = "administrador",
     ) -> BackupMetadataDTO:
         """Cria um arquivo .coopera-backup consistente e validado."""
         SessionContext.require_permission(Permission.BACKUP_CREATE)
 
-        operator_name = SessionContext.get_current_username() if SessionContext.is_authenticated() else user
+        operator_name = SessionContext.get_current_username()
         operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
 
         # Antes de qualquer trabalho: com a proteção ligada, sem a chave não há cópia.
@@ -407,7 +422,7 @@ class BackupService:
                     f"para restauração ({self.MAX_BACKUP_ARCHIVE_BYTES} bytes)."
                 )
 
-            # 7. Gravação atômica do pacote validado no destino final (temp no mesmo diretório + os.replace)
+            # 7. Gravação atômica do pacote validado no destino final (temp no mesmo diretório, sem trocar cópia existente)
             fd, tmp_dest_name = safe_create_temp_file(
                 final_package_path.parent,
                 prefix=".coopera_bkp_",
@@ -416,7 +431,8 @@ class BackupService:
             os.close(fd)
             try:
                 shutil.copy2(local_package, tmp_dest_name)
-                os.replace(tmp_dest_name, final_package_path)
+                final_package_path = _place_without_overwriting(tmp_dest_name, final_package_path)
+                filename = final_package_path.name
             except Exception:
                 try:
                     os.unlink(tmp_dest_name)
@@ -588,13 +604,13 @@ class BackupService:
         if "\x00" in filename or "/" in filename or "\\" in filename or ":" in filename:
             raise ValidationError(f"Nome de arquivo de backup contém caracteres proibidos: '{filename}'.")
         if filename in {".", ".."} or ".." in Path(filename).parts or Path(filename).name != filename:
-            raise ValidationError(f"Tentativa de Path Traversal bloqueada no nome do backup: '{filename}'.")
+            raise ValidationError("O nome do arquivo da cópia de segurança não pode ter \"..\".")
         return filename
 
     def _check_destination_writable_and_space(self, dest_dir: Path, min_free_mb: int = 50) -> None:
         """Verifica se o destino suporta escrita e possui espaço livre suficiente."""
         # 1. Teste de permissão de escrita
-        probe_file = dest_dir / ".coopera_write_test"
+        probe_file = dest_dir / f".coopera_write_test_{secrets.token_hex(4)}"  # nome único: duas cópias ao mesmo tempo
         try:
             probe_file.write_text("ok", encoding="utf-8")
             probe_file.unlink(missing_ok=True)

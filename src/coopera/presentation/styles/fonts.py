@@ -62,13 +62,6 @@ def load_nexotiva_fonts() -> list[str]:
     return list(loaded)
 
 
-def get_brand_font_family() -> str:
-    """Retorna a família principal da marca (Montserrat se carregada; fallback Segoe UI)."""
-    if "Montserrat" in _LOADED_FAMILIES:
-        return "Montserrat"
-    return "Segoe UI"
-
-
 def get_tabular_font_family() -> str:
     """Retorna a família tabular para tabelas densas e campos numéricos (DEC-03)."""
     return "Segoe UI"

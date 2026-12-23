@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from coopera.application import code_labels
 from coopera.application.document_service import COMMON_DOC_TYPES, DocumentService
 from coopera.application.dtos import OperationalDocumentCreateDTO, OperationalDocumentDTO
 from coopera.application.member_service import MemberService
@@ -51,20 +52,9 @@ from coopera.presentation.components.wrapping_bar import WrappingBar
 from coopera.presentation.styles.palette import palette
 from coopera.utils.formatting import format_date, plural
 
-_ENTITY_LABELS = {
-    "MEMBER": "Cooperado",
-    "SALE": "Venda",
-    "COMMERCIAL_OPERATION": "Op. Comercial",
-    "COOPERATIVE": "Cooperativa",
-}
+_ENTITY_LABELS = code_labels.DOCUMENT_ENTITY_LABELS
 
-_STATUS_LABELS = {
-    "PENDING": "Pendente",
-    "PRESENTED": "Apresentado",
-    "VALIDATED": "Validado",
-    "EXPIRED": "Vencido",
-    "WAIVED": "Dispensado",
-}
+_STATUS_LABELS = code_labels.DOCUMENT_STATUS_LABELS
 
 
 class DocumentsPanel(QWidget):

@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from coopera.application import code_labels
 from coopera.application.dtos import AuditLogDTO
 from coopera.presentation.components.brand_logo import load_sidebar_icon
 from coopera.presentation.components.responsive_layout import make_dialog_scrollable
@@ -271,6 +272,7 @@ _AUDIT_VALUE_LABELS: dict[str, str] = {
     "RESERVED": "Reservado",
     "RELEASED": "Liberado",
     "CONSUMED": "Consumido",
+    "EXPIRED": "Prazo vencido",
     "PENDENTE": "Pendente",
     "PARCIAL": "Parcial",
     "PAGO": "Pago",
@@ -308,6 +310,9 @@ _AUDIT_VALUE_LABELS: dict[str, str] = {
     "backup_protection_enabled": "Proteção das cópias ligada",
     "backup_protection_disabled": "Proteção das cópias desligada",
 }
+
+# R14: o resto dos códigos vem dos rótulos das telas; os de cima valem primeiro.
+_AUDIT_VALUE_LABELS = {**code_labels.all_code_labels(), **_AUDIT_VALUE_LABELS}
 
 _AUDIT_SUMMARY_SKIP_KEYS = frozenset({
     "command_id",

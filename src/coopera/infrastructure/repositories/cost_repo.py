@@ -203,12 +203,3 @@ class ProductionCostRepository(BaseRepository):
             start_date=start_date,
             end_date=end_date,
         )
-
-    def get_total_indirect(
-        self,
-        start_date: date | None = None,
-        end_date: date | None = None,
-    ) -> Decimal:
-        """Soma total dos custos indiretos do período."""
-        costs = self.get_indirect_costs(start_date=start_date, end_date=end_date)
-        return sum((c.amount for c in costs), Decimal("0.00"))

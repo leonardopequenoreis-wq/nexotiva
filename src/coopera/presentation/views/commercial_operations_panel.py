@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import logging
 from datetime import date
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 from uuid import uuid4
 
 from PySide6.QtCore import QDate, Qt
@@ -47,6 +47,7 @@ from coopera.application.member_service import MemberService
 from coopera.application.product_service import ProductService
 from coopera.application.save_watch import SaveWatch
 from coopera.application.session_context import SessionContext
+from coopera.domain.calculations import calculate_line_amount
 from coopera.domain.device_identity import domain_error_title
 from coopera.domain.exceptions import CooperaDomainError
 from coopera.domain.value_objects import (
@@ -435,10 +436,16 @@ class OperationDeliveryFormDialog(QDialog):
         try:
             price = parse_decimal(price_txt)
             # Mesmo arredondamento da gravação (meio para cima); o padrão do Decimal daria 0,04 em 0,045.
-            base = (accepted * price).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-            pv = self.service.preview_contribution(self.operation.modality, _qdate(self.date_edit), base)
-        except Exception:
+            base = calculate_line_amount(accepted, price)
+        except (ValueError, ArithmeticError):
             self.preview_label.setText("Preço inválido.")
+            return
+        try:
+            pv = self.service.preview_contribution(self.operation.modality, _qdate(self.date_edit), base)
+        except Exception as exc:  # o preço está certo: o que falhou foi a consulta (R40)
+            self.preview_label.setText(
+                plain_reason(exc, "Não foi possível calcular a contribuição prevista agora.")
+            )
             return
         if pv.policy_state == ContributionPolicyState.UNCONFIGURED or pv.estimated_amount is None:
             self.preview_label.setText(

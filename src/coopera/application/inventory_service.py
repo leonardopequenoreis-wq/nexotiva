@@ -83,7 +83,6 @@ class InventoryService:
     def register_movement(
         self,
         dto: InventoryMovementCreateDTO,
-        user: str = "administrador",
         allow_negative_stock: bool = False,
         session: Session | None = None,
     ) -> InventoryMovementDTO:
@@ -92,7 +91,7 @@ class InventoryService:
         if allow_negative_stock:
             SessionContext.require_permission(Permission.USER_MANAGE)
 
-        operator_name = SessionContext.get_current_username() if SessionContext.is_authenticated() else user
+        operator_name = SessionContext.get_current_username()
         operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
 
         qty = parse_quantity(dto.quantity)

@@ -30,7 +30,7 @@ def test_create_and_retrieve_product(product_service: ProductService):
         default_unit="kg",
         notes="Extração artesanal por cooperadas.",
     )
-    created = product_service.create_product(dto, user="tecnico_agricola")
+    created = product_service.create_product(dto)
     assert created.id is not None
     assert created.name == "Buriti (Polpa pasteurizada)"
     assert created.default_unit == "kg"

@@ -15,7 +15,7 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from fractions import Fraction
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from coopera.application.numeric_integrity import scan_inexact_numeric_values
@@ -42,6 +42,7 @@ from coopera.domain.value_objects import (
 from coopera.infrastructure.database.connection import get_session_factory
 from coopera.infrastructure.database.models import (
     BankStatementEntryModel,
+    Base,
     CommercialOperationDeliveryModel,
     CommercialOperationModel,
     ContractItemSaleLinkModel,
@@ -64,7 +65,7 @@ from coopera.infrastructure.database.models import (
     SalePaymentReversalModel,
     StockReservationModel,
 )
-from coopera.utils.formatting import format_currency, format_quantity
+from coopera.utils.formatting import format_currency, format_quantity, plural
 
 CENT = Decimal("0.01")
 ZERO = Decimal(0)
@@ -103,6 +104,7 @@ def _alive(session: Session, model):
 
 
 def _money(quantity: Decimal, price: Decimal) -> Decimal:
+    # Conta própria, de propósito: se a do programa mudar por engano, a conferência acusa.
     return (quantity * price).quantize(CENT, rounding=ROUND_HALF_UP)
 
 
@@ -120,6 +122,7 @@ class BooksCheckService:
             self._sales, self._sale_cash, self._titles, self._title_cash, self._fixations,
             self._weighing, self._acceptances, self._origins, self._contributions,
             self._own_stock, self._cancelled_sales, self._accepted_then_cancelled, self._bank, self._stored_values,
+            self._orphans,
         )
         with get_session_factory()() as session:
             session.connection().exec_driver_sql("BEGIN")  # todas as contas sobre a mesma fotografia
@@ -645,6 +648,24 @@ class BooksCheckService:
         scan = scan_inexact_numeric_values(session)
         problems = tuple(f"Valor gravado fora do padrão: {p.stored_value} ({p.table}, {p.column}). Avise o suporte." for p in scan.problems)
         return BooksCheckItemDTO("Casas decimais dos valores gravados", scan.values_checked, problems)
+
+    @staticmethod
+    def _orphans(session: Session) -> BooksCheckItemDTO:
+        """Registros que apontam para outro que não existe mais no banco (ex.: item sem a venda)."""
+        lost: dict[tuple[str, str], int] = defaultdict(int)
+        for table, _row, parent, _key in session.connection().exec_driver_sql("PRAGMA foreign_key_check"):
+            lost[(table, parent)] += 1
+        checked = sum(
+            session.scalar(select(func.count()).select_from(table)) or 0
+            for table in Base.metadata.sorted_tables
+            if table.foreign_key_constraints
+        )
+        problems = tuple(
+            f"{count} {plural(count, 'registro aponta', 'registros apontam')} para um registro que não existe "
+            f"({table}, {parent}). Avise o suporte."
+            for (table, parent), count in sorted(lost.items())
+        )
+        return BooksCheckItemDTO("Ligações entre registros", checked, problems)
 
     def _custody(self) -> BooksCheckItemDTO:
         problems = tuple(

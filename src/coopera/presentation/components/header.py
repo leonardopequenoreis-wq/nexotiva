@@ -35,10 +35,6 @@ class _ElidingLabel(QLabel):
         self._min_hint_width = min_hint_width
         self.setToolTip(text or "")
 
-    @property
-    def full_text(self) -> str:
-        return self.text()
-
     def setText(self, text: str) -> None:  # noqa: N802
         cleaned = text or ""
         super().setText(cleaned)

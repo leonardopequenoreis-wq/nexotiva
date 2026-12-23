@@ -292,10 +292,6 @@ class DashboardMetricsDTO:
     def formatted_month_balance(self) -> str:
         return format_currency(self.current_month_balance)
 
-    @property
-    def formatted_month_sales(self) -> str:
-        return format_currency(self.current_month_sales)
-
 
 @dataclass
 class ProductDTO:
@@ -513,10 +509,6 @@ class SaleItemDTO:
     @property
     def formatted_unit_price(self) -> str:
         return format_currency(self.unit_price)
-
-    @property
-    def formatted_subtotal(self) -> str:
-        return format_currency(self.subtotal)
 
 
 @dataclass
@@ -1026,10 +1018,6 @@ class EconomicIndicatorsDTO:
             return self.break_even_note or "Inviável"
         return format_quantity(self.break_even, self.product_unit)
 
-    @property
-    def is_profitable(self) -> bool:
-        return self.gross_margin > Decimal("0.00")
-
 
 @dataclass(frozen=True)
 class EconomicReportSummaryDTO:
@@ -1077,20 +1065,8 @@ class EconomicReportSummaryDTO:
         return format_currency(self.total_revenue)
 
     @property
-    def formatted_represented_revenue(self) -> str:
-        return format_currency(self.represented_revenue)
-
-    @property
-    def formatted_total_direct_costs(self) -> str:
-        return format_currency(self.total_direct_costs)
-
-    @property
     def formatted_total_economic_costs(self) -> str:
         return format_currency(self.total_economic_costs)
-
-    @property
-    def formatted_global_margin(self) -> str:
-        return format_currency(self.global_margin)
 
     @property
     def formatted_global_margin_pct(self) -> str:

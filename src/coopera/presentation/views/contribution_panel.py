@@ -265,6 +265,7 @@ class ContributionPolicyPanel(QWidget):
         self.lbl_vigente_title = QLabel("Política vigente hoje: verificando...")
         # R5-04 (resíduo do C-13): o nome da política é digitado pelo usuário.
         self.lbl_vigente_title.setTextFormat(Qt.TextFormat.PlainText)
+        self.lbl_vigente_title.setWordWrap(True)
         self.lbl_vigente_title.setStyleSheet(f"font-weight: 700; color: {palette.text_primary}; font-size: 13px;")
         banner_layout.addWidget(self.lbl_vigente_title)
 

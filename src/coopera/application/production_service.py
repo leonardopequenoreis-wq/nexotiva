@@ -15,6 +15,7 @@ from coopera.application.dtos import (
 )
 from coopera.application.member_privacy import one_cpf_check, visible_cpf
 from coopera.application.session_context import SessionContext
+from coopera.domain.calculations import calculate_line_amount
 from coopera.domain.entities import Member, Product, ProductionRecord
 from coopera.domain.exceptions import EntityNotFoundError, ValidationError
 from coopera.domain.money_dates import check_money_date
@@ -131,7 +132,7 @@ class ProductionService:
         if dto.total_value is not None and str(dto.total_value).strip() != "":
             t_val = parse_decimal(dto.total_value)
         elif u_price is not None:
-            computed_total = (qty * u_price).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            computed_total = calculate_line_amount(qty, u_price)
             t_val = parse_decimal(computed_total)
 
         record = ProductionRecord(
@@ -149,13 +150,13 @@ class ProductionService:
         return record, member, product
 
     def record_production(
-        self, dto: ProductionRecordCreateDTO, user: str = "administrador"
+        self, dto: ProductionRecordCreateDTO
     ) -> ProductionRecordDTO:
         """Registra uma nova colheita ou entrega de produção do cooperado."""
         SessionContext.require_permission(Permission.PRODUCTION_WRITE)
 
         # N08 (Inc 169), como S13 no Inc 156: com sessão autenticada, o nome vem sempre da sessão.
-        operator_name = SessionContext.get_current_username() if SessionContext.is_authenticated() else user
+        operator_name = SessionContext.get_current_username()
         operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
 
         record, member, product = self._validated_record(dto)
@@ -258,6 +259,11 @@ class ProductionService:
             session.rollback()
             raise
         return self._to_dto(saved)
+
+    def oldest_record_date(self) -> date | None:
+        """Dia do registro mais antigo, para o filtro de anos alcançar todo o histórico."""
+        SessionContext.require_permission(Permission.PRODUCTION_READ)
+        return self.production_repo.oldest_record_date()
 
     @one_cpf_check()
     def list_records(

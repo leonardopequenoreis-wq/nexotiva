@@ -143,6 +143,50 @@ ATTESTATION_ORIGIN_LABELS: Mapping[str, str] = {
 # Inc 209: decisão da conferência de possível duplicidade.
 SALE_PAYMENT_REVIEW_LABELS: Mapping[str, str] = {"DISTINCT": "Conferido: são pagamentos diferentes"}
 
+CONTRACT_STATUS_LABELS: Mapping[str, str] = {
+    "PROPOSAL": "Proposta",
+    "ACTIVE": "Ativo",
+    "FULFILLED": "Cumprido",
+    "CANCELLED": "Cancelado",
+}
+DOCUMENT_ENTITY_LABELS: Mapping[str, str] = {
+    "MEMBER": "Cooperado",
+    "SALE": "Venda",
+    "COMMERCIAL_OPERATION": "Op. Comercial",
+    "COOPERATIVE": "Cooperativa",
+}
+DOCUMENT_STATUS_LABELS: Mapping[str, str] = {
+    "PENDING": "Pendente",
+    "PRESENTED": "Apresentado",
+    "VALIDATED": "Validado",
+    "EXPIRED": "Vencido",
+    "WAIVED": "Dispensado",
+}
+LOGISTICS_DIRECTION_LABELS: Mapping[str, str] = {"COLLECTION": "Coleta", "DISPATCH": "Expedição"}
+LOGISTICS_STATUS_LABELS: Mapping[str, str] = {
+    "SCHEDULED": "Agendada",
+    "IN_PROGRESS": "Em andamento",
+    "COMPLETED": "Concluída",
+    "CANCELLED": "Cancelada",
+}
+QUALITY_VERDICT_LABELS: Mapping[str, str] = {
+    "PENDING": "Aguardando",
+    "APPROVED": "Aprovado",
+    "CONDITIONAL": "Condicional",
+    "REJECTED": "Rejeitado",
+}
+BANK_RECONCILIATION_STATUS_LABELS: Mapping[str, str] = {
+    "UNMATCHED": "Pendente",
+    "MATCHED": "Conciliado",
+    "IGNORED": "Ignorado",
+}
+SUPPLY_COMMITMENT_STATUS_LABELS: Mapping[str, str] = {
+    "PLANNED": "Prevista",
+    "DELIVERED": "Entregue",
+    "CANCELLED": "Cancelada",
+}
+BANK_DIRECTION_LABELS: Mapping[str, str] = {"CREDIT": "Crédito", "DEBIT": "Débito"}
+
 SYNC_FIELD_LABELS: Mapping[tuple[str | None, str], Mapping[str, str]] = {
     ("FinancialTransaction", "transaction_type"): TRANSACTION_TYPE_LABELS,
     ("FinancialCategory", "category_type"): CATEGORY_TYPE_LABELS,
@@ -171,6 +215,15 @@ def label(labels: Mapping[str, str], code: Any) -> str:
     """Rótulo do código, ou o próprio código quando não há rótulo."""
     value = code_value(code)
     return labels.get(value, value)
+
+
+def all_code_labels() -> dict[str, str]:
+    """Todos os códigos deste módulo num só mapa, para textos que não sabem de que campo vieram."""
+    merged: dict[str, str] = {}
+    for name, labels in globals().items():
+        if name.endswith("_LABELS") and labels is not SYNC_FIELD_LABELS:
+            merged.update({code_value(code): text for code, text in labels.items()})
+    return merged
 
 
 def sync_field_label(entity_type: str | None, field: str, code: Any) -> str | None:

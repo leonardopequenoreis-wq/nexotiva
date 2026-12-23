@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Iterable
 
 from PySide6.QtCore import QEvent, QModelIndex, QObject, Qt
@@ -51,22 +52,26 @@ class _ResponsiveColumnFilter(QObject):
             content_fm = self._table.fontMetrics()
 
             desired: dict[int, int] = {}
+            floor: dict[int, int] = {}  # até onde a coluna encolhe sem cortar título, valor ou situação
             for col in range(col_count):
                 base = self._min_widths.get(col, 90)
+                least = min(base, _SHORTEST_TEXT_COLUMN)
                 header_item = self._table.horizontalHeaderItem(col)
                 if header_item is not None:
                     # Garante cabeçalho legível com respiro para padding e seta de ordenação
                     hdr_w = header_fm.horizontalAdvance(header_item.text()) + 28
                     base = max(base, hdr_w)
+                    least = max(least, hdr_w)
 
                 if col in self._fit_content_cols:
                     for row in range(self._table.rowCount()):
                         item = self._table.item(row, col)
                         if item is not None and item.text():
                             cell_w = content_fm.horizontalAdvance(item.text()) + 24
-                            if cell_w > base:
-                                base = cell_w
+                            base = max(base, cell_w)
+                            least = max(least, cell_w)
                 desired[col] = base
+                floor[col] = least
 
             viewport = self._table.viewport()
             if not isValid(viewport):
@@ -83,6 +88,19 @@ class _ResponsiveColumnFilter(QObject):
 
             if stretch_target is not None and viewport_w > total_w:
                 desired[stretch_target] += viewport_w - total_w
+
+            # R15: antes de rolar para o lado e esconder a última coluna, as colunas cedem a folga.
+            # A principal (nome, descrição) só cede se com isso a tabela couber inteira.
+            missing = total_w - viewport_w
+            slack = {c: desired[c] - floor[c] for c in visible_cols if c != stretch_target}
+            total_slack = sum(slack.values())
+            if missing > 0 and total_slack > 0:
+                share = min(1.0, missing / total_slack)
+                for col, spare in slack.items():
+                    desired[col] -= math.ceil(spare * share)
+                missing -= total_slack
+            if stretch_target is not None and 0 < missing <= desired[stretch_target] - floor[stretch_target]:
+                desired[stretch_target] -= missing
 
             for col, width in desired.items():
                 if not self._table.isColumnHidden(col):
@@ -106,6 +124,9 @@ class _ResponsiveColumnFilter(QObject):
         except RuntimeError:
             return False
 
+
+# Largura mínima de uma coluna de texto quando a tabela não cabe; a dica mostra o texto inteiro.
+_SHORTEST_TEXT_COLUMN = 96
 
 # Folga para as margens internas da célula (texto + foco), em pixels.
 _CELL_TEXT_MARGIN = 10

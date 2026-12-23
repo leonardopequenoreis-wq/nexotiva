@@ -39,6 +39,7 @@ from coopera.domain.value_objects import Permission, TransactionType
 from coopera.presentation.components.action_state import set_action_state
 from coopera.presentation.components.correction import ask_annul_reason
 from coopera.presentation.components.lazy_tabs import LazyTabs
+from coopera.presentation.components.period_combo import include_years_since
 from coopera.presentation.components.responsive_layout import (
     install_responsive_dialog_fit,
     keep_rows_visible,
@@ -449,6 +450,7 @@ class FinanceView(QWidget):
 
     @reads_screen
     def _on_filter_changed(self) -> None:
+        include_years_since(self.year_combo, self.finance_service.oldest_transaction_date())
         start_date, end_date = self._get_current_period()
         raw_tx_type = self.type_combo.currentData()
         tx_type = TransactionType(raw_tx_type) if raw_tx_type is not None else None

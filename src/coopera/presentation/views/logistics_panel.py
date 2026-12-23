@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from coopera.application import code_labels
 from coopera.application.dtos import (
     CollectionPointCreateDTO,
     CollectionPointDTO,
@@ -71,13 +72,8 @@ from coopera.presentation.styles.palette import palette
 from coopera.utils.formatting import format_date, format_quantity
 from coopera.utils.validators import parse_quantity
 
-_DIR_LABELS = {"COLLECTION": "Coleta", "DISPATCH": "Expedição"}
-_SCHED_LABELS = {
-    "SCHEDULED": "Agendada",
-    "IN_PROGRESS": "Em andamento",
-    "COMPLETED": "Concluída",
-    "CANCELLED": "Cancelada",
-}
+_DIR_LABELS = code_labels.LOGISTICS_DIRECTION_LABELS
+_SCHED_LABELS = code_labels.LOGISTICS_STATUS_LABELS
 
 
 def can_generate_receiving(sc: CollectionScheduleDTO) -> bool:
