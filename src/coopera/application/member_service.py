@@ -72,6 +72,17 @@ class MemberService:
             notes=entity.notes,
         )
 
+    def _refuse_repeated_code(self, member: Member) -> None:
+        """R27: o código interno identifica a pessoa nas listas e nos papéis; dois donos trocariam as contas."""
+        if not member.internal_code:
+            return
+        owner = self.member_repo.get_by_internal_code(member.internal_code, exclude_id=member.id)
+        if owner is not None:
+            state = "" if owner.is_active else ", que está inativo"
+            raise DuplicateEntityError(
+                f"O código interno '{member.internal_code}' já é de {owner.name}{state}. Escolha outro."
+            )
+
     def create_member(self, dto: MemberCreateDTO, user: str = "administrador") -> MemberDTO:
         """Cadastra um novo cooperado com validação e registro de auditoria."""
         SessionContext.require_permission(Permission.MEMBER_WRITE)
@@ -108,6 +119,7 @@ class MemberService:
                         f"Já existe um cooperado cadastrado com o CPF '{format_cpf(member.cpf)}'."
                     )
 
+            self._refuse_repeated_code(member)
             saved = self.member_repo.add(member, commit=False)
             self.audit_repo.log(
                 action=AuditAction.CREATE,
@@ -145,7 +157,7 @@ class MemberService:
 
         if dto.admission_date != member.admission_date:  # data antiga errada não impede corrigir o telefone
             _refuse_future_admission(dto.admission_date)
-        before = snapshot(member, _AUDITED)
+        before, previous_code = snapshot(member, _AUDITED), member.internal_code
         member.name = dto.name.strip()
         member.internal_code = dto.internal_code.strip() if dto.internal_code else None
         member.cpf = dto.cpf.strip() if dto.cpf else None
@@ -172,6 +184,9 @@ class MemberService:
                         f"Já existe outro cooperado cadastrado com o CPF '{format_cpf(member.cpf)}'."
                     )
 
+            # Repetição que já existia não impede corrigir os outros dados.
+            if (member.internal_code or "").casefold() != (previous_code or "").strip().casefold():
+                self._refuse_repeated_code(member)
             updated = self.member_repo.update(member, commit=False)
             self.audit_repo.log(
                 action=AuditAction.UPDATE,

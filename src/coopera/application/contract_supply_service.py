@@ -94,6 +94,8 @@ class ContractSupplyService:
         contract: CommercialContractModel,
         items: list[CommercialContractItemModel],
     ) -> CommercialContractDTO:
+        from coopera.application.contract_fulfillment_service import ContractFulfillmentService
+
         buyer = session.get(BuyerModel, contract.buyer_id)
         buyer_name = buyer.name if buyer else f"Comprador ({contract.buyer_id[:8]})"
         prod_cache: dict[str, str] = {}
@@ -118,6 +120,11 @@ class ContractSupplyService:
                 if it.agreed_unit_price is not None
                 else None
             )
+            by_sales = (
+                ContractFulfillmentService._compute_balances(session, it).fulfilled_by_sales_quantity
+                if delivered > ZERO_QTY
+                else ZERO_QTY
+            )
             total_committed += committed
             total_delivered += min(delivered, committed)
             item_dtos.append(
@@ -133,6 +140,7 @@ class ContractSupplyService:
                     agreed_unit_price=agreed,
                     fulfillment_pct=min(pct, HUNDRED),
                     notes=it.notes,
+                    manual_quantity=max(ZERO_QTY, delivered - by_sales),
                 )
             )
 
@@ -300,6 +308,8 @@ class ContractSupplyService:
                     raise EntityNotFoundError("Contrato não encontrado.")
                 if contract.status == ContractStatus.CANCELLED.value:
                     raise ValidationError("Não é possível registrar entrega em contrato cancelado.")
+                if contract.status == ContractStatus.PROPOSAL.value:
+                    raise ValidationError("Este contrato ainda é uma proposta. Só contrato ativo recebe entrega.")
 
                 committed = Decimal(str(item.committed_quantity)).quantize(Decimal("0.001"))
                 current_del = Decimal(str(item.delivered_quantity)).quantize(Decimal("0.001"))
@@ -426,6 +436,18 @@ class ContractSupplyService:
                     if c is None or c.deleted_at is not None:
                         raise EntityNotFoundError("Contrato vinculado não encontrado.")
                     contract_title = c.title
+                    if c.status == ContractStatus.CANCELLED.value:
+                        raise ValidationError("Este contrato foi cancelado e não recebe ofertas.")
+                    if c.status == ContractStatus.FULFILLED.value:
+                        raise ValidationError("Este contrato já foi cumprido e não recebe mais ofertas.")
+                    if s.scalar(
+                        select(CommercialContractItemModel.id).where(
+                            CommercialContractItemModel.contract_id == c.id,
+                            CommercialContractItemModel.product_id == prod.id,
+                            CommercialContractItemModel.deleted_at.is_(None),
+                        ).limit(1)
+                    ) is None:
+                        raise ValidationError(f"O produto '{prod.name}' não está neste contrato.")
 
                 unit = (dto.unit or prod.default_unit or "un.").strip()[:30]
                 now = utc_now()

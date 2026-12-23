@@ -386,6 +386,19 @@ class ContributionService:
                     raise ValidationError(
                         "Esta operação já é apurada pelas entregas aceitas; não apure o valor total de novo."
                     )
+                if s.scalar(
+                    select(ContributionAssessmentModel.id).where(
+                        ContributionAssessmentModel.operation_type == operation_type.strip(),
+                        ContributionAssessmentModel.operation_id == operation_id.strip(),
+                        ContributionAssessmentModel.member_id == member_id,
+                        ContributionAssessmentModel.command_id != cmd_id,
+                        ContributionAssessmentModel.status != ContributionAssessmentStatus.CANCELLED.value,
+                        ContributionAssessmentModel.deleted_at.is_(None),
+                    ).limit(1)
+                ) is not None:
+                    raise ValidationError(
+                        "A contribuição desta operação já foi apurada para este cooperado. Confira na aba Contribuições."
+                    )
                 row = assess_in_session(
                     s,
                     device_id=coordinator.device_id,

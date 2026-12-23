@@ -3,6 +3,7 @@
 
 """Visão completa do módulo de gestão de Cooperados."""
 
+import logging
 from datetime import date
 
 from PySide6.QtCore import Qt, QTimer
@@ -42,6 +43,8 @@ from coopera.presentation.dialogs.member_account_dialog import MemberAccountDial
 from coopera.presentation.dialogs.member_dialog import MemberDialog
 from coopera.presentation.styles.palette import palette
 from coopera.utils.formatting import plural
+
+logger = logging.getLogger(__name__)
 
 
 class MembersView(QWidget):
@@ -367,10 +370,33 @@ class MembersView(QWidget):
         dialog = MemberDialog(member=selected, parent=self, communities=self._load_known_communities())
         while dialog.exec():
             dto = dialog.get_update_dto()
+            if selected.is_active and not dto.is_active and not self._confirm_deactivation(selected):
+                continue
             if try_save(self, self.member_service.update_member, dto, refused="Erro ao Atualizar"):
                 QMessageBox.information(self, "Sucesso", "Dados do cooperado atualizados!")
                 refresh_after_save(self, self.refresh)
                 break
+
+    def _confirm_deactivation(self, member: MemberDTO) -> bool:
+        """Pede a confirmação dizendo o que ainda está guardado ou em aberto no nome do cooperado (D3)."""
+        message = f"Deseja inativar o cooperado '{member.name}'?\n\n"
+        if self.member_account_service is not None:
+            try:
+                lines = self.member_account_service.open_matters(member.id).lines
+            except Exception:
+                logger.exception("Falha ao ler o que o cooperado tem em aberto")
+                lines = ("Não foi possível ler o que ele tem em aberto. Confira a conta dele antes.",)
+            if lines:
+                message += "Atenção:\n" + "\n".join(f"• {line}" for line in lines) + "\n\n"
+        message += "O histórico de produção e financeiro será preservado, e ele pode ser reativado depois."
+        answer = QMessageBox.question(
+            self,
+            "Confirmar Inativação",
+            message,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        return answer == QMessageBox.StandardButton.Yes
 
     def toggle_member_status(self) -> None:
         """Alterna a situação do cooperado selecionado entre Ativo e Inativo."""
@@ -381,14 +407,7 @@ class MembersView(QWidget):
             return
 
         if selected.is_active:
-            confirm = QMessageBox.question(
-                self,
-                "Confirmar Inativação",
-                f"Deseja inativar o cooperado '{selected.name}'?\n\nO histórico de produção e financeiro será preservado.",
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                QMessageBox.StandardButton.No,
-            )
-            if confirm != QMessageBox.StandardButton.Yes:
+            if not self._confirm_deactivation(selected):
                 return
             if try_save(self, self.member_service.deactivate_member, selected.id, refused="Não Permitido"):
                 refresh_after_save(self, self.refresh)

@@ -155,7 +155,7 @@ def _member(ui):
 def _buyer(ui):
     dto = d.BuyerCreateDTO("Feira Nova", BuyerType.INSTITUCIONAL)
     form = _form(ui, sales_view, "BuyerDialog", get_create_dto=lambda: dto)
-    return "sales", form, ui.window.view_sales._open_buyers_management, m.BuyerModel
+    return "sales", form, ui.window.view_sales._open_new_buyer, m.BuyerModel
 
 
 def _user(ui):

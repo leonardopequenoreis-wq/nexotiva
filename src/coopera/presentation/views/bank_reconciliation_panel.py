@@ -458,6 +458,8 @@ class BankReconciliationPanel(QWidget):
             except ValidationError as exc:
                 QMessageBox.warning(self, "Arquivo grande demais", str(exc))
                 return
+            if fmt == "CSV" and not self._confirm_all_income(content):
+                return
             res = self.reconciliation_service.import_statement(
                 content,
                 source_format=fmt,
@@ -469,13 +471,32 @@ class BankReconciliationPanel(QWidget):
                 f"Arquivo: {p.name} ({res.source_format})\n"
                 f"Lançamentos lidos: {res.total_parsed}\n"
                 f"Novos importados: {res.imported_count}\n"
-                f"Duplicados ignorados: {res.skipped_duplicates}",
+                f"Duplicados ignorados: {res.skipped_duplicates}"
+                + (f"\nLinhas de saldo ou total puladas: {res.skipped_balances}" if res.skipped_balances else ""),
             )
             self.refresh()
         except CooperaDomainError as exc:
             QMessageBox.warning(self, domain_error_title(exc), str(exc))
         except Exception:
             report_failure(self, watch)
+
+    def _confirm_all_income(self, content: str) -> bool:
+        """Sem sinal nem coluna de tipo, uma saída entraria como entrada: só importa com a confirmação."""
+        doubtful = self.reconciliation_service.csv_income_to_confirm(content)
+        if not doubtful:
+            return True
+        count = len(doubtful)
+        shown = "\n".join(f"• {line[:90]}" for line in doubtful[:5]) + ("\n• …" if count > 5 else "")
+        answer = QMessageBox.question(
+            self,
+            "Entrada ou saída?",
+            f"O arquivo não diz se {plural(count, 'este lançamento é', f'estes {count} lançamentos são')} entrada ou "
+            f"saída:\n\n{shown}\n\nSe continuar, {plural(count, 'ele entra', 'eles entram')} como ENTRADA. Se houver "
+            f"alguma saída, responda Não e baixe o extrato em OFX.\n\n{plural(count, 'É entrada', 'São entradas')} mesmo?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        return answer == QMessageBox.StandardButton.Yes
 
     def _on_reconcile(self) -> None:
         entry = self._selected_entry()

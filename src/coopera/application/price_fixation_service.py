@@ -141,6 +141,16 @@ class PriceFixationService:
                     )
                 ).scalar_one_or_none()
                 if prior is not None:
+                    if (
+                        prior.member_id != dto.member_id
+                        or prior.product_id != dto.product_id
+                        or prior.fixation_date != dto.fixation_date
+                        or prior.fixed_quantity != qty
+                        or prior.unit_price != price
+                        or (dto.custody_authorization_id or prior.custody_authorization_id) != prior.custody_authorization_id
+                        or (dto.receiving_id or prior.receiving_id) != prior.receiving_id
+                    ):
+                        raise ValidationError("O identificador da fixação já foi usado com outros dados.")
                     return self._to_dto(s, prior)
 
                 member = s.get(MemberModel, dto.member_id)

@@ -41,6 +41,7 @@ from coopera.application.sync.local_mutation_coordinator import LocalSyncMutatio
 from coopera.domain.entities import InventoryMovement, sale_calendar_date, utc_now
 from coopera.domain.exceptions import EntityNotFoundError, ValidationError
 from coopera.domain.money_dates import check_money_date
+from coopera.domain.reservations import current_status
 from coopera.domain.value_objects import (
     AuditAction,
     MovementType,
@@ -278,6 +279,11 @@ class SaleDeliveryService:
                             or res_row.product_id != item.product_id
                         ):
                             raise ValidationError("Reserva informada não está ativa para este produto.")
+                        if current_status(res_row.status, res_row.expires_on, date.today()) == StockReservationStatus.EXPIRED:
+                            raise ValidationError(
+                                f"A reserva informada venceu em {format_date(res_row.expires_on)}. Entregue sem reserva "
+                                "ou faça outra."
+                            )
                         if Decimal(str(res_row.quantity)).quantize(Decimal("0.001")) < qty:
                             raise ValidationError("A quantidade da entrega excede a quantidade da reserva informada.")
 

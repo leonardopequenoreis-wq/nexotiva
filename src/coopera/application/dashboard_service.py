@@ -325,7 +325,7 @@ class DashboardService:
                         )
                     )
 
-            # 4. Reservas de estoque vencidas ou próximas do vencimento (7 dias — I3)
+            # 4. Reservas de estoque próximas do vencimento (7 dias — I3)
             if SessionContext.has_any_permission(Permission.INVENTORY_READ, Permission.SALES_READ):
                 exp_limit = ref + timedelta(days=7)
                 expiring_res = session.execute(
@@ -333,6 +333,7 @@ class DashboardService:
                         StockReservationModel.deleted_at.is_(None),
                         StockReservationModel.status == "ACTIVE",
                         StockReservationModel.expires_on.is_not(None),
+                        StockReservationModel.expires_on >= ref,  # vencida já liberou o estoque (D2)
                         StockReservationModel.expires_on <= exp_limit,
                     )
                 ).scalars().all()

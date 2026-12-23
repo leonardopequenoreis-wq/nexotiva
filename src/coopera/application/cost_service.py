@@ -16,10 +16,17 @@ from coopera.application.session_context import SessionContext
 from coopera.domain.entities import ProductionCost
 from coopera.domain.exceptions import EntityNotFoundError, ValidationError
 from coopera.domain.money_dates import check_money_date
-from coopera.domain.value_objects import AllocationMethod, AuditAction, CostCategory, Permission
+from coopera.domain.value_objects import (
+    AllocationMethod,
+    AuditAction,
+    CostCategory,
+    Permission,
+    TransactionType,
+)
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
 from coopera.infrastructure.repositories.cost_repo import ProductionCostRepository
 from coopera.infrastructure.repositories.product_repo import ProductRepository
+from coopera.utils.formatting import format_currency
 from coopera.utils.validators import parse_decimal
 
 _AUDITED = {
@@ -69,6 +76,22 @@ class CostService:
             notes=cost.notes,
         )
 
+    def _refuse_overused_payment(self, cost: ProductionCost) -> None:
+        """R37: um pagamento pode cobrir vários custos, mas nunca mais do que saiu do caixa."""
+        if not cost.financial_transaction_id:
+            return
+        found = self.cost_repo.payment_use(cost.financial_transaction_id, exclude_cost_id=cost.id)
+        if found is None:
+            raise EntityNotFoundError("Lançamento de caixa não encontrado para este custo.")
+        kind, paid, used = found
+        if kind != TransactionType.SAIDA.value:
+            raise ValidationError("Só um lançamento de saída pode pagar um custo.")
+        if used + cost.amount > paid:
+            raise ValidationError(
+                f"O pagamento é de {format_currency(paid)}, e os outros custos já usam {format_currency(used)}. "
+                f"Este custo, de {format_currency(cost.amount)}, não cabe nele."
+            )
+
     def create_cost(
         self,
         dto: ProductionCostCreateDTO,
@@ -101,6 +124,7 @@ class CostService:
             notes=dto.notes,
         )
         cost.validate()
+        self._refuse_overused_payment(cost)
         session = self.cost_repo.session
         try:
             saved = self.cost_repo.add(cost, commit=False)
@@ -145,6 +169,7 @@ class CostService:
         if not existing:
             raise EntityNotFoundError(f"Custo {dto.id} não encontrado.")
         before = self._audit_snapshot(existing)
+        paid_before, link_before = existing.amount, existing.financial_transaction_id
         existing.product_id = dto.product_id
         existing.cost_date = check_money_date(dto.cost_date, date.today(), what="do custo")
         existing.category = dto.category
@@ -155,6 +180,9 @@ class CostService:
         existing.financial_transaction_id = dto.financial_transaction_id or existing.financial_transaction_id
         existing.notes = dto.notes
         existing.validate()
+        # Custo antigo já acima do pagamento: dá para corrigir o texto e diminuir o valor.
+        if existing.amount > paid_before or existing.financial_transaction_id != link_before:
+            self._refuse_overused_payment(existing)
         changes = changed_fields(before, self._audit_snapshot(existing))
         if not changes:
             raise ValidationError("Nada foi alterado. Mude algum campo ou cancele.")
@@ -227,6 +255,7 @@ class CostService:
         if not existing:
             raise EntityNotFoundError(f"Custo {cost_id} não encontrado.")
         existing.financial_transaction_id = financial_transaction_id
+        self._refuse_overused_payment(existing)
         existing.mark_updated()
         session = self.cost_repo.session
         try:

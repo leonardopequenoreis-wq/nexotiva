@@ -140,9 +140,10 @@ class ReceivingService:
         )
 
     @staticmethod
-    def _active_member(repo: ReceivingRepository, member_id: str) -> MemberModel:
+    def _active_member(repo: ReceivingRepository, member_id: str, *, already_brought: bool = False) -> MemberModel:
+        """``already_brought``: o produto já chegou, então quem foi inativado depois ainda conta (R26)."""
         member = repo.session.get(MemberModel, member_id)
-        if member is None or member.deleted_at is not None or not member.is_active:
+        if member is None or member.deleted_at is not None or not (member.is_active or already_brought):
             raise ValidationError("Selecione um cooperado ativo.")
         return member
 
@@ -259,7 +260,9 @@ class ReceivingService:
                     )
                 if repo.has_active_lineage(previous.id):
                     raise ValidationError("A linhagem desta entrega já possui outro recebimento ativo. Confira as correções antes de criar um novo ramo.")
-            member = self._active_member(repo, dto.member_id)
+            member = self._active_member(
+                repo, dto.member_id, already_brought=dto.previous_receipt_id is not None
+            )
             origin = session.get(ProductionOriginModel, dto.origin_id)
             if origin is None or origin.member_id != member.id or origin.deleted_at is not None:
                 raise ValidationError("Selecione uma origem cadastrada para esse cooperado.")
@@ -345,7 +348,7 @@ class ReceivingService:
             ):
                 raise ValidationError("O identificador já pertence a outra decisão.")
             if quantity:
-                self._active_member(repo, row.member_id)
+                self._active_member(repo, row.member_id, already_brought=True)
             repo.change_receipt(
                 row,
                 status=status.value,

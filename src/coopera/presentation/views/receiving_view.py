@@ -201,7 +201,11 @@ class _ProposalDialog(_ExplicitDialog):
         self.previous = previous
         self._harvest_origin: str | None = None  # origem anotada na colheita, quando a entrega nasce dela
         self.member = _field(self.form, "Cooperado", QComboBox(), required=True)
-        members = view.members.list_members(include_inactive=False)
+        members = [
+            member
+            for member in view.members.list_members(include_inactive=previous is not None)
+            if member.is_active or member.id == previous.member_id
+        ]
         names = distinct_labels((member.id, member.name) for member in members)
         for member in members:
             suffix = " · ".join(filter(None, [member.internal_code, member.community]))

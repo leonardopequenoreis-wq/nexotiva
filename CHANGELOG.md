@@ -98,6 +98,16 @@ Este arquivo resume, para quem usa o Nexotiva, o que muda em cada versão e o qu
 - Correção: a entrega de uma operação intermediada não aceita data anterior à operação.
 - Correção: o histórico do estoque chama a revogação de custódia de **Revogação de Liberação**, e não mais de liberação.
 - **Conferir Números** passa a refazer também a pesagem, os aceites e devoluções, a origem do produto vendido e as contribuições.
+- Mudou: a reserva de estoque vencida libera o produto sozinha no dia seguinte ao prazo e fica na lista como **Expirada**. Antes, ela segurava o estoque até alguém liberar à mão.
+- Mudou: ao inativar um cooperado, o programa avisa o que ele ainda tem guardado, por conferir ou em aberto, com os valores, e pede a confirmação.
+- Mudou: o contrato cumprido por **Entrega Manual** aparece como **informado à mão**. A oferta de um cooperado só entra em contrato aberto e de produto que está nele.
+- Novo em **Vendas**: o botão **Compradores** abre a lista, para corrigir os dados, inativar e reativar um comprador.
+- Correção: a entrega estornada ou por conferir de um cooperado inativado depois pode ser corrigida e conferida.
+- Correção: dois cooperados não podem mais ter o mesmo código interno.
+- Correção: no extrato em CSV, "Valor Bloqueado" ou "Saldo" não é mais lido no lugar de "Valor", e as colunas separadas de Crédito e Débito são aceitas. Com duas colunas de valor possíveis, o arquivo é recusado em vez de o programa adivinhar.
+- Correção: no extrato em CSV, a saída marcada com "Déb", "Db", "-" ou na coluna "Deb_Cred" não entra mais como entrada, e o arquivo gravado na codificação do Windows não perde mais as saídas. Se nada no arquivo diz o lado, o programa pergunta antes de importar. Linhas de saldo e de total são puladas. Atenção: um CSV já importado em versão anterior pode aparecer de novo como **Pendente** se for importado outra vez, porque a descrição ou o documento agora são lidos corretamente.
+- Correção: a colheita usa sempre a unidade do cadastro do produto. A colheita antiga em outra unidade ainda pode ser corrigida.
+- Correção: o programa recusa revogação anterior à liberação, contribuição apurada duas vezes para a mesma operação, laudo ligado à entrega de outro produto ou cooperado, custos que somam mais do que o pagamento e lançamento conciliado marcado como ignorado.
 
 ## [0.9.4] — dezembro de 2026
 

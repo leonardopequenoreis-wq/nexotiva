@@ -58,14 +58,14 @@ O perfil **Consulta / Fiscal** só olha: vê as telas, mas não grava nada. Quan
 Lista de sócios e produtores.
 
 - **+ Novo Cooperado** abre a **Ficha do Cooperado**. Só o **Nome Completo** é obrigatório. CPF, telefone, comunidade e endereço ajudam a encontrar a pessoa depois.
-- **Editar** altera a ficha. **Ativar / Inativar** tira o cooperado das listas sem apagar o histórico dele.
+- **Editar** altera a ficha. **Ativar / Inativar** tira o cooperado das listas sem apagar o histórico dele. Antes de inativar, o programa avisa se ele ainda tem produto guardado ou sem preço fixado, entrega por conferir, contribuição por cobrar ou dinheiro em aberto, e pede a confirmação. Cada **código interno** é de uma pessoa só.
 - **Conta Individual** mostra as entregas aceitas do cooperado, inclusive o que já foi liberado para venda, e o saldo financeiro a pagar ou a receber.
 
 ### Produção
 
 Anota a colheita de cada cooperado, para os relatórios e indicadores.
 
-- **+ Registrar Colheita** pede o cooperado, o produto, a data, a quantidade e a unidade (kg, lata, saca). Use **vírgula** nos decimais, por exemplo `45,500`.
+- **+ Registrar Colheita** pede o cooperado, o produto, a data e a quantidade. A unidade (kg, lata, saca) vem do cadastro do produto. Use **vírgula** nos decimais, por exemplo `45,500`.
 - **Catálogo de Produtos** cadastra os produtos e as unidades usadas pela cooperativa.
 - **Corrigir** e **Anular** consertam a colheita selecionada e pedem o motivo. A anulada sai dos totais e dos relatórios, mas continua guardada, e a **Auditoria** mostra o valor anterior.
 - A colheita **não entra no estoque**. Quando o produto chegar ao armazém, selecione a colheita na tabela e clique em **Registrar entrega**, ali mesmo na Produção: o sistema abre Recebimentos com o cooperado, o produto, a data e a origem já preenchidos. Falta só pesar. Se a origem da colheita ainda não estiver cadastrada para esse cooperado, o campo fica em branco com um aviso: escolha uma da lista ou use **Nova origem**. Depois siga a seção 5.
@@ -103,7 +103,7 @@ Entradas e saídas de dinheiro.
 
 Para conferir o caixa com o banco, na aba **Conciliação**:
 
-1. Baixe o extrato no site do banco, de preferência em **OFX**. Se for **CSV**, a primeira linha precisa ter os nomes das colunas, e tem de haver pelo menos **Data** e **Valor**. Saída aparece com valor negativo ou com uma coluna **Tipo**.
+1. Baixe o extrato no site do banco, de preferência em **OFX**. Se for **CSV**, a primeira linha precisa ter os nomes das colunas, e tem de haver pelo menos **Data** e **Valor**, ou **Data**, **Crédito** e **Débito**. Com a coluna **Valor**, a saída aparece com valor negativo ou com uma coluna **Tipo** (C ou D). Se o arquivo não diz o que é entrada e o que é saída, o programa pergunta antes de importar: na dúvida, responda **Não** e baixe o extrato em OFX. Linhas de saldo e de total são puladas.
 2. Clique em **Importar Extrato (OFX/CSV)** e escolha o arquivo. Os lançamentos aparecem como **Pendentes**.
 3. Selecione uma linha e clique em **Conciliar**. O sistema sugere os lançamentos do caixa e as baixas de títulos com o mesmo valor e até 3 dias de diferença. Escolha o certo e clique em **Conciliar**.
 4. Se não houver sugestão, faça antes o lançamento no **Fluxo de Caixa** ou a baixa em **Títulos** e tente de novo. **Ignorar** serve para o que não é da cooperativa e pede o motivo.
@@ -127,6 +127,8 @@ Vendas da cooperativa e os recebimentos de cada venda.
 - **Cancelar Venda** devolve ao estoque o que ainda está com o comprador; o que já voltou por devolução ou recusa não entra de novo. Se a venda já tem recebimento registrado (inclusive a baixa do total de uma venda **Pago Integralmente**), o cancelamento fica bloqueado: peça a um Gestor ou Administrador para estornar as baixas em **Baixas** e depois cancele. Depois que o comprador aceita uma entrega que conta em contrato ou gerou contribuição, é preciso primeiro **Desfazer Aceite**, em **Entregas**.
 - Quando a coluna de pagamento mostra **Conferir** em vermelho, pare o mouse sobre ela para ver o motivo, por exemplo "Recebido a mais" ou "Venda cancelada com recebimento registrado". Resolva em **Baixas**.
 - Se aparecer "Baixa estornada mais de uma vez" (a mesma baixa estornada em duas estações, com saída no caixa nas duas), um Gestor ou Administrador seleciona a baixa em **Baixas** e usa **Compensar estorno duplicado**, informando o motivo. O sistema lança no caixa uma entrada "Compensação de estorno duplicado" de mesmo valor, e o caixa fica com uma saída só. Faça a compensação em uma estação só.
+- **Compradores** abre a lista de compradores, para cadastrar, corrigir os dados, inativar ou reativar. O inativo deixa de aparecer em novas vendas, e o histórico dele continua guardado.
+- Na aba **Contratos & Oferta**, a **Entrega Manual** cumpre o contrato sem uma venda do sistema, e a tela mostra essa parte como **informado à mão**. A oferta de um cooperado para um contrato só pode ser de um produto que está nele.
 - Na aba **Contratos & Oferta**, o **Balanço de Oferta** mostra se há produto para cumprir os contratos: **No Armazém** mais **A Chegar** (o que os cooperados prometeram e ainda não entregaram, inclusive com atraso de até 30 dias) menos **Falta Entregar** (dos contratos e das vendas marcadas com **Entregar depois, em partes**). Saldo negativo, em vermelho, é o que falta. Depois de vender para um contrato, registre a entrega nele: até lá, a quantidade vendida aparece em falta. O produto em **Reservas** não é descontado.
 
 ### Estoque
@@ -141,7 +143,7 @@ Saldo de cada produto.
   - **Começando a usar o programa?** Lance o que já havia no armazém como **Ajuste de Estoque (Entrada / Sobra)**, com data anterior à primeira venda que você for registrar.
   - Produto estragado é **Perda**. O **Ajuste (Saída / Falta)** corrige a quantidade que chegou; com ele, o custo se divide pelo que restou.
 - A aba **Entradas e saídas** mostra cada movimento: **+** é entrada e **-** é saída.
-- As abas **Custódia** e **Reservas** mostram o produto de terceiros guardado e o produto reservado para contratos.
+- As abas **Custódia** e **Reservas** mostram o produto de terceiros guardado e o produto reservado. A reserva com prazo vale até o fim daquele dia; depois ela aparece como **Expirada** e o estoque fica livre de novo.
 - Na aba **Custódia**, **+ Autorizar Liberação** passa o produto guardado em nome do cooperado para o estoque da cooperativa, que pode ser vendido. Se já houver preço fixado com pagamento em aberto, a liberação só pode ser revogada depois de cancelar o título em **Financeiro → Títulos**. A liberação que já é origem de uma venda também não pode ser revogada: retire antes a origem em **Vendas → Entregas → Origem do Produto**.
 - Produto inativo que ainda tem saldo continua na lista, marcado como inativo.
 
