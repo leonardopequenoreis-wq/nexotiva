@@ -20,6 +20,11 @@ from sqlalchemy.orm.attributes import flag_modified
 
 from coopera.application.code_labels import ATTESTATION_ORIGIN_LABELS
 from coopera.application.receiving_contracts import receiving_text, receiving_uuid
+from coopera.application.receiving_stock import (
+    RECEIVING_MOVEMENTS,
+    align_receiving_stock,
+    movement_of_receiving,
+)
 from coopera.application.session_context import SessionContext
 from coopera.application.sync.activation_service import SYNCABLE_ENTITY_MODELS, extract_entity_dict
 from coopera.application.sync.contracts import (
@@ -421,6 +426,12 @@ def _validate_projected_domain_invariants(entity_type: str, projected: dict[str,
         qty = _parse_finite_decimal(projected.get("quantity"), "InventoryMovement.quantity")
         if qty <= Decimal("0.000"):
             raise ValidationError("Invariante violado: InventoryMovement.quantity deve ser > 0.")
+        if is_deleted and projected.get("receiving_id") is None:
+            raise ValidationError("Só a movimentação de uma entrega pode chegar excluída de outra estação.")
+        if projected.get("receiving_id") is not None:
+            receiving_uuid(projected["receiving_id"])
+            if projected.get("movement_type") not in RECEIVING_MOVEMENTS:
+                raise ValidationError("Tipo de movimentação incompatível com uma entrega.")
         if projected.get("unit_cost") is not None:
             if _parse_finite_decimal(projected.get("unit_cost"), "InventoryMovement.unit_cost") < Decimal("0.00"):
                 raise ValidationError("Invariante violado: InventoryMovement.unit_cost não pode ser negativo.")
@@ -590,7 +601,7 @@ class SyncReconciliationService:
         device_id: str,
         now: datetime,
         resolution: bool = False,
-        strict_payment: bool = True,
+        strict_steps: bool = True,
     ) -> Any:
         """Materializa (insert ou update) a projeção canônica diretamente na tabela ORM da entidade."""
         model_cls = ENTITY_MODEL_MAP.get(entity_type)
@@ -609,20 +620,25 @@ class SyncReconciliationService:
                 raise ValidationError("A origem não pertence ao cooperado da entrega.")
         instance = self.session.get(model_cls, entity_id)
         is_new = instance is None
+        if entity_type == "InventoryMovement" and not is_new and (
+            instance.receiving_id != projected.get("receiving_id") or (
+                instance.receiving_id is not None and instance.movement_type != projected.get("movement_type"))
+        ):
+            raise ValidationError("A movimentação não pode passar de uma entrega para outra, nem mudar de tipo.")
         if entity_type in IMMUTABLE_SALE_LEDGER_ENTITIES and not is_new:
             raise ValidationError("Baixas, estornos e conferências registrados não podem ser alterados.")
         if is_new:
             self._check_ledger_links(entity_type, projected)
         if entity_type == "Sale":
             # A versão que já inclui a daqui pode trazer mais de uma parcela; o retrato é conferido igual.
-            validate_sale_payment(projected, instance if strict_payment else None)
-            if instance is not None and not strict_payment and projected.get("paid_amount") is not None and (
+            validate_sale_payment(projected, instance if strict_steps else None)
+            if instance is not None and not strict_steps and projected.get("paid_amount") is not None and (
                 _parse_finite_decimal(projected.get("total_amount"), "total_amount") != instance.total_amount
             ):
                 raise ValidationError("O total da venda mudou durante a baixa.")
         if entity_type == "Receiving" and instance is not None:
             previous = project_sync_payload(entity_type, extract_entity_dict(instance))
-            _validate_receiving_transition(previous, projected, resolution=resolution)
+            _validate_receiving_transition(previous, projected, resolution=resolution or not strict_steps)
         if instance is None:
             instance = model_cls()
             instance.id = entity_id
@@ -740,7 +756,7 @@ class SyncReconciliationService:
         try:
             self._apply_payload_to_orm(
                 entity_type=row.entity_type, entity_id=row.entity_id, payload=json.loads(row.payload_json),
-                device_id=row.origin_device_id, now=datetime.now(UTC), resolution=True, strict_payment=False,
+                device_id=row.origin_device_id, now=datetime.now(UTC), resolution=True, strict_steps=False,
             )
             return True
         except IntegrityError as exc:
@@ -925,6 +941,21 @@ class SyncReconciliationService:
                 payload = json.loads(row.payload_json)
                 is_create = row.operation == SyncOperation.CREATE.value
 
+                # A movimentação de uma entrega é consequência dela: segue a Sede sem perguntar, e no fim
+                # a quantidade é acertada pela entrega. A pergunta, quando há, é sobre a entrega.
+                follows_delivery = row.entity_type == "InventoryMovement" and isinstance(payload.get("receiving_id"), str)
+                if follows_delivery and head is None:
+                    held = movement_of_receiving(self.session, payload["receiving_id"], str(payload.get("movement_type")))
+                    if held is not None:
+                        # Conferida nas duas estações antes de 23/12/2026, com um identificador em cada uma.
+                        row.status = SyncInboxStatus.SUPERSEDED.value
+                        row.resolution_event_id = row.event_id
+                        origin_state.last_applied_contiguous_sequence = row.sequence
+                        self.session.flush()
+                        applied_count += 1
+                        expected_seq += 1
+                        continue
+
                 # O mesmo estado já está aqui
                 if head is not None and (head.entity_version, head.state_hash) == (row.new_version, row.new_state_hash):
                     self._close_conflict(row, row.event_id, now)
@@ -945,10 +976,12 @@ class SyncReconciliationService:
                 )
 
                 # A versão recebida não vem logo depois da atual: o histórico diz se uma já inclui a outra.
-                strict_payment = True
+                strict_steps = True
                 if not can_fast_forward and head is not None:
                     history = self._entity_history(head, hub_id)
                     relation = history.compare(history.revision(row))
+                    if follows_delivery and relation is Relation.CONCURRENT:
+                        relation = Relation.COVERED if hub_id == config.sync.device_id else Relation.ADVANCES
                     covered_by = None
                     if relation is Relation.COVERED:
                         covered_by = head.event_id or row.event_id
@@ -969,7 +1002,13 @@ class SyncReconciliationService:
                         can_fast_forward = True
                         if history.same_content(history.revision(row), history.current):
                             row.resolution_event_id = row.resolution_event_id or head.event_id
-                        strict_payment = self._skips_refused(row, history)
+                        # Com versões no meio, cada passo já foi conferido na estação que o fez; aqui se confere
+                        # o resultado. Senão, o estorno que chega antes da conferência, no mesmo pacote,
+                        # seria recusado para sempre. Se um desses passos foi recusado aqui, a exigência
+                        # continua: outra versão montada em cima dele não o faz entrar.
+                        strict_steps = (
+                            not history.skips(history.revision(row)) or self._skips_refused(row, history)
+                        )
 
                 if can_fast_forward:
                     operator = (
@@ -991,7 +1030,7 @@ class SyncReconciliationService:
                                 device_id=row.origin_device_id,
                                 now=now,
                                 resolution=row.operation == SyncOperation.RESOLUTION_UPDATE.value,
-                                strict_payment=strict_payment,
+                                strict_steps=strict_steps,
                             )
                             # Guardado, tem de reproduzir a impressão enviada; senão desfaz e recusa.
                             require_canonical_storage(row.entity_type, applied, payload, row.new_state_hash)
@@ -1156,6 +1195,8 @@ class SyncReconciliationService:
                 break
 
             origin_state.updated_at_utc = now
+            self.session.flush()
+            align_receiving_stock(self.session)
             self.session.commit()
             return ReconciliationSummary(
                 origin_device_id=origin_device_id,
@@ -1629,6 +1670,10 @@ class SyncReconciliationService:
                 if origin_state is not None:
                     self._advance_applied_watermark(origin_state)
                     origin_state.updated_at_utc = now
+
+            if conflict.entity_type == "Receiving":
+                self.session.flush()
+                align_receiving_stock(self.session, [conflict.entity_id])
 
             # Trilha de auditoria transacional
             AuditRepository(self.session).log(

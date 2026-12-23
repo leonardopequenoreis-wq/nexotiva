@@ -23,6 +23,7 @@ from sqlalchemy import String, func, literal, select, union_all
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
+from coopera.application.receiving_stock import align_receiving_stock
 from coopera.application.session_context import SessionContext
 from coopera.application.sync.activation_service import SyncActivationService
 from coopera.application.sync.batch_export_service import SyncBatchExportService
@@ -1453,8 +1454,9 @@ class SyncManagementService:
         relatório de prontidão e recusa (nada é gravado) se houver qualquer impedimento, se a lista
         confirmada pelo operador não for exatamente a de pares exigidos ou se a própria numeração
         estiver inconsistente (contador, journal, fronteira) ou abaixo da maior sequência própria
-        conhecida. Não gera números nem eventos; grava a situação, os metadados (preservando os da
-        restauração) e um registro auditado com os fatos usados, numa única transação.
+        conhecida. Grava a situação, os metadados (preservando os da restauração) e um registro auditado
+        com os fatos usados, numa única transação. Já liberada, acerta na mesma transação o estoque das
+        entregas conferidas em mais de uma estação, como mudança comum, numerada e auditada.
 
         Base sem nenhum par exigido (nunca pareou, ou todos foram revogados com registro): regra
         decidida pelo responsável pelo produto em 4/12/2026. O único impedimento que pode ser
@@ -1551,6 +1553,8 @@ class SyncManagementService:
                 "released_by_declaration": declaration is not None,
                 "no_peer_declaration": declaration,
             })
+            session.flush()
+            align_receiving_stock(session)
             session.commit()
             return RecoveryReleaseResultDTO(
                 generation_id=generation.generation_id, release_id=release_id, released_at_utc=now.isoformat(),

@@ -32,6 +32,11 @@ from coopera.application.receiving_contracts import (
     receiving_text,
     receiving_uuid,
 )
+from coopera.application.receiving_stock import (
+    align_receiving_stock,
+    movement_of_receiving,
+    receiving_movement_id,
+)
 from coopera.application.session_context import SessionContext
 from coopera.application.sync.contracts import jcs_canonical_bytes
 from coopera.domain.custody import allocate_releases, release_blocking_reversal
@@ -362,6 +367,7 @@ class ReceivingService:
             result = self._dto(row)
             if quantity > Decimal("0.000"):
                 movement = InventoryMovement(
+                    id=receiving_movement_id(row.id, MovementType.ENTRY_RECEIVING_CUSTODY),
                     product_id=row.product_id,
                     movement_type=MovementType.ENTRY_RECEIVING_CUSTODY,
                     quantity=quantity,
@@ -376,9 +382,7 @@ class ReceivingService:
                     receiving_id=row.id,
                 )
                 movement.validate()
-                InventoryRepository(session=session).add_movement(
-                    movement, commit=False, session=session
-                )
+                self._add_stock(session, row, movement)
             self._audit(
                 repo,
                 "Receiving",
@@ -481,6 +485,7 @@ class ReceivingService:
             )
             if accepted_to_reverse > Decimal("0.000"):
                 rev_movement = InventoryMovement(
+                    id=receiving_movement_id(row.id, MovementType.EXIT_RECEIVING_REVERSAL),
                     product_id=row.product_id,
                     movement_type=MovementType.EXIT_RECEIVING_REVERSAL,
                     quantity=accepted_to_reverse,
@@ -495,9 +500,7 @@ class ReceivingService:
                     receiving_id=row.id,
                 )
                 rev_movement.validate()
-                InventoryRepository(session=session).add_movement(
-                    rev_movement, commit=False, session=session
-                )
+                self._add_stock(session, row, rev_movement)
             self._audit(
                 repo,
                 "Receiving",
@@ -508,6 +511,15 @@ class ReceivingService:
             result = self._dto(row)
             session.commit()
             return result
+
+    @staticmethod
+    def _add_stock(session: Session, row: ReceivingModel, movement: InventoryMovement) -> None:
+        """Grava a movimentação da entrega; se outra estação já a tinha trazido, acerta a que existe."""
+        if movement_of_receiving(session, row.id, movement.movement_type) is None:
+            InventoryRepository(session=session).add_movement(movement, commit=False, session=session)
+            return
+        session.flush()
+        align_receiving_stock(session, [row.id])
 
     @staticmethod
     def _ensure_reversible(repo: ReceivingRepository, row: ReceivingModel, accepted: Decimal) -> None:

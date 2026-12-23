@@ -57,9 +57,11 @@ Estações atualizadas leem arquivos antigos no formato 1. Pacotes que carregam 
 - o conflito aberto é reavaliado a cada importação e fecha sozinho quando chega a versão que o resolve, com registro na auditoria;
 - na recuperação depois de restaurar uma cópia, o lado já substituído volta ao registro sem ser aplicado, e o conflito que estava aberto volta como pendência.
 
+**Estoque das entregas (23/12/2026).** A movimentação de estoque de uma entrega é consequência dela, e não um lançamento à parte. Ela tem o mesmo identificador em todas as estações e não abre pergunta própria: a pergunta é só sobre a entrega. Depois da decisão, a entrada em custódia fica igual à quantidade aceita, e a saída por estorno também, quando a entrega está estornada. Uma base que já tinha o saldo diferente é acertada na próxima troca de pacotes. Cada acerto entra na auditoria com a quantidade de antes e a de depois. Atualize todas as estações para a mesma versão antes de trocar pacotes.
+
 **Limites conhecidos (23/12/2026):**
 
-- se duas estações conferem a mesma entrega com quantidades diferentes, a decisão do conflito acerta a entrega, mas não a movimentação: o saldo do produto pode ficar diferente entre as estações;
+- a liberação de custódia fica só na estação onde foi feita. Se a decisão do conflito diminuir uma entrega que já tinha produto liberado, a custódia dela fica negativa, e a tela mostra a diferença; quem liberou revoga a liberação em **Estoque → Custódia**;
 - a recuperação da estação principal ainda recusa tudo quando ela já tinha recusado um lançamento de um posto, ou quando a cópia tem um conflito aberto e o posto mudou o registro depois;
 - se um posto muda um registro, volta ao valor que a estação principal também tinha e só então importa o pacote dela, a mudança seguinte pode abrir um conflito entre duas versões do próprio posto. Escolha a mais recente;
 - estações com o mesmo conteúdo podem guardar números de versão diferentes até a próxima mudança do registro.
