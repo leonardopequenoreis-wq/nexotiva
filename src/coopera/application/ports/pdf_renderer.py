@@ -6,6 +6,10 @@
 from pathlib import Path
 from typing import Protocol, runtime_checkable
 
+# Âncora no primeiro parágrafo de um bloco final (assinaturas) que não pode partir entre duas páginas.
+KEEP_TOGETHER_ANCHOR = "manter-junto"
+KEEP_TOGETHER_HTML = f'<p style="margin: 0;"><a name="{KEEP_TOGETHER_ANCHOR}">&nbsp;</a><br/>&nbsp;</p>'
+
 
 @runtime_checkable
 class PdfRendererProtocol(Protocol):

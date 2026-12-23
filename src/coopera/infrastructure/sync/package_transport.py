@@ -102,7 +102,7 @@ def _validate_safe_package_path(path: Path | str) -> Path:
         raise ValidationError("Caminho de pacote inválido: contém byte NUL.")
     p = Path(raw)
     if ".." in p.parts:
-        raise ValidationError("Caminho de pacote rejeitado: Path Traversal ('..') detectado.")
+        raise ValidationError("O caminho escolhido não é aceito porque contém \"..\". Escolha a pasta de novo.")
     return p
 
 

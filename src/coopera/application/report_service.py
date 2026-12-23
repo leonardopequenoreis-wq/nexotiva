@@ -20,7 +20,7 @@ from coopera.application.economic_indicators_service import EconomicIndicatorsSe
 from coopera.application.export_service import ExportService, validate_safe_export_path
 from coopera.application.member_account_service import MemberAccountService
 from coopera.application.member_privacy import one_cpf_check, visible_cpf
-from coopera.application.ports.pdf_renderer import PdfRendererProtocol
+from coopera.application.ports.pdf_renderer import KEEP_TOGETHER_HTML, PdfRendererProtocol
 from coopera.application.pseudonymization_service import PseudonymizationService, community_key
 from coopera.application.receiving_service import ReceivingService
 from coopera.application.session_context import SessionContext
@@ -311,8 +311,8 @@ class ReportService:
             quote=True,
         )
         return f"""
-        <div style="margin-top: 43px; page-break-inside: avoid;">
-            <br/><br/>
+        <div style="margin-top: 43px;">
+            {KEEP_TOGETHER_HTML}
             <table width="100%" cellpadding="0" cellspacing="0" style="font-family: sans-serif; font-size: 9pt; color: #334155;">
                 <tr>
                     <td width="45%" align="center">
@@ -529,7 +529,7 @@ class ReportService:
             val_card_value = "Valor não informado"
             val_card_sub = (
                 f'<div style="font-size: 7.5pt; color: #64748B; margin-top: 2px;">'
-                f'({unvalued_count} registro{"s" if unvalued_count > 1 else ""} sem avaliação econômica pendente)</div>'
+                f'({unvalued_count} registro{"s" if unvalued_count > 1 else ""} sem avaliação econômica)</div>'
             )
         else:
             val_card_title = "VALOR ECONÔMICO CONHECIDO (PARCIAL)"
@@ -537,7 +537,7 @@ class ReportService:
             val_card_value = format_currency(known_total)
             val_card_sub = (
                 f'<div style="font-size: 7.5pt; color: #16472C; margin-top: 2px;">'
-                f'Valor econômico conhecido (parcial): {unvalued_count} registro{"s" if unvalued_count > 1 else ""} sem avaliação econômica pendente</div>'
+                f'Valor econômico conhecido (parcial): {unvalued_count} registro{"s" if unvalued_count > 1 else ""} sem avaliação econômica</div>'
             )
 
         summary_html = f"""
@@ -739,8 +739,8 @@ class ReportService:
             quote=True,
         )
         return f"""
-        <div style="margin-top: 42px; page-break-inside: avoid;">
-            <br/><br/>
+        <div style="margin-top: 42px;">
+            {KEEP_TOGETHER_HTML}
             <table width="100%" cellpadding="0" cellspacing="0" style="font-family: sans-serif; font-size: 9pt; color: #334155;">
                 <tr>
                     <td width="45%" align="center">
@@ -1659,14 +1659,14 @@ class ReportService:
             ref_str = html.escape(item.reference_document or "—", quote=True)
             policy_rows += f"""
             <tr>
-                <td style="padding: 5px; border-bottom: 1px solid #E2E8F0; font-size: 8.5pt; font-weight: bold;">{html.escape(item.policy_name, quote=True)}</td>
-                <td style="padding: 5px; border-bottom: 1px solid #E2E8F0; font-size: 8.5pt;">{mod_str}</td>
-                <td align="right" style="padding: 5px; border-bottom: 1px solid #E2E8F0; font-size: 8.5pt;">{rate_str}</td>
-                <td align="right" style="padding: 5px; border-bottom: 1px solid #E2E8F0; font-size: 8.5pt;">{item.assessments_count}</td>
-                <td align="right" style="padding: 5px; border-bottom: 1px solid #E2E8F0; font-size: 8.5pt;">{format_currency(item.total_base_amount)}</td>
-                <td align="right" style="padding: 5px; border-bottom: 1px solid #E2E8F0; font-size: 8.5pt; font-weight: bold; color: #075E3B;">{format_currency(item.total_collected_amount)}</td>
-                <td align="right" style="padding: 5px; border-bottom: 1px solid #E2E8F0; font-size: 8.5pt;">{format_currency(item.total_pending_amount)}</td>
-                <td style="padding: 5px; border-bottom: 1px solid #E2E8F0; font-size: 8pt; color: #475569;">{ref_str}</td>
+                <td style="padding: 5px 3px; border-bottom: 1px solid #E2E8F0; font-size: 7.5pt; font-weight: bold;">{html.escape(item.policy_name, quote=True)}</td>
+                <td style="padding: 5px 3px; border-bottom: 1px solid #E2E8F0; font-size: 7.5pt;">{mod_str}</td>
+                <td align="right" style="padding: 5px 3px; border-bottom: 1px solid #E2E8F0; font-size: 7.5pt;">{rate_str}</td>
+                <td align="right" style="padding: 5px 3px; border-bottom: 1px solid #E2E8F0; font-size: 7.5pt;">{item.assessments_count}</td>
+                <td align="right" style="padding: 5px 3px; border-bottom: 1px solid #E2E8F0; font-size: 7.5pt;">{format_currency(item.total_base_amount)}</td>
+                <td align="right" style="padding: 5px 3px; border-bottom: 1px solid #E2E8F0; font-size: 7.5pt; font-weight: bold; color: #075E3B;">{format_currency(item.total_collected_amount)}</td>
+                <td align="right" style="padding: 5px 3px; border-bottom: 1px solid #E2E8F0; font-size: 7.5pt;">{format_currency(item.total_pending_amount)}</td>
+                <td style="padding: 5px 3px; border-bottom: 1px solid #E2E8F0; font-size: 7.5pt; color: #475569;">{ref_str}</td>
             </tr>
             """
         if not policy_rows:
@@ -1699,14 +1699,14 @@ class ReportService:
         <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse: collapse; font-family: sans-serif;">
             <thead>
                 <tr style="background-color: #F1F5F9;">
-                    <th align="left" style="padding: 6px 5px; font-size: 8pt; border-bottom: 2px solid #CBD5E1;">Política</th>
-                    <th align="left" style="padding: 6px 5px; font-size: 8pt; border-bottom: 2px solid #CBD5E1;">Modalidade</th>
-                    <th align="right" style="padding: 6px 5px; font-size: 8pt; border-bottom: 2px solid #CBD5E1;">Taxa</th>
-                    <th align="right" style="padding: 6px 5px; font-size: 8pt; border-bottom: 2px solid #CBD5E1;">Qtd.</th>
-                    <th align="right" style="padding: 6px 5px; font-size: 8pt; border-bottom: 2px solid #CBD5E1;">Base</th>
-                    <th align="right" style="padding: 6px 5px; font-size: 8pt; border-bottom: 2px solid #CBD5E1;">Arrecadado</th>
-                    <th align="right" style="padding: 6px 5px; font-size: 8pt; border-bottom: 2px solid #CBD5E1;">Pendente</th>
-                    <th align="left" style="padding: 6px 5px; font-size: 8pt; border-bottom: 2px solid #CBD5E1;">Referência</th>
+                    <th width="19%" align="left" style="padding: 6px 3px; font-size: 7.5pt; border-bottom: 2px solid #CBD5E1;">Política</th>
+                    <th width="15%" align="left" style="padding: 6px 3px; font-size: 7.5pt; border-bottom: 2px solid #CBD5E1;">Modalidade</th>
+                    <th width="8%" align="right" style="padding: 6px 3px; font-size: 7.5pt; border-bottom: 2px solid #CBD5E1;">Taxa</th>
+                    <th width="6%" align="right" style="padding: 6px 3px; font-size: 7.5pt; border-bottom: 2px solid #CBD5E1;">Qtd.</th>
+                    <th width="14%" align="right" style="padding: 6px 3px; font-size: 7.5pt; border-bottom: 2px solid #CBD5E1;">Base</th>
+                    <th width="14%" align="right" style="padding: 6px 3px; font-size: 7.5pt; border-bottom: 2px solid #CBD5E1;">Arrecadado</th>
+                    <th width="13%" align="right" style="padding: 6px 3px; font-size: 7.5pt; border-bottom: 2px solid #CBD5E1;">Pendente</th>
+                    <th width="11%" align="left" style="padding: 6px 3px; font-size: 7.5pt; border-bottom: 2px solid #CBD5E1;">Referência</th>
                 </tr>
             </thead>
             <tbody>{policy_rows}</tbody>

@@ -38,7 +38,7 @@ from coopera.presentation.components.background_task import run_in_background
 from coopera.presentation.components.brand_logo import load_sidebar_icon
 from coopera.presentation.components.date_field import DateField, dates_are_valid
 from coopera.presentation.components.export_paths import default_export_path
-from coopera.presentation.components.screen_feedback import reads_screen
+from coopera.presentation.components.screen_feedback import plain_reason, reads_screen
 from coopera.presentation.components.searchable_combo import (
     configure_searchable_combo,
     resolve_combo_data,
@@ -436,7 +436,7 @@ class ReportsView(QWidget):
         container = QWidget()
         container.setObjectName("memberFilterBox")
         container.setStyleSheet("QWidget#memberFilterBox { background: transparent; border: none; }")
-        layout = QHBoxLayout(container)
+        layout = QVBoxLayout(container)  # título em cima: lado a lado, os dois cartões não cabiam (R15)
         layout.setContentsMargins(0, 4, 0, 4)
         lbl = QLabel("Filtrar Cooperado:")
         lbl.setStyleSheet("background: transparent; border: none;")
@@ -449,7 +449,7 @@ class ReportsView(QWidget):
         )
         lbl.setBuddy(self.member_combo)
         layout.addWidget(lbl)
-        layout.addWidget(self.member_combo, 1)
+        layout.addWidget(self.member_combo)
         return container
 
     def _build_individual_member_filter(self) -> QWidget:
@@ -458,7 +458,7 @@ class ReportsView(QWidget):
         container.setStyleSheet(
             "QWidget#individualMemberFilterBox { background: transparent; border: none; }"
         )
-        layout = QHBoxLayout(container)
+        layout = QVBoxLayout(container)
         layout.setContentsMargins(0, 4, 0, 4)
         lbl = QLabel("Cooperado:")
         lbl.setStyleSheet("background: transparent; border: none;")
@@ -471,7 +471,7 @@ class ReportsView(QWidget):
         )
         lbl.setBuddy(self.individual_member_combo)
         layout.addWidget(lbl)
-        layout.addWidget(self.individual_member_combo, 1)
+        layout.addWidget(self.individual_member_combo)
         return container
 
     def reset_session(self) -> None:
@@ -641,8 +641,19 @@ class ReportsView(QWidget):
             QMessageBox.warning(self, domain_error_title(exc), str(exc))
         elif isinstance(exc, ValueError):
             QMessageBox.warning(self, "Destino ou Dados Inválidos", str(exc))
+        elif isinstance(exc, OSError):
+            # R16: pasta sem permissão, disco cheio ou pendrive retirado. Com número de erro, o texto é
+            # o do Windows, técnico; sem número, é o nosso, já em português.
+            reason = plain_reason(
+                exc,
+                "Não foi possível gravar o arquivo nesta pasta. Confira se há espaço e permissão, ou "
+                "escolha outra pasta (ex.: Documentos).",
+            )
+            QMessageBox.warning(self, "Arquivo Não Gravado", str(exc) if exc.errno is None else reason)
         else:
-            QMessageBox.critical(self, fallback_title, f"Falha inesperada ao {action_desc}:\n{exc}")
+            QMessageBox.critical(
+                self, fallback_title, plain_reason(exc, f"Não foi possível {action_desc}. Tente de novo.")
+            )
 
     # ------------------------------------------------------------------
     # Disparadores de Relatórios

@@ -28,7 +28,7 @@ def test_create_and_retrieve_member(member_service: MemberService):
         notes="Produtor de açaí e cacau várzea.",
     )
 
-    created = member_service.create_member(dto, user="admin_teste")
+    created = member_service.create_member(dto)
 
     assert created.id is not None
     assert created.name == "Sebastião Ferreira"
@@ -72,7 +72,7 @@ def test_update_member(member_service: MemberService):
         community="Comunidade B",
         is_active=True,
     )
-    updated = member_service.update_member(update_dto, user="editor")
+    updated = member_service.update_member(update_dto)
 
     assert updated.name == "Maria Silva dos Santos"
     assert updated.community == "Comunidade B"
@@ -116,7 +116,7 @@ def test_audit_log_recorded_on_member_creation(
 ):
     """Valida se ações de cooperado geram entradas na trilha de auditoria."""
     created = member_service.create_member(
-        MemberCreateDTO(name="Auditado da Silva"), user="gestor_florestal"
+        MemberCreateDTO(name="Auditado da Silva")
     )
 
     logs = audit_repo.list_recent(limit=10)

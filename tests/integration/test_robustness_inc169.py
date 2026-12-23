@@ -160,7 +160,6 @@ def test_production_audit_uses_the_authenticated_operator(
             production_date=date(2026, 12, 13), member_id=member.id, product_id=product.id,
             quantity=10, unit="kg",
         ),
-        user="outra.pessoa",
     )
     [log] = [entry for entry in audit_repo.list_recent(limit=20) if entry.entity_id == record.id]
     assert log.user == "administrador"  # operador autenticado pelo conftest

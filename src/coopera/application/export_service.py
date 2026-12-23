@@ -36,16 +36,17 @@ def validate_safe_export_path(
         raise ValueError("Caminho de saída inválido.")
     candidate = Path(output_path)
     if ".." in candidate.parts:
-        raise ValueError(f"Path Traversal bloqueado no caminho de saída: '{raw}'.")
+        raise ValueError("O caminho escolhido não é aceito porque contém \"..\". Escolha a pasta de novo.")
     resolved = candidate.resolve()
     if allowed_base_dir is not None and not resolved.is_relative_to(allowed_base_dir.resolve()):
-        raise ValueError(f"Caminho de saída fora do diretório autorizado: '{raw}'.")
+        raise ValueError("Escolha um arquivo dentro da pasta autorizada.")
 
     # Protege o diretório interno de dados (keystore, backups, logs, banco padrão)
     internal_data_dir = config.data_dir.resolve()
     if resolved == internal_data_dir or resolved.is_relative_to(internal_data_dir):
         raise ValueError(
-            f"Caminho de saída bloqueado: não é permitido gravar dentro do diretório interno '{internal_data_dir}'."
+            f"Não é permitido gravar dentro do diretório interno do {config.app_name}. "
+            "Escolha outra pasta (ex.: Documentos)."
         )
 
     # Protege também o caminho efetivo do banco SQLite (e sidecars WAL/SHM) mesmo fora de data_dir
@@ -58,7 +59,8 @@ def validate_safe_export_path(
     }
     if resolved in protected_db_files:
         raise ValueError(
-            f"Caminho de saída bloqueado: não é permitido sobrescrever o banco de dados ativo '{active_db}'."
+            f"Não é permitido gravar por cima do banco de dados ativo do {config.app_name}. "
+            "Escolha outro nome ou outra pasta."
         )
     return resolved
 

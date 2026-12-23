@@ -16,7 +16,7 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from sqlalchemy import text
 
-from coopera.application.code_labels import COST_CATEGORY_LABELS
+from coopera.application.code_labels import ALLOCATION_METHOD_LABELS, COST_CATEGORY_LABELS
 from coopera.application.dtos import EconomicIndicatorsDTO, EconomicReportSummaryDTO
 from coopera.application.session_context import SessionContext
 from coopera.domain import calculations
@@ -56,7 +56,9 @@ def describe_break_even_split() -> str:
     verb_variable = "Conta" if len(variable) == 1 else "Contam"
     return (
         f"No Ponto de Equilíbrio, {verb_fixed} como custo fixo: {_join_pt(fixed)}. "
-        f"{verb_variable} como custo variável: {_join_pt(variable)}."
+        f"{verb_variable} como custo variável: {_join_pt(variable)}. "
+        f"Custo lançado com alocação {ALLOCATION_METHOD_LABELS['PROPORTIONAL']} conta sempre como fixo, "
+        "qualquer que seja a categoria."
     )
 
 
@@ -135,23 +137,6 @@ class EconomicIndicatorsService:
                         revenues.get(item.product_id, Decimal("0.00")) + item.subtotal
                     )
         return revenues
-
-    def _build_produced_quantity_by_product(
-        self,
-        start_date: date | None,
-        end_date: date | None,
-    ) -> dict[str, Decimal]:
-        """Mapeia volume físico produzido por produto no período."""
-        quantities: dict[str, Decimal] = {}
-        with ExitStack() as stack:
-            for s in self._get_active_sessions():
-                stack.enter_context(s.no_autoflush)
-            records = self.production_repo.list_records(start_date=start_date, end_date=end_date)
-            for rec in records:
-                quantities[rec.product_id] = (
-                    quantities.get(rec.product_id, Decimal("0.000")) + rec.quantity
-                )
-        return quantities
 
     def _calc_avg_sale_price(
         self, product_id: str, revenue: Decimal, quantity_sold: Decimal

@@ -903,6 +903,10 @@ class BackupView(QWidget):
         """Indica se há uma restauração física em andamento em segundo plano."""
         return isinstance(self.worker, RestoreWorker) and self.worker.isRunning()
 
+    def is_backup_in_progress(self) -> bool:
+        """Indica se uma cópia manual está sendo gravada em segundo plano."""
+        return isinstance(self.worker, BackupWorker) and self.worker.isRunning()
+
     def _clear_pending_restore(self) -> None:
         if self._active_restore_dialog is not None:
             self._active_restore_dialog.deleteLater()

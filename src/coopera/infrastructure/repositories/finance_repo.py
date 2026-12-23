@@ -448,6 +448,14 @@ class FinanceRepository(BaseRepository):
         models = self.session.execute(stmt).scalars().all()
         return [self._to_domain_transaction(m) for m in models]
 
+    def oldest_transaction_date(self) -> date | None:
+        """Dia do lançamento mais antigo, ou ``None`` se não há nenhum."""
+        return self.session.scalar(
+            select(func.min(FinancialTransactionModel.transaction_date)).where(
+                FinancialTransactionModel.deleted_at.is_(None)
+            )
+        )
+
     def get_recent_transactions(self, limit: int = 10) -> list[FinancialTransaction]:
         """Retorna os lançamentos mais recentes."""
         stmt = (

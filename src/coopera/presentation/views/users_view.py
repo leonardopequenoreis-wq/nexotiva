@@ -151,15 +151,6 @@ class UsersView(QWidget):
         layout.addLayout(footer_bar)
         self._update_action_buttons()
 
-    @staticmethod
-    def _action_btn_style() -> str:
-        return (
-            f"QPushButton {{ background-color: {palette.bg_card}; color: {palette.text_primary}; "
-            f"border: 1px solid {palette.border_control}; border-radius: 6px; padding: 7px 14px; font-weight: 600; font-size: 12px; }}"
-            "QPushButton:hover { background-color: #F1F5F9; }"
-            f"QPushButton:focus {{ border: 2px solid {palette.border_focus}; }}"
-        )
-
     def _clear_data(self, status_text: str = "Nenhum operador carregado.") -> None:
         self.current_users = []
         self.table.clearSelection()

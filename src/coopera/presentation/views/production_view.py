@@ -32,6 +32,7 @@ from coopera.domain.value_objects import Permission
 from coopera.presentation.components.action_state import set_action_state
 from coopera.presentation.components.brand_logo import load_sidebar_icon
 from coopera.presentation.components.correction import ask_annul_reason
+from coopera.presentation.components.period_combo import include_years_since
 from coopera.presentation.components.readable_tooltip import as_wrapped_tooltip
 from coopera.presentation.components.responsive_layout import (
     keep_rows_visible,
@@ -315,6 +316,7 @@ class ProductionView(QWidget):
 
     @reads_screen
     def _on_filter_changed(self) -> None:
+        include_years_since(self.year_combo, self.production_service.oldest_record_date())
         start_date, end_date = self._get_current_period()
         product_id = self.filter_product_combo.currentData()
         can_see_financial = self._apply_financial_visibility()

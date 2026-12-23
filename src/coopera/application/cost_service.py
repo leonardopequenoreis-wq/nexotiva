@@ -95,12 +95,11 @@ class CostService:
     def create_cost(
         self,
         dto: ProductionCostCreateDTO,
-        user: str = "administrador",
     ) -> ProductionCostDTO:
         """Registra novo lançamento de custo de produção."""
         SessionContext.require_permission(Permission.COSTS_WRITE)
 
-        operator_name = SessionContext.get_current_username() if SessionContext.is_authenticated() else user
+        operator_name = SessionContext.get_current_username()
         operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
 
         if dto.product_id:
@@ -154,7 +153,6 @@ class CostService:
     def update_cost(
         self,
         dto: ProductionCostUpdateDTO,
-        user: str = "administrador",
         *,
         reason: str,
     ) -> ProductionCostDTO:
@@ -162,7 +160,7 @@ class CostService:
         SessionContext.require_permission(Permission.COSTS_WRITE)
         why = required_reason(reason, what="da correção")
 
-        operator_name = SessionContext.get_current_username() if SessionContext.is_authenticated() else user
+        operator_name = SessionContext.get_current_username()
         operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
 
         existing = self.cost_repo.get_by_id(dto.id)
@@ -210,12 +208,12 @@ class CostService:
             raise
         return self._to_dto(saved)
 
-    def delete_cost(self, cost_id: str, user: str = "administrador", *, reason: str) -> None:
+    def delete_cost(self, cost_id: str, *, reason: str) -> None:
         """Anula um custo que não existiu: sai das contas, mas o registro e o motivo continuam guardados."""
         SessionContext.require_permission(Permission.COSTS_WRITE)
         why = required_reason(reason, what="da anulação")
 
-        operator_name = SessionContext.get_current_username() if SessionContext.is_authenticated() else user
+        operator_name = SessionContext.get_current_username()
         operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
 
         existing = self.cost_repo.get_by_id(cost_id)
@@ -243,12 +241,11 @@ class CostService:
         self,
         cost_id: str,
         financial_transaction_id: str,
-        user: str = "administrador",
     ) -> ProductionCostDTO:
         """Vincula um custo a uma despesa do módulo Financeiro."""
         SessionContext.require_permission(Permission.COSTS_WRITE)
 
-        operator_name = SessionContext.get_current_username() if SessionContext.is_authenticated() else user
+        operator_name = SessionContext.get_current_username()
         operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
 
         existing = self.cost_repo.get_by_id(cost_id)
@@ -274,11 +271,6 @@ class CostService:
             session.rollback()
             raise
         return self._to_dto(saved)
-
-    def get_cost(self, cost_id: str) -> ProductionCostDTO | None:
-        SessionContext.require_permission(Permission.COSTS_READ)
-        c = self.cost_repo.get_by_id(cost_id)
-        return self._to_dto(c) if c else None
 
     def list_costs(
         self,

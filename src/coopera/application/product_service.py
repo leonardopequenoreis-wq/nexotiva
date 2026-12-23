@@ -44,11 +44,11 @@ class ProductService:
             notes=entity.notes,
         )
 
-    def create_product(self, dto: ProductCreateDTO, user: str = "administrador") -> ProductDTO:
+    def create_product(self, dto: ProductCreateDTO) -> ProductDTO:
         """Cadastra um novo produto no catálogo com validação de unicidade por nome."""
         SessionContext.require_permission(Permission.PRODUCTION_WRITE)
 
-        operator_name = SessionContext.get_current_username() if SessionContext.is_authenticated() else user
+        operator_name = SessionContext.get_current_username()
         operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
 
         existing = self.product_repo.get_by_name(dto.name)
@@ -82,11 +82,11 @@ class ProductService:
             raise
         return self._to_dto(saved)
 
-    def update_product(self, dto: ProductUpdateDTO, user: str = "administrador") -> ProductDTO:
+    def update_product(self, dto: ProductUpdateDTO) -> ProductDTO:
         """Atualiza dados cadastrais de um produto."""
         SessionContext.require_permission(Permission.PRODUCTION_WRITE)
 
-        operator_name = SessionContext.get_current_username() if SessionContext.is_authenticated() else user
+        operator_name = SessionContext.get_current_username()
         operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
 
         product = self.product_repo.get_by_id(dto.id)
@@ -184,11 +184,11 @@ class ProductService:
         products = self.product_repo.search(query, active_only=active_only)
         return [self._to_dto(p) for p in products]
 
-    def deactivate_product(self, product_id: str, user: str = "administrador") -> ProductDTO:
+    def deactivate_product(self, product_id: str) -> ProductDTO:
         """Inativa um produto preservando o histórico de entregas anteriores."""
         SessionContext.require_permission(Permission.PRODUCTION_WRITE)
 
-        operator_name = SessionContext.get_current_username() if SessionContext.is_authenticated() else user
+        operator_name = SessionContext.get_current_username()
         operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
 
         product = self.product_repo.get_by_id(product_id)

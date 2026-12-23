@@ -50,7 +50,7 @@ from coopera.presentation.components.responsive_layout import (
     keep_rows_visible,
     make_dialog_scrollable,
 )
-from coopera.presentation.components.screen_feedback import report_failure
+from coopera.presentation.components.screen_feedback import plain_reason, report_failure
 from coopera.presentation.components.table_utils import (
     configure_responsive_table,
     finalize_table_display,
@@ -411,11 +411,10 @@ class CustodyAuthorizationsPanel(QWidget):
                 p.id: p.name for p in self.product_service.list_products(include_inactive=True)
             }
             self.current_rows = self.custody_service.list_authorizations()
-        except CooperaDomainError:
-            self._clear_data("Seu perfil de acesso não permite consultar autorizações de custódia.")
-            return
-        except Exception:
-            self._clear_data("Não foi possível carregar as autorizações de custódia no momento.")
+        except Exception as exc:  # o motivo da regra aparece; falha técnica vai para o log (R40)
+            self._clear_data(
+                plain_reason(exc, "Não foi possível carregar as autorizações de custódia no momento.")
+            )
             return
 
         self.table.setUpdatesEnabled(False)

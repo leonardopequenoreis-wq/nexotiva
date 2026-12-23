@@ -130,6 +130,14 @@ class ProductionRepository(BaseRepository):
         model = self.session.execute(stmt).scalar_one_or_none()
         return self._to_domain(model) if model else None
 
+    def oldest_record_date(self) -> date | None:
+        """Dia da colheita mais antiga, ou ``None`` se não há nenhuma."""
+        return self.session.scalar(
+            select(func.min(ProductionRecordModel.production_date)).where(
+                ProductionRecordModel.deleted_at.is_(None)
+            )
+        )
+
     def list_records(
         self,
         start_date: date | None = None,
@@ -155,17 +163,6 @@ class ProductionRepository(BaseRepository):
         stmt = stmt.order_by(
             ProductionRecordModel.production_date.desc(),
             ProductionRecordModel.created_at.desc(),
-        )
-        models = self.session.execute(stmt).scalars().all()
-        return [self._to_domain(m) for m in models]
-
-    def get_recent(self, limit: int = 10) -> list[ProductionRecord]:
-        """Retorna os lançamentos mais recentes de produção."""
-        stmt = (
-            select(ProductionRecordModel)
-            .where(ProductionRecordModel.deleted_at.is_(None))
-            .order_by(ProductionRecordModel.production_date.desc(), ProductionRecordModel.created_at.desc())
-            .limit(limit)
         )
         models = self.session.execute(stmt).scalars().all()
         return [self._to_domain(m) for m in models]

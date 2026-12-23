@@ -169,7 +169,7 @@ class SyncBootstrapService:
         if has_any_local_business_records(self.session):
             raise NonemptyDatabaseBootstrapError(
                 "FATAL: Banco local possui registros de negócio preexistentes. "
-                "Fusão silenciosa com outro dataset é proibida no COOPERA v0.9."
+                "Fusão silenciosa com outro dataset é proibida."
             )
 
         # 3. Validar linhagem de gerações

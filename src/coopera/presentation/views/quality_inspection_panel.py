@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from coopera.application import code_labels
 from coopera.application.dtos import ProductDTO, QualityInspectionCreateDTO, QualityInspectionDTO
 from coopera.application.member_service import MemberService
 from coopera.application.product_service import ProductService
@@ -50,12 +51,7 @@ from coopera.presentation.styles.palette import palette
 from coopera.utils.formatting import format_date
 from coopera.utils.validators import parse_percent
 
-_VERDICT_LABELS = {
-    "PENDING": "Aguardando",
-    "APPROVED": "Aprovado",
-    "CONDITIONAL": "Condicional",
-    "REJECTED": "Rejeitado",
-}
+_VERDICT_LABELS = code_labels.QUALITY_VERDICT_LABELS
 
 
 class QualityInspectionDialog(QDialog):

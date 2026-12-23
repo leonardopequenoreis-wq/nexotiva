@@ -806,7 +806,7 @@ class SaleDeliveriesDialog(QDialog):
         self.summary_table.setHorizontalHeaderLabels([
             "Produto",
             "Contratado",
-            "Entregue",
+            "Aceito",
             "Devolvido",
             "Líquido",
             "Pendente",
@@ -822,6 +822,16 @@ class SaleDeliveriesDialog(QDialog):
         self.summary_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.summary_table.verticalHeader().setVisible(False)
         layout.addWidget(self.summary_table, 1)
+
+        self.summary_note = QLabel(
+            "Aceito é o que ficou com o comprador; sem aceite registrado, vale a quantidade entregue. "
+            "Do estoque sai tudo o que foi levado, aceito e recusado. O recusado só volta ao estoque pelo "
+            "Destino da Recusa; a devolução volta quando é registrada. "
+            "Líquido é o aceito menos o devolvido."
+        )
+        self.summary_note.setWordWrap(True)
+        self.summary_note.setStyleSheet(f"color: {palette.text_muted};")
+        layout.addWidget(self.summary_note)
 
         lbl_ev = QLabel("Histórico de Entregas e Devoluções")
         lbl_ev.setStyleSheet(f"font-weight: 700; color: {palette.text_primary};")

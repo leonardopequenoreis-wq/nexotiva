@@ -53,12 +53,6 @@ class UserService:
         SessionContext.require_permission(Permission.USER_MANAGE)
         return [self._to_dto(u) for u in self.user_repo.list_all(include_inactive=include_inactive)]
 
-    def get_user(self, user_id: str) -> UserDTO | None:
-        """Busca operador pelo ID (requer USER_MANAGE)."""
-        SessionContext.require_permission(Permission.USER_MANAGE)
-        user = self.user_repo.get_by_id(user_id, include_removed=True)
-        return self._to_dto(user) if user else None
-
     def _refuse_repeated_login(self, username: str) -> None:
         existing = self.user_repo.get_by_username(username, include_removed=True)
         if existing is None:

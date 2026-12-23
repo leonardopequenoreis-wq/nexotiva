@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
 )
 
 from coopera.application import bank_reconciliation_service as recon_service_module
+from coopera.application import code_labels
 from coopera.application.bank_reconciliation_service import BankReconciliationService
 from coopera.application.dtos import BankReconciliationSuggestionDTO, BankStatementEntryDTO
 from coopera.application.save_watch import SaveWatch
@@ -52,11 +53,7 @@ from coopera.presentation.components.wrapping_bar import WrappingBar
 from coopera.presentation.styles.palette import palette
 from coopera.utils.formatting import format_currency, format_date, plural
 
-_STATUS_LABELS = {
-    "UNMATCHED": "Pendente",
-    "MATCHED": "Conciliado",
-    "IGNORED": "Ignorado",
-}
+_STATUS_LABELS = code_labels.BANK_RECONCILIATION_STATUS_LABELS
 
 
 class ReconcileMatchDialog(QDialog):

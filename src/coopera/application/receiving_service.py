@@ -648,8 +648,9 @@ class ReceivingService:
         ]
         if row.previous_receipt_id:
             fields.append(("Corrige o comprovante", row.previous_receipt_id[:8].upper()))
+        liquid = row.unit.strip().lower() in {"l", "ml", "litro", "litros"}
         for label, quantity in (
-            ("Peso bruto", row.gross_quantity),
+            ("Quantidade bruta" if liquid else "Peso bruto", row.gross_quantity),
             ("Tara", row.tare_quantity),
             ("Quantidade líquida", row.net_quantity),
             ("Quantidade aceita", row.accepted_quantity),
@@ -872,9 +873,6 @@ class ReceivingService:
             title="Posição em custódia Nexotiva",
             institutional_header=period,
         )
-
-    def list_pending(self) -> list[ReceivingDTO]:
-        return self.list_receipts(pending=True)
 
     @staticmethod
     def summarize_custody(positions: list[CustodyPositionDTO]) -> list[CustodyProductTotalDTO]:

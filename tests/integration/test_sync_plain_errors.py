@@ -37,7 +37,7 @@ TECHNICAL = [
 ]
 PLAIN = [
     "Pacote de adesão corrompido ou não é um ZIP válido.",
-    "Arquivo não é um pacote de adesão do COOPERA.",
+    "Arquivo não é um pacote de adesão do Nexotiva.",
     "Informe o motivo explícito para descartar o evento pendente.",
     "Escreva a declaração de que nenhum outro aparelho usou esta base (de 20 a 1000 caracteres).",
     "Há dispositivos que precisam confirmar; a liberação por declaração só vale para base sem par exigido.",

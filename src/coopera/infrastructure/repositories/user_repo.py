@@ -100,14 +100,6 @@ class UserRepository(BaseRepository):
         stmt = select(func.count(UserModel.id))
         return self.session.execute(stmt).scalar() or 0
 
-    def count_total_active(self) -> int:
-        """Conta operadores ativos e não removidos."""
-        stmt = select(func.count(UserModel.id)).where(
-            UserModel.is_active.is_(True),
-            UserModel.deleted_at.is_(None),
-        )
-        return self.session.execute(stmt).scalar() or 0
-
     def count_active_admins(self) -> int:
         """Conta Administradores ativos e válidos para preservar invariantes."""
         stmt = select(func.count(UserModel.id)).where(

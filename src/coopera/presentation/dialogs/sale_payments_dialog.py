@@ -63,6 +63,11 @@ def can_review_payments() -> bool:
     )
 
 
+def _station(device_id: str) -> str:
+    """Código curto da estação: os 8 primeiros caracteres do UUID; um nome curto sai inteiro."""
+    return device_id if len(device_id) <= 12 else device_id[:8]
+
+
 class ReasonDialog(QDialog):
     """Pede o motivo obrigatório (e, no estorno, o comprovante opcional)."""
 
@@ -334,7 +339,7 @@ class SalePaymentsDialog(QDialog):
                 entry.formatted_amount,
                 entry.method_label,
                 entry.recorded_by,
-                f"Estação {entry.station[:8]}" if entry.station else "—",
+                f"Estação {_station(entry.station)}" if entry.station else "—",
                 entry.situation_label,
                 entry.reversal_reason or "",
             ]
@@ -499,7 +504,7 @@ class SalePaymentsDialog(QDialog):
             return entry.duplicate_of[0]
         by_id = {e.id: e for e in (self.ledger.entries if self.ledger else [])}
         options = [
-            (f"{n}. {self._entry_text(by_id[oid])} — Estação {by_id[oid].station[:8]}" if oid in by_id else f"{n}. {oid}",
+            (f"{n}. {self._entry_text(by_id[oid])} — Estação {_station(by_id[oid].station)}" if oid in by_id else f"{n}. {oid}",
              oid)
             for n, oid in enumerate(entry.duplicate_of, start=1)
         ]

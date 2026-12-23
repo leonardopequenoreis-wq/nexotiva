@@ -4,7 +4,7 @@
 """Diálogo para registro de vendas de safras e contratos de fornecimento."""
 
 from datetime import date
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 
 from PySide6.QtCore import QDate, QModelIndex, QSize, QSortFilterProxyModel, Qt, QTimer
 from PySide6.QtWidgets import (
@@ -32,6 +32,7 @@ from coopera.application.dtos import (
     SaleCreateDTO,
     SaleItemCreateDTO,
 )
+from coopera.domain.calculations import calculate_line_amount
 from coopera.domain.value_objects import PaymentStatus
 from coopera.presentation.components.brand_logo import load_sidebar_icon
 from coopera.presentation.components.date_field import DateField, dates_are_valid
@@ -406,7 +407,7 @@ class SaleDialog(QDialog):
 
             qty = Decimal(str(it.quantity))
             price = Decimal(str(it.unit_price))
-            sub = (qty * price).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            sub = calculate_line_amount(qty, price)
             total += sub
 
             self.table.setItem(row, 0, QTableWidgetItem(p_name))
@@ -518,7 +519,7 @@ class SaleDialog(QDialog):
         for it in self.items_data:
             qty = Decimal(str(it.quantity))
             price = Decimal(str(it.unit_price))
-            total += (qty * price).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            total += calculate_line_amount(qty, price)
         return total
 
     def _on_save(self) -> None:

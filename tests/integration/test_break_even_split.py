@@ -23,6 +23,8 @@ from coopera.domain.value_objects import CostCategory
 EXPECTED = (
     "No Ponto de Equilíbrio, conta como custo fixo: Custo Indireto. Contam como custo variável: "
     "Insumos, Embalagens, Transporte, Mão de Obra e Outros Diretos."
+    " Custo lançado com alocação Proporcional (Rateio) conta sempre como fixo, "
+    "qualquer que seja a categoria."
 )
 
 
@@ -45,6 +47,8 @@ def test_explanation_follows_the_rule(monkeypatch):
     assert describe_break_even_split() == (
         "No Ponto de Equilíbrio, contam como custo fixo: Mão de Obra e Custo Indireto. Contam como "
         "custo variável: Insumos, Embalagens, Transporte e Outros Diretos."
+        " Custo lançado com alocação Proporcional (Rateio) conta sempre como fixo, "
+        "qualquer que seja a categoria."
     )
 
 

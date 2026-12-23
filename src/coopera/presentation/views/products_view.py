@@ -197,7 +197,7 @@ class ProductsView(QWidget):
             if self.empty_state.action_button is not None:
                 self.empty_state.action_button.setVisible(can_write and not has_filter)
         self.status_bar.setText(
-            f"Produtos encontrados: {count}" if count else "Nenhum produto encontrado com esses filtros."
+            f"Produtos encontrados: {count}" if count else ""
         )
         self._update_buttons_state()
 

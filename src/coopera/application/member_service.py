@@ -83,12 +83,12 @@ class MemberService:
                 f"O código interno '{member.internal_code}' já é de {owner.name}{state}. Escolha outro."
             )
 
-    def create_member(self, dto: MemberCreateDTO, user: str = "administrador") -> MemberDTO:
+    def create_member(self, dto: MemberCreateDTO) -> MemberDTO:
         """Cadastra um novo cooperado com validação e registro de auditoria."""
         SessionContext.require_permission(Permission.MEMBER_WRITE)
 
         # S13 (Inc 156): com sessão autenticada, o nome vem sempre da sessão.
-        operator_name = SessionContext.get_current_username() if SessionContext.is_authenticated() else user
+        operator_name = SessionContext.get_current_username()
         operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
 
         _refuse_future_admission(dto.admission_date)
@@ -143,12 +143,12 @@ class MemberService:
             raise
         return self._to_dto(saved)
 
-    def update_member(self, dto: MemberUpdateDTO, user: str = "administrador") -> MemberDTO:
+    def update_member(self, dto: MemberUpdateDTO) -> MemberDTO:
         """Atualiza dados de um cooperado existente."""
         SessionContext.require_permission(Permission.MEMBER_WRITE)
 
         # S13 (Inc 156): com sessão autenticada, o nome vem sempre da sessão.
-        operator_name = SessionContext.get_current_username() if SessionContext.is_authenticated() else user
+        operator_name = SessionContext.get_current_username()
         operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
 
         member = self.member_repo.get_by_id(dto.id)
@@ -214,12 +214,12 @@ class MemberService:
             raise
         return self._to_dto(updated)
 
-    def deactivate_member(self, member_id: str, user: str = "administrador") -> MemberDTO:
+    def deactivate_member(self, member_id: str) -> MemberDTO:
         """Inativa um cooperado sem exclusão física."""
         SessionContext.require_permission(Permission.MEMBER_WRITE)
 
         # S13 (Inc 156): com sessão autenticada, o nome vem sempre da sessão.
-        operator_name = SessionContext.get_current_username() if SessionContext.is_authenticated() else user
+        operator_name = SessionContext.get_current_username()
         operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
 
         member = self.member_repo.get_by_id(member_id)
@@ -244,12 +244,12 @@ class MemberService:
             raise
         return self._to_dto(updated)
 
-    def activate_member(self, member_id: str, user: str = "administrador") -> MemberDTO:
+    def activate_member(self, member_id: str) -> MemberDTO:
         """Reativa um cooperado."""
         SessionContext.require_permission(Permission.MEMBER_WRITE)
 
         # S13 (Inc 156): com sessão autenticada, o nome vem sempre da sessão.
-        operator_name = SessionContext.get_current_username() if SessionContext.is_authenticated() else user
+        operator_name = SessionContext.get_current_username()
         operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
 
         member = self.member_repo.get_by_id(member_id)

@@ -6,6 +6,7 @@
 from dataclasses import dataclass
 from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
 
+from coopera.domain.calculations import calculate_line_amount
 from coopera.domain.exceptions import ValidationError
 
 CENT = Decimal("0.01")
@@ -78,7 +79,7 @@ def simulate(values: PlanningInput) -> PlanningResult:
     target = values.target_margin_percent / 100
     if percentage + target >= 1:
         raise ValidationError("Encargos e margem desejada devem somar menos de 100%.")
-    revenue = (values.quantity * values.unit_price).quantize(CENT, rounding=ROUND_HALF_UP)
+    revenue = calculate_line_amount(values.quantity, values.unit_price)
     variable_cost = (values.quantity * values.variable_unit_cost).quantize(
         CENT, rounding=ROUND_HALF_UP
     )

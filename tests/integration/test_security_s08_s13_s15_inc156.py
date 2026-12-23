@@ -98,7 +98,7 @@ def test_creating_and_cancelling_a_pending_pairing_is_audited(db_session, fake_k
 # --- S13: operador no registro de cooperado -------------------------------------------------------
 
 def test_member_audit_uses_the_authenticated_operator(member_service, db_session):
-    created = member_service.create_member(MemberCreateDTO(name="Cooperado S13"), user="outra.pessoa")
+    created = member_service.create_member(MemberCreateDTO(name="Cooperado S13"))
     log = AuditRepository(db_session).list_for_entity("Member", created.id)[0]
     assert log.user == SessionContext.get_current_username()
     assert log.user != "outra.pessoa"

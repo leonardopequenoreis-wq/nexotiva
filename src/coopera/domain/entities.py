@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from decimal import ROUND_HALF_UP, Decimal
 
+from coopera.domain.calculations import calculate_line_amount
 from coopera.domain.exceptions import (
     InvalidAmountError,
     InvalidPriceError,
@@ -249,9 +250,7 @@ class ProductionRecord(BaseDomainEntity):
             if self.unit_price < Decimal("0.00"):
                 raise ValidationError("O preço unitário não pode ser negativo.")
             if self.total_value is None:
-                self.total_value = (self.quantity * self.unit_price).quantize(
-                    Decimal("0.01"), rounding=ROUND_HALF_UP
-                )
+                self.total_value = calculate_line_amount(self.quantity, self.unit_price)
 
         if self.total_value is not None:
             self.total_value = parse_decimal(self.total_value)
@@ -309,7 +308,7 @@ class SaleItem(BaseDomainEntity):
             raise InvalidPriceError("O preço unitário do item não pode ser negativo.")
         self.unit_price = parsed_price
 
-        self.subtotal = (self.quantity * self.unit_price).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        self.subtotal = calculate_line_amount(self.quantity, self.unit_price)
 
 
 @dataclass

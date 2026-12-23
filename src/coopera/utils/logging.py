@@ -150,10 +150,3 @@ def install_exception_hooks() -> None:
 
         setattr(_log_unhandled_thread, _HOOK_MARK, True)
         threading.excepthook = _log_unhandled_thread
-
-
-def get_logger(module_name: str) -> logging.Logger:
-    """Obtém um logger com escopo de módulo dentro da hierarquia 'coopera'."""
-    if not module_name.startswith("coopera"):
-        return logging.getLogger(f"coopera.{module_name}")
-    return logging.getLogger(module_name)

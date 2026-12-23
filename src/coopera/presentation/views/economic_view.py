@@ -196,7 +196,7 @@ class EconomicView(QWidget):
         self.table.setColumnCount(9)
         self.table.setHorizontalHeaderLabels([
             "Produto", "Receita", "Custo Total", "CUP",
-            "Custo do Vendido", "Margem Bruta", "MB%", "Ponto de Equilíbrio", "Status"
+            "Custo do Vendido", "Margem Bruta", "MB%", "Ponto de Equilíbrio", "Situação"
         ])
         self.table.horizontalHeaderItem(3).setToolTip(
             "Custo Unitário de Produção (Custo Total ÷ Quantidade Produzida)"

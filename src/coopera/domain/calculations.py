@@ -114,6 +114,17 @@ def calculate_margin(revenue: Decimal, costs: Decimal) -> Decimal:
     return (revenue - costs).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
+def calculate_line_amount(quantity: Decimal, unit_price: Decimal) -> Decimal:
+    """Única conta de quantidade × preço do programa, arredondada ao centavo (meio centavo sobe).
+
+    Fórmula:
+        Valor = Quantidade \\times Preço Unitário
+
+    Tela, gravação e conferência usam esta função para nunca mostrarem centavos diferentes.
+    """
+    return (quantity * unit_price).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
 class HasQuantityAndUnit(Protocol):
     """Protocolo estrutural para itens de produção física."""
     quantity: Decimal
@@ -131,7 +142,7 @@ def calculate_production_value(quantity: Decimal, unit_price: Decimal) -> Decima
     Fórmula:
         Valor Total = Quantidade \\times Preço Unitário
     """
-    return (quantity * unit_price).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    return calculate_line_amount(quantity, unit_price)
 
 
 def sum_production_by_unit(records: Iterable[HasQuantityAndUnit]) -> dict[str, Decimal]:
@@ -171,7 +182,7 @@ def calculate_sale_item_total(quantity: Decimal, unit_price: Decimal) -> Decimal
     Fórmula:
         Subtotal = Quantidade \\times Preço Unitário
     """
-    return (quantity * unit_price).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    return calculate_line_amount(quantity, unit_price)
 
 
 def calculate_sale_total(items: Iterable[HasSubtotal]) -> Decimal:

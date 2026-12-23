@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from coopera.application import code_labels
 from coopera.application.buyer_service import BuyerService
 from coopera.application.contract_fulfillment_service import ContractFulfillmentService
 from coopera.application.contract_supply_service import ContractSupplyService
@@ -71,12 +72,7 @@ from coopera.presentation.styles.palette import palette
 from coopera.utils.formatting import format_date, format_quantity
 from coopera.utils.validators import parse_decimal, parse_quantity
 
-_STATUS_LABELS = {
-    "PROPOSAL": "Proposta",
-    "ACTIVE": "Ativo",
-    "FULFILLED": "Cumprido",
-    "CANCELLED": "Cancelado",
-}
+_STATUS_LABELS = code_labels.CONTRACT_STATUS_LABELS
 
 
 def _quantity_or_review(quantity: Decimal | None, unit: str) -> str:
@@ -694,6 +690,7 @@ class ContractsSupplyPanel(QWidget):
 
         lbl_bal = QLabel("Balanço de Oferta (próximos 90 dias e promessas atrasadas até 30): No Armazém + A Chegar − Falta Entregar")
         lbl_bal.setStyleSheet(f"font-weight: 600; color: {palette.text_primary}; font-size: 12px;")
+        lbl_bal.setWordWrap(True)
         layout.addWidget(lbl_bal)
 
         self.table_balance = QTableWidget()

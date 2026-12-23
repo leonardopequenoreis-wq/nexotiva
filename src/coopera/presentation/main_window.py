@@ -225,19 +225,19 @@ class MainWindow(QMainWindow):
         self.view_users = UsersView(self.user_service, self)
         self.view_sync = SyncView(self.sync_service, self)
 
-        self.stack.addWidget(self.view_dashboard)   # Index 0
-        self.stack.addWidget(self.view_members)     # Index 1
-        self.stack.addWidget(self.view_production)  # Index 2
-        self.stack.addWidget(self.view_finance)     # Index 3
-        self.stack.addWidget(self.view_sales)       # Index 4
-        self.stack.addWidget(self.view_inventory)   # Index 5
-        self.stack.addWidget(self.view_costs)       # Index 6
-        self.stack.addWidget(self.view_economic)    # Index 7
-        self.stack.addWidget(self.view_reports)     # Index 8
-        self.stack.addWidget(self.view_backup)      # Index 9
-        self.stack.addWidget(self.view_audit)       # Index 10
-        self.stack.addWidget(self.view_users)       # Index 11
-        self.stack.addWidget(self.view_sync)        # Index 12
+        self.stack.addWidget(self.view_dashboard)
+        self.stack.addWidget(self.view_members)
+        self.stack.addWidget(self.view_production)
+        self.stack.addWidget(self.view_finance)
+        self.stack.addWidget(self.view_sales)
+        self.stack.addWidget(self.view_inventory)
+        self.stack.addWidget(self.view_costs)
+        self.stack.addWidget(self.view_economic)
+        self.stack.addWidget(self.view_reports)
+        self.stack.addWidget(self.view_backup)
+        self.stack.addWidget(self.view_audit)
+        self.stack.addWidget(self.view_users)
+        self.stack.addWidget(self.view_sync)
         self.view_receiving = ReceivingView(
             self.receiving_service,
             self.member_service,
@@ -588,7 +588,7 @@ class MainWindow(QMainWindow):
                 self.close()
             return
         if key == "dashboard":
-            self.stack.setCurrentIndex(0)
+            self.stack.setCurrentWidget(self.view_dashboard)
             self.header.set_title(
                 "Painel de Gestão",
                 "Visão geral de indicadores econômico-produtivos da cooperativa",
@@ -603,28 +603,28 @@ class MainWindow(QMainWindow):
             self.header.set_title("Planejamento", "Cenários de preço, margem e capital de giro")
             load_screen(self.view_planning, self.view_planning.refresh)
         elif key == "members":
-            self.stack.setCurrentIndex(1)
+            self.stack.setCurrentWidget(self.view_members)
             self.header.set_title(
                 "Quadro de Cooperados",
                 "Cadastro, histórico e situação dos produtores rurais vinculados",
             )
             load_screen(self.view_members, self.view_members.refresh)
         elif key == "production":
-            self.stack.setCurrentIndex(2)
+            self.stack.setCurrentWidget(self.view_production)
             self.header.set_title(
                 "Gestão da Produção",
                 "Colheitas, entregas por cooperado e volumes por produto",
             )
             load_screen(self.view_production, self.view_production.refresh)
         elif key == "finance":
-            self.stack.setCurrentIndex(3)
+            self.stack.setCurrentWidget(self.view_finance)
             self.header.set_title(
                 "Controle Financeiro",
                 "Entradas, saídas operacionais e fluxo de caixa do período",
             )
             load_screen(self.view_finance, self.view_finance.refresh)
         elif key == "sales":
-            self.stack.setCurrentIndex(4)
+            self.stack.setCurrentWidget(self.view_sales)
             self.header.set_title(
                 "Comercialização & Vendas",
                 "Contratos de fornecimento, clientes e faturamento agroflorestal",
@@ -635,56 +635,56 @@ class MainWindow(QMainWindow):
             self.header.set_title("Recebimentos", "Conferência de entregas e saldos em custódia")
             load_screen(self.view_receiving, self.view_receiving.refresh)
         elif key == "inventory":
-            self.stack.setCurrentIndex(5)
+            self.stack.setCurrentWidget(self.view_inventory)
             self.header.set_title(
                 "Controle de Estoque Físico",
                 "Saldos atuais e histórico de entradas e saídas",
             )
             load_screen(self.view_inventory, self.view_inventory.refresh)
         elif key == "costs":
-            self.stack.setCurrentIndex(6)
+            self.stack.setCurrentWidget(self.view_costs)
             self.header.set_title(
                 "Custos de Produção",
                 "Lançamento e análise de custos diretos e indiretos da cooperativa",
             )
             load_screen(self.view_costs, self.view_costs.refresh)
         elif key == "economic":
-            self.stack.setCurrentIndex(7)
+            self.stack.setCurrentWidget(self.view_economic)
             self.header.set_title(
                 "Indicadores Econômicos",
                 "CUP, Margem Bruta, Ponto de Equilíbrio e rentabilidade por produto",
             )
             load_screen(self.view_economic, self.view_economic.refresh)
         elif key == "reports":
-            self.stack.setCurrentIndex(8)
+            self.stack.setCurrentWidget(self.view_reports)
             self.header.set_title(
                 "Relatórios & Exportações",
                 "Emissão de documentos formais A4 em PDF e exportação para Excel/CSV",
             )
             load_screen(self.view_reports, self.view_reports.refresh)
         elif key == "backup":
-            self.stack.setCurrentIndex(9)
+            self.stack.setCurrentWidget(self.view_backup)
             self.header.set_title(
                 "Cópias de Segurança & Restauração",
                 "Cópias de segurança e restauração com conferência de integridade",
             )
             load_screen(self.view_backup, self.view_backup.refresh)
         elif key == "audit":
-            self.stack.setCurrentIndex(10)
+            self.stack.setCurrentWidget(self.view_audit)
             self.header.set_title(
                 "Trilha de Auditoria & Conformidade",
                 "Rastreamento cronológico de acessos, alterações e operações do sistema",
             )
             load_screen(self.view_audit, self.view_audit.refresh)
         elif key == "users":
-            self.stack.setCurrentIndex(11)
+            self.stack.setCurrentWidget(self.view_users)
             self.header.set_title(
                 "Controle de Operadores & Acesso",
                 "Gestão de usuários, papéis, regras de permissão e senhas",
             )
             load_screen(self.view_users, self.view_users.refresh)
         elif key == "sync":
-            self.stack.setCurrentIndex(12)
+            self.stack.setCurrentWidget(self.view_sync)
             self.header.set_title(
                 "Sincronização Local & Conflitos",
                 "Envio e recebimento de dados entre dispositivos",
@@ -766,13 +766,22 @@ class MainWindow(QMainWindow):
             )
 
     def closeEvent(self, event) -> None:
-        """Impede o encerramento da aplicação enquanto uma restauração estiver em andamento."""
+        """Impede o encerramento enquanto uma restauração ou uma cópia estiver em andamento."""
         if hasattr(self, "view_backup") and self.view_backup.is_restore_in_progress():
             QMessageBox.warning(
                 self,
                 "Restauração em Andamento",
                 f"Não é possível fechar a {config.app_name} enquanto a restauração da base de dados estiver em execução.\n"
                 "Aguarde a conclusão da operação.",
+            )
+            event.ignore()
+            return
+        if hasattr(self, "view_backup") and self.view_backup.is_backup_in_progress():
+            QMessageBox.warning(
+                self,
+                "Cópia de Segurança em Andamento",
+                f"A cópia de segurança ainda está sendo gravada. Se o {config.app_name} fechar agora, ela não "
+                "fica pronta.\nAguarde a conclusão e feche de novo.",
             )
             event.ignore()
             return

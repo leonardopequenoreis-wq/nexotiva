@@ -162,12 +162,12 @@ class FinanceService:
         return transaction
 
     def record_transaction(
-        self, dto: TransactionCreateDTO, user: str = "administrador"
+        self, dto: TransactionCreateDTO
     ) -> TransactionDTO:
         """Registra uma nova receita (entrada) ou despesa (saída)."""
         SessionContext.require_permission(Permission.FINANCE_WRITE)
 
-        operator_name = SessionContext.get_current_username() if SessionContext.is_authenticated() else user
+        operator_name = SessionContext.get_current_username()
         operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
 
         transaction = self._validated_transaction(dto, operator_name)
@@ -273,12 +273,11 @@ class FinanceService:
         self,
         tx_id: str,
         member_id: str | None,
-        user: str = "administrador",
     ) -> TransactionDTO:
         """Vincula ou desvincula um cooperado em um lançamento financeiro existente."""
         SessionContext.require_permission(Permission.FINANCE_WRITE)
 
-        operator_name = SessionContext.get_current_username() if SessionContext.is_authenticated() else user
+        operator_name = SessionContext.get_current_username()
         operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
 
         tx = self.finance_repo.get_transaction_by_id(tx_id)
@@ -341,6 +340,11 @@ class FinanceService:
             session.rollback()
             raise
         return self._to_dto(saved)
+
+    def oldest_transaction_date(self) -> date | None:
+        """Dia do registro mais antigo, para o filtro de anos alcançar todo o histórico."""
+        SessionContext.require_permission(Permission.FINANCE_READ)
+        return self.finance_repo.oldest_transaction_date()
 
     def list_transactions(
         self,
@@ -424,12 +428,12 @@ class FinanceService:
         ]
 
     def create_category(
-        self, name: str, category_type: TransactionType, user: str = "administrador"
+        self, name: str, category_type: TransactionType
     ) -> CategoryDTO:
         """Cria uma nova categoria de lançamento."""
         SessionContext.require_permission(Permission.FINANCE_WRITE)
 
-        operator_name = SessionContext.get_current_username() if SessionContext.is_authenticated() else user
+        operator_name = SessionContext.get_current_username()
         operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
 
         category = FinancialCategory(

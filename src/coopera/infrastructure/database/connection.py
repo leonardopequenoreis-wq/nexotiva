@@ -180,7 +180,7 @@ class CrossProcessDatabaseLock:
             if time.monotonic() >= deadline:
                 mode = "exclusiva de manutenção" if self.exclusive else "de escrita"
                 raise DatabaseUnderMaintenanceError(
-                    f"Operação {mode} rejeitada: outra instância do COOPERA mantém lock ativo sobre o banco."
+                    f"Operação {mode} rejeitada: outra janela do Nexotiva mantém lock ativo sobre o banco."
                 )
             time.sleep(poll_interval)
 

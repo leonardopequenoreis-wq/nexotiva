@@ -959,7 +959,7 @@ def test_rep02_f_coexistencia_unidades_heterogeneas_e_sem_avaliacao(
     - Econômico (preservação REP-01):
       - Card 'VALOR ECONÔMICO CONHECIDO (PARCIAL)'.
       - Total conhecido correto: 'R$ 300,00' (100.00 + 200.00).
-      - Indica '1 registro sem avaliação econômica pendente'.
+      - Indica '1 registro sem avaliação econômica'.
       - Linha do registro não avaliado exibe 'Não informado' e '—'.
     """
     mock_renderer = MockHeadlessPdfRenderer()

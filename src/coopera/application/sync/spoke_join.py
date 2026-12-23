@@ -810,7 +810,7 @@ def read_join_package(package_path: Path | str) -> tuple[dict[str, Any], bytes]:
             for info in infos:
                 _validate_zip_member_name(info.filename)
             if sorted(names) != sorted({"manifest.json", JOIN_PAYLOAD_FILENAME}) or len(names) != 2:
-                raise ValidationError("Arquivo não é um pacote de adesão do COOPERA.")
+                raise ValidationError("Arquivo não é um pacote de adesão do Nexotiva.")
             if sum(info.file_size for info in infos) > MAX_PACKAGE_UNCOMPRESSED_BYTES:
                 raise ValidationError("Pacote de adesão excede o limite de tamanho.")
             manifest_raw = _read_zip_member_bounded(zf, "manifest.json", MAX_MANIFEST_BYTES)
@@ -928,7 +928,7 @@ class SpokeJoinImporter:
                 manifest.get("format_version") == LEGACY_JOIN_FORMAT_VERSION):
             raise ValidationError(LEGACY_PLAINTEXT_MESSAGE)
         if manifest.get("package_kind") != JOIN_PACKAGE_KIND or manifest.get("format_version") != JOIN_FORMAT_VERSION:
-            raise ValidationError("Arquivo não é um pacote de adesão do COOPERA em formato suportado.")
+            raise ValidationError("Arquivo não é um pacote de adesão do Nexotiva em formato suportado.")
         kdf = manifest.get("kdf")
         if not isinstance(kdf, dict) or {k: kdf.get(k) for k in KDF_PARAMS} != KDF_PARAMS:
             raise ValidationError("Pacote de adesão com parâmetros de proteção não suportados.")

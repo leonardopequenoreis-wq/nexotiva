@@ -8,12 +8,22 @@ import os
 import re
 from pathlib import Path
 
-from PySide6.QtCore import QMarginsF, QRectF, Qt, QUrl
-from PySide6.QtGui import QImage, QPageLayout, QPageSize, QPainter, QPdfWriter, QTextDocument
+from PySide6.QtCore import QMarginsF, QRectF, QSizeF, Qt, QUrl
+from PySide6.QtGui import (
+    QImage,
+    QPageLayout,
+    QPageSize,
+    QPainter,
+    QPdfWriter,
+    QTextBlock,
+    QTextCursor,
+    QTextDocument,
+    QTextFormat,
+)
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QApplication
 
-from coopera.application.ports.pdf_renderer import PdfRendererProtocol
+from coopera.application.ports.pdf_renderer import KEEP_TOGETHER_ANCHOR, PdfRendererProtocol
 from coopera.config import config
 from coopera.presentation.components.brand_logo import get_brand_asset_path
 from coopera.utils.atomic_io import replace_export_file, safe_create_temp_file
@@ -46,6 +56,50 @@ def _render_brand_logo_image() -> QImage | None:
     renderer.render(painter, QRectF(0, 0, width, height))
     painter.end()
     return image
+
+
+def _keep_together_block(doc: QTextDocument) -> QTextBlock | None:
+    """Primeiro bloco marcado com ``KEEP_TOGETHER_ANCHOR``: dele até o fim, tudo fica na mesma página."""
+    block = doc.begin()
+    while block.isValid():
+        if any(KEEP_TOGETHER_ANCHOR in f.format.anchorNames() for f in block.textFormats()):
+            return block
+        block = block.next()
+    return None
+
+
+def _keep_last_block_on_one_page(doc: QTextDocument, writer: QPdfWriter) -> None:
+    """Passa as assinaturas inteiras para a página seguinte quando elas partiriam no meio (R12).
+
+    O Qt ignora ``page-break-inside: avoid``. Por isso o documento é medido antes, do mesmo jeito
+    que ``QTextDocument.print_`` o mede: tamanho da página do PDF e margem de 2 cm.
+    """
+    if _keep_together_block(doc) is None:
+        return
+    probe = doc.clone()
+    try:
+        layout = probe.documentLayout()
+        layout.setPaintDevice(writer)
+        frame = probe.rootFrame().frameFormat()
+        # Na resolução da tela: o layout do Qt converte a margem para a do PDF sozinho.
+        frame.setMargin(int(2 / 2.54 * QApplication.primaryScreen().logicalDotsPerInchY()))
+        probe.rootFrame().setFrameFormat(frame)
+        height = writer.height()
+        probe.setPageSize(QSizeF(writer.width(), height))
+        block = _keep_together_block(probe)
+        pages = set()
+        while block is not None and block.isValid():
+            # Linha a linha: um parágrafo de duas linhas também pode partir.
+            top, lines = layout.blockBoundingRect(block).top(), block.layout()
+            pages.update(int((top + lines.lineAt(i).y()) // height) for i in range(lines.lineCount()))
+            block = block.next()
+    finally:
+        probe.deleteLater()
+    if len(pages) > 1:
+        cursor = QTextCursor(_keep_together_block(doc))
+        fmt = cursor.blockFormat()
+        fmt.setPageBreakPolicy(QTextFormat.PageBreakFlag.PageBreak_AlwaysBefore)
+        cursor.setBlockFormat(fmt)
 
 
 class SafeTextDocument(QTextDocument):
@@ -93,7 +147,8 @@ class PySidePdfRenderer(PdfRendererProtocol):
                     f"</div>"
                 )
                 render_html = render_html.replace("<!-- NEXOTIVA_LOGO -->", logo_tag, 1)
-        doc.setHtml(render_html)
+        # R12: sem isto, a coluna estreita punha "R$" numa linha e o valor na outra.
+        doc.setHtml(render_html.replace("R$ ", "R$&nbsp;"))
 
         resolved_title = (title or _extract_html_title(html_content)).strip()
         resolved_creator = (
@@ -114,6 +169,7 @@ class PySidePdfRenderer(PdfRendererProtocol):
             )
             writer.setPageLayout(layout)
 
+            _keep_last_block_on_one_page(doc, writer)
             doc.print_(writer)
             del writer
             replace_export_file(tmp_name, path)

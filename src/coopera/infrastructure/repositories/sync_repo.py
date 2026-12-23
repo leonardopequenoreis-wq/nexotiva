@@ -236,23 +236,10 @@ class SyncEventRepository(BaseRepository):
         models = self.session.execute(stmt).scalars().all()
         return [self._to_contract(m) for m in models]
 
-    def get_event_by_id(self, event_id: str) -> SyncEvent | None:
-        """Busca evento pelo identificador único de replicação."""
-        stmt = select(SyncEventModel).where(SyncEventModel.event_id == event_id)
-        model = self.session.execute(stmt).scalar_one_or_none()
-        return self._to_contract(model) if model else None
-
     def get_last_sequence(self, source_device_id: str | None = None) -> int:
         """Retorna o maior sequence registrado para o dispositivo."""
         dev_id = source_device_id or config.sync.device_id
         stmt = select(func.coalesce(func.max(SyncEventModel.sequence), 0)).where(
             SyncEventModel.source_device_id == dev_id
         )
-        return self.session.execute(stmt).scalar_one()
-
-    def count_events(self, source_device_id: str | None = None) -> int:
-        """Retorna a contagem total de eventos registrados na outbox."""
-        stmt = select(func.count(SyncEventModel.event_id))
-        if source_device_id:
-            stmt = stmt.where(SyncEventModel.source_device_id == source_device_id)
         return self.session.execute(stmt).scalar_one()

@@ -308,7 +308,7 @@ class SalesView(QWidget):
             "Comprador",
             "Itens",
             "Total (R$)",
-            "Status",
+            "Situação",
             "Pagamento",
         ])
         configure_responsive_table(
