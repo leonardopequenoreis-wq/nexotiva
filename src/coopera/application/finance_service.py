@@ -291,7 +291,22 @@ class FinanceService:
             )
 
         normalized_member_id = (member_id or "").strip() or None
-        if normalized_member_id is not None:
+        if normalized_member_id == tx.member_id:
+            return self._to_dto(tx)
+        known, title_member_id = self.finance_repo.title_member_of_transaction(tx.id)
+        restoring = title_member_id is not None and normalized_member_id == title_member_id
+        if not known and self.finance_repo.origin_of_transaction(tx.id) == "TITLE":
+            raise ValidationError(
+                "Pela descrição, este lançamento veio da baixa de um título que não está nesta estação. Corrija na "
+                "estação que fez a baixa."
+            )
+        if title_member_id is not None and not restoring:
+            # R22 (23/12/2026): o pagamento passava para outra pessoa, e o título continuava no nome certo.
+            raise ValidationError(
+                "Este lançamento veio da baixa de um título, e o cooperado é o do título. Se o título saiu no nome "
+                "errado, estorne a baixa e cancele o título em Financeiro, na aba Títulos."
+            )
+        if normalized_member_id is not None and not restoring:
             member = self.member_repo.get_by_id(normalized_member_id)
             if not member:
                 raise EntityNotFoundError(f"Cooperado com ID {normalized_member_id} não encontrado.")

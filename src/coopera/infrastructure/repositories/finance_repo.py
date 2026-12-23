@@ -25,6 +25,7 @@ from coopera.domain.value_objects import (
 from coopera.infrastructure.database.models import (
     BankStatementEntryModel,
     FinancialCategoryModel,
+    FinancialTitleModel,
     FinancialTitleSettlementModel,
     FinancialTransactionModel,
     ProductionCostModel,
@@ -410,6 +411,19 @@ class FinanceRepository(BaseRepository):
         if _SALE_IN_NOTES.search(notes or ""):
             return "SALE"
         return "TITLE" if (description or "").startswith(TITLE_ENTRY_PREFIXES) else None
+
+    def title_member_of_transaction(self, tx_id: str) -> tuple[bool, str | None]:
+        """Se o lançamento nasceu de um título desta estação, e de qual cooperado é o título."""
+        row = self.session.execute(
+            select(FinancialTitleModel.member_id)
+            .join(FinancialTitleSettlementModel, FinancialTitleSettlementModel.title_id == FinancialTitleModel.id)
+            .where(
+                FinancialTitleSettlementModel.financial_transaction_id == tx_id,
+                FinancialTitleSettlementModel.deleted_at.is_(None),
+            )
+            .limit(1)
+        ).first()
+        return row is not None, row[0] if row else None
 
     def list_transactions(
         self,

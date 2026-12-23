@@ -181,9 +181,9 @@ def test_statement_separates_harvest_from_delivery_and_shows_the_balance(coop, t
     text = renderer.text
     assert "COLHEITAS (1) 40,00 kg" in text and "1. Colheitas Registradas" in text
     assert "ENTREGAS (" not in text and "Entregas de Produção" not in text
-    # Só a entrega do período aparece na lista, com 5 liberados e 15,125 guardados.
-    assert text.count("20,125 kg") == 1 and "30,00 kg" not in text
-    assert f"{recent.id[:8].upper()} 20,125 kg 5,00 kg 15,125 kg" in text
+    # Só a entrega do período aparece na lista: 20,125 trazidos e aceitos, nada recusado, 5 liberados e 15,125 guardados.
+    assert text.count("20,125 kg") == 2 and "30,00 kg" not in text
+    assert f"{recent.id[:8].upper()} 20,125 kg 0,00 kg 20,125 kg 5,00 kg 15,125 kg" in text
     # O saldo de hoje não depende do período do extrato.
     assert f"em {TODAY:%d/%m/%Y}, somando todas as entregas: Castanha: 15,125 kg" in text
 
@@ -192,7 +192,7 @@ def test_statement_says_when_nothing_is_kept(coop, tmp_path):
     renderer = _Renderer()
     ReportService(pdf_renderer=renderer).generate_member_statement_pdf(coop.member, None, None, tmp_path / "e.pdf")
     assert "Nenhuma colheita registrada neste período." in renderer.text
-    assert "Nenhuma entrega aceita neste período." in renderer.text
+    assert "Nenhuma entrega conferida neste período." in renderer.text
     assert "somando todas as entregas: nenhum produto." in renderer.text
 
 

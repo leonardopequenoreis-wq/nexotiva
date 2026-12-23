@@ -1027,9 +1027,9 @@ class ContributionService:
                         "pending": ZERO,
                     },
                 )
-                bucket["count"] += 1
-                bucket["base"] = (bucket["base"] + base).quantize(Decimal("0.01"))
-                if a.status != ContributionAssessmentStatus.CANCELLED.value:
+                if a.status != ContributionAssessmentStatus.CANCELLED.value:  # R8: a base cancelada também não conta
+                    bucket["count"] += 1
+                    bucket["base"] = (bucket["base"] + base).quantize(Decimal("0.01"))
                     bucket["computed"] = (bucket["computed"] + amt).quantize(Decimal("0.01"))
                 if a.status in {
                     ContributionAssessmentStatus.RETAINED.value,
@@ -1056,6 +1056,7 @@ class ContributionService:
                     total_pending_amount=v["pending"],
                 )
                 for k, v in sorted(grouped.items(), key=lambda item: (item[0][0], item[0][1]))
+                if v["count"]
             ]
 
             cat_map = {
@@ -1288,6 +1289,47 @@ def assess_in_session(
             "computed_amount": str(computed),
             "status": row.status,
             "modality": row.modality,
+        },
+        session=s,
+    )
+    return row
+
+
+def copy_assessment_with_base(
+    s: Session,
+    source: ContributionAssessmentModel,
+    base: Decimal,
+    *,
+    command_id: str,
+    notes: str,
+    audit_repo: AuditRepository,
+    operator_name: str | None,
+    operator_id: str | None,
+) -> ContributionAssessmentModel:
+    """Nova apuração com outra base e a mesma regra gravada na anterior, que fica cancelada."""
+    now = utc_now()
+    values = {column.key: getattr(source, column.key) for column in ContributionAssessmentModel.__table__.columns}
+    values |= {
+        "id": str(uuid4()), "created_at": now, "updated_at": now, "version": 1, "command_id": command_id,
+        "sync_status": SyncStatus.LOCAL_ONLY.value, "base_amount": base,
+        "computed_amount": compute_contribution(base, source.applied_rate_percent),
+        "status": ContributionAssessmentStatus.CALCULATED.value, "title_id": None, "notes": notes,
+    }
+    row = ContributionAssessmentModel(**values)
+    s.add(row)
+    s.flush()
+    audit_repo.log(
+        action=AuditAction.CREATE,
+        entity_name="ContributionAssessment",
+        entity_id=row.id,
+        user=operator_name,
+        user_id=operator_id,
+        details={
+            "applied_rate_percent": None if row.applied_rate_percent is None else str(row.applied_rate_percent),
+            "computed_amount": str(row.computed_amount),
+            "status": row.status,
+            "modality": row.modality,
+            "sale_delivery_id": row.operation_id,
         },
         session=s,
     )

@@ -13,17 +13,21 @@ dívida, não o dono nem o lugar do produto. Por isso o limite é sempre o que e
 
 from collections import defaultdict
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
+from fractions import Fraction
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from coopera.domain.value_objects import CustodyAuthorizationStatus, SaleStatus
+from coopera.application.contract_fulfillment_service import left_with_buyer
+from coopera.domain.value_objects import CustodyAuthorizationStatus, SaleDeliveryType, SaleStatus
 from coopera.infrastructure.database.models import (
+    AuditLogModel,
     BuyerModel,
     CustodyAuthorizationModel,
     PriceFixationModel,
+    SaleDeliveryModel,
     SaleItemMemberOriginModel,
     SaleItemModel,
     SaleModel,
@@ -155,3 +159,93 @@ def sales_using_release(session: Session, authorization_id: str) -> list[tuple[d
         .distinct()
     )
     return [(row.sale_date, row.name or "comprador não encontrado") for row in rows]
+
+
+@dataclass(frozen=True)
+class AcceptedShares:
+    """O que o comprador aceitou e não devolveu num item de venda, repartido pelas origens.
+
+    Frações exatas: devoluções seguidas não acumulam arredondamento. Só o valor final é arredondado.
+    """
+
+    left: dict[str, Fraction]  # por entrega com aceite
+    charged: dict[tuple[str, str], Fraction]  # por (entrega com aceite, origem)
+    peak: dict[str, Fraction]  # por origem, o máximo que ela já ocupou
+
+
+def last_logged_at(session: Session, delivery: SaleDeliveryModel) -> datetime:
+    """Momento do aceite que vale: o último registro da entrega na trilha.
+
+    ``updated_at`` não serve: o destino da recusa também o muda.
+    """
+    logged = session.execute(
+        select(func.max(AuditLogModel.timestamp)).where(
+            AuditLogModel.entity_name == "SaleDelivery", AuditLogModel.entity_id == delivery.id
+        )
+    ).scalar_one_or_none()
+    return logged or delivery.updated_at
+
+
+def accepted_shares(
+    session: Session, item: SaleItemModel, origins: list[SaleItemMemberOriginModel], *, accepting: str | None = None
+) -> AcceptedShares:
+    """Refaz a história do item, evento por evento, na ordem dos aceites.
+
+    - Aceite: completa as origens na ordem de registro; o que passar delas fica sem origem.
+    - Devolução (D1, 23/12/2026): reduz tudo na mesma proporção. Fator = (com o comprador - devolvido) /
+      com o comprador. O próximo aceite repõe primeiro o que a devolução tirou.
+
+    ``accepting``: entrega cujo aceite está sendo gravado agora, ainda sem registro na trilha.
+    """
+    lanes = []  # a parte da origem sem produto liberado ocupa o lugar dela, mas não gera contribuição
+    for origin in origins:
+        covered = origin_balance(session, origin.member_id, item.product_id).covered(origin.id)
+        lanes += [(origin.id, True, Fraction(covered)), (origin.id, False, Fraction(_q3(origin.quantity) - covered))]
+    rows = list(
+        session.execute(
+            select(SaleDeliveryModel).where(
+                SaleDeliveryModel.sale_item_id == item.id, SaleDeliveryModel.deleted_at.is_(None)
+            )
+        ).scalars()
+    )
+    returns = sorted(
+        (row for row in rows if row.delivery_type == SaleDeliveryType.RETURN.value), key=lambda r: (r.created_at, r.id)
+    )
+    deliveries = [row for row in rows if row.delivery_type == SaleDeliveryType.DELIVERY.value]
+    stage = {row.id: sum(1 for back in returns if back.created_at < row.created_at) for row in deliveries}
+    when = {row.id: (row.id == accepting, last_logged_at(session, row)) for row in deliveries}
+    # Só se devolve o que já foi aceito. Por isso, a entrega anterior a uma devolução conta mesmo quando o
+    # aceite dela está desfeito: ele só pode ser refeito com a mesma quantidade.
+    counted = [row for row in deliveries if row.accepted_quantity is not None or stage[row.id] < len(returns)]
+    counted.sort(key=lambda row: (stage[row.id], row.accepted_quantity is None, when[row.id], row.id))
+
+    left: dict[str, Fraction] = {}
+    parts: dict[tuple[str, int], Fraction] = {}
+    peak: dict[str, Fraction] = defaultdict(Fraction)
+    for number in range(len(returns) + 1):
+        for row in (row for row in counted if stage[row.id] == number):
+            remaining = left[row.id] = Fraction(left_with_buyer(session, row))
+            for index, (_, _, size) in enumerate(lanes):
+                held = sum((share for (_, lane), share in parts.items() if lane == index), Fraction(0))
+                taken = min(remaining, size - held)
+                if taken > 0:
+                    parts[row.id, index] = taken
+                    remaining -= taken
+            for origin in origins:
+                held = sum((share for (_, lane), share in parts.items() if lanes[lane][0] == origin.id), Fraction(0))
+                peak[origin.id] = max(peak[origin.id], held)
+        with_buyer = sum(left.values(), Fraction(0))
+        if number < len(returns) and with_buyer > 0:
+            factor = max(Fraction(0), 1 - Fraction(_q3(returns[number].quantity)) / with_buyer)
+            left = {key: value * factor for key, value in left.items()}
+            parts = {key: value * factor for key, value in parts.items()}
+    accepted = {row.id for row in deliveries if row.accepted_quantity is not None}
+    return AcceptedShares(
+        left={key: value for key, value in left.items() if key in accepted},
+        charged={
+            (delivery_id, lanes[lane][0]): share
+            for (delivery_id, lane), share in parts.items()
+            if delivery_id in accepted and lanes[lane][1]
+        },
+        peak=dict(peak),
+    )

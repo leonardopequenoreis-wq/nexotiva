@@ -718,6 +718,8 @@ class InventoryMovementDTO:
 
     @property
     def movement_type_label(self) -> str:
+        if self.reference_type == "CUSTODY_AUTHORIZATION_REVOKE":  # R10: mesmo tipo da liberação, sentido contrário
+            return f"Revogação de Liberação ({'Saída Próprio' if self.is_exit else 'Volta à Custódia'})"
         return code_labels.label(code_labels.MOVEMENT_TYPE_LABELS, self.movement_type)
 
     @property
