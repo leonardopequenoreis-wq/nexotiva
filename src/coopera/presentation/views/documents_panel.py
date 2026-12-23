@@ -12,7 +12,6 @@ from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
-    QDateEdit,
     QDialog,
     QFormLayout,
     QHBoxLayout,
@@ -33,6 +32,7 @@ from coopera.domain.device_identity import domain_error_title
 from coopera.domain.exceptions import CooperaDomainError
 from coopera.domain.value_objects import DocumentEntityType, DocumentStatus, Permission
 from coopera.presentation.components.action_state import set_action_state
+from coopera.presentation.components.date_field import DateField, dates_are_valid
 from coopera.presentation.components.responsive_layout import (
     keep_rows_visible,
     scrollable_page_layout,
@@ -290,12 +290,10 @@ class DocumentsPanel(QWidget):
 
         chk_exp = QCheckBox("Possui data de validade")
         chk_exp.setAccessibleName("Possui data de validade")
-        dt_exp = QDateEdit(QDate.currentDate().addMonths(6))
+        dt_exp = DateField(QDate.currentDate().addMonths(6))
         dt_exp.setAccessibleName("Data de validade do documento")
         if dt_exp.lineEdit() is not None:
             dt_exp.lineEdit().setAccessibleName("Data de validade do documento")
-        dt_exp.setCalendarPopup(True)
-        dt_exp.setDisplayFormat("dd/MM/yyyy")
         dt_exp.setEnabled(False)
         chk_exp.toggled.connect(dt_exp.setEnabled)
         form.addRow(chk_exp, dt_exp)
@@ -339,6 +337,8 @@ class DocumentsPanel(QWidget):
                 ed_title.setFocus()
                 return
 
+            if not dates_are_valid(dlg, dt_exp):
+                return
             qexp = dt_exp.date()
             expires_on = date(qexp.year(), qexp.month(), qexp.day()) if chk_exp.isChecked() else None
             try:

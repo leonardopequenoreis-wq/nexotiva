@@ -10,7 +10,6 @@ from PySide6.QtCore import QDate, Qt
 from PySide6.QtWidgets import (
     QButtonGroup,
     QComboBox,
-    QDateEdit,
     QDialog,
     QFormLayout,
     QHBoxLayout,
@@ -27,6 +26,7 @@ from coopera.application import code_labels
 from coopera.application.dtos import CategoryDTO, MemberDTO, TransactionCreateDTO, TransactionDTO
 from coopera.domain.value_objects import PaymentMethod, TransactionType
 from coopera.presentation.components.correction import reason_field
+from coopera.presentation.components.date_field import DateField, dates_are_valid
 from coopera.presentation.components.money_date import guard_money_date
 from coopera.presentation.components.responsive_layout import make_dialog_scrollable
 from coopera.presentation.components.searchable_combo import (
@@ -88,11 +88,9 @@ class TransactionDialog(QDialog):
         form_layout.addRow("Tipo de Operação *:", type_box)
 
         # Data
-        self.date_input = QDateEdit()
+        self.date_input = DateField()
         self.date_input.setAccessibleName("Data do Movimento")
-        self.date_input.setCalendarPopup(True)
         self.date_input.setDate(QDate.currentDate())
-        self.date_input.setDisplayFormat("dd/MM/yyyy")
         form_layout.addRow("Data do Movimento *:", self.date_input)
         # R5-06: sem data futura; aviso se cair num mês anterior.
         self.lbl_date_warning = guard_money_date(self.date_input)
@@ -291,9 +289,12 @@ class TransactionDialog(QDialog):
                 QMessageBox.warning(self, "Atenção", "O valor deve ser maior que zero.")
                 self.amount_input.setFocus()
                 return
-        except ValueError:
-            QMessageBox.warning(self, "Atenção", "Valor monetário inválido. Use números e vírgula/ponto.")
+        except ValueError as exc:
+            QMessageBox.warning(self, "Atenção", str(exc))
             self.amount_input.setFocus()
+            return
+
+        if not dates_are_valid(self, self.date_input):
             return
 
         if self.transaction is not None and not self.reason_input.text().strip():

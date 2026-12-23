@@ -26,7 +26,7 @@ from coopera.application.session_context import SessionContext
 from coopera.application.sync.local_mutation_coordinator import LocalSyncMutationCoordinator
 from coopera.domain.entities import FinancialCategory, FinancialTransaction, utc_now
 from coopera.domain.exceptions import EntityNotFoundError, ValidationError
-from coopera.domain.money_dates import check_money_date
+from coopera.domain.money_dates import check_money_date, check_sensible_year
 from coopera.domain.value_objects import (
     AuditAction,
     CommercialModality,
@@ -327,6 +327,8 @@ class TitleService:
             raise ValidationError("O intervalo entre parcelas deve estar entre 0 e 365 dias.")
         if type(dto.issue_date) is not date or type(dto.first_due_date) is not date:
             raise ValidationError("Informe datas válidas de emissão e vencimento.")
+        check_money_date(dto.issue_date, date.today(), what="de emissão")
+        check_sensible_year(dto.first_due_date, what="de vencimento")  # vencimento futuro é normal
         if dto.first_due_date < dto.issue_date:  # D14
             raise ValidationError(
                 f"A data do vencimento ({dto.first_due_date.strftime('%d/%m/%Y')}) não pode ser anterior à data "

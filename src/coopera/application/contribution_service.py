@@ -36,6 +36,7 @@ from coopera.application.sync.local_mutation_coordinator import LocalSyncMutatio
 from coopera.application.title_service import RETENTION_REASON_PREFIX, TitleService
 from coopera.domain.entities import utc_now
 from coopera.domain.exceptions import EntityNotFoundError, ValidationError
+from coopera.domain.money_dates import check_sensible_year
 from coopera.domain.value_objects import (
     AuditAction,
     CommercialModality,
@@ -224,6 +225,7 @@ class ContributionService:
             raise ValidationError("O percentual de contribuição deve estar entre 0,00% e 100,00%.")
         if type(dto.effective_from) is not date:
             raise ValidationError("Informe uma data válida de início de vigência.")
+        check_sensible_year(dto.effective_from, what="de início de vigência")
         if dto.effective_to is not None:
             if type(dto.effective_to) is not date or dto.effective_to < dto.effective_from:
                 raise ValidationError("A data final de vigência deve ser igual ou posterior à inicial.")

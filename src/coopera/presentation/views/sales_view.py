@@ -11,7 +11,6 @@ from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
-    QDateEdit,
     QDialog,
     QFormLayout,
     QGridLayout,
@@ -47,6 +46,7 @@ from coopera.domain.exceptions import CooperaDomainError
 from coopera.domain.value_objects import PaymentMethod, PaymentStatus, Permission, SaleStatus
 from coopera.presentation.components.action_state import set_action_state
 from coopera.presentation.components.brand_logo import load_sidebar_icon
+from coopera.presentation.components.date_field import DateField, dates_are_valid
 from coopera.presentation.components.money_date import guard_money_date
 from coopera.presentation.components.responsive_layout import (
     keep_rows_visible,
@@ -643,11 +643,9 @@ class SalesView(QWidget):
         form = QFormLayout()
         form.setSpacing(10)
 
-        date_edit = QDateEdit()
+        date_edit = DateField()
         date_edit.setAccessibleName("Data do recebimento da venda")
-        date_edit.setCalendarPopup(True)
         date_edit.setDate(QDate.currentDate())
-        date_edit.setDisplayFormat("dd/MM/yyyy")
         lbl_date = QLabel("Data do Recebimento:")
         lbl_date.setBuddy(date_edit)
         form.addRow(lbl_date, date_edit)
@@ -713,6 +711,8 @@ class SalesView(QWidget):
         dlg_layout.addLayout(btn_row)
 
         while dialog.exec() == QDialog.DialogCode.Accepted:
+            if not dates_are_valid(self, date_edit):
+                continue
             qd = date_edit.date()
             pay_date = date(qd.year(), qd.month(), qd.day())
             raw_amount = amount_input.text().strip()
@@ -728,11 +728,11 @@ class SalesView(QWidget):
                 parsed_amount = parse_decimal(raw_amount)
                 if parsed_amount <= Decimal("0.00"):
                     raise ValueError("O valor recebido deve ser maior que zero.")
-            except ValueError:
+            except ValueError as exc:
                 QMessageBox.warning(
                     self,
                     "Valor inválido",
-                    "Informe um valor recebido válido maior que zero (ex.: 150,00).",
+                    f"{exc}\n\nInforme um valor recebido válido maior que zero (ex.: 150,00).",
                 )
                 amount_input.setFocus()
                 continue

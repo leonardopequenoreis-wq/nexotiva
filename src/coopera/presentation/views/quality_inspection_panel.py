@@ -12,7 +12,6 @@ from PySide6.QtCore import QDate
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QComboBox,
-    QDateEdit,
     QDialog,
     QFormLayout,
     QHBoxLayout,
@@ -35,6 +34,7 @@ from coopera.domain.device_identity import domain_error_title
 from coopera.domain.exceptions import CooperaDomainError
 from coopera.domain.value_objects import Permission, QualityVerdict
 from coopera.presentation.components.action_state import set_action_state
+from coopera.presentation.components.date_field import DateField, dates_are_valid
 from coopera.presentation.components.responsive_layout import (
     keep_rows_visible,
     make_dialog_scrollable,
@@ -47,7 +47,7 @@ from coopera.presentation.components.table_utils import (
 )
 from coopera.presentation.styles.palette import palette
 from coopera.utils.formatting import format_date
-from coopera.utils.validators import parse_decimal
+from coopera.utils.validators import parse_percent
 
 _VERDICT_LABELS = {
     "PENDING": "Aguardando",
@@ -83,10 +83,8 @@ class QualityInspectionDialog(QDialog):
             self.combo_p.addItem(p.name, p.id)
         form.addRow("Produto:", self.combo_p)
 
-        self.dt_insp = QDateEdit(QDate.currentDate())
+        self.dt_insp = DateField(QDate.currentDate())
         self.dt_insp.setAccessibleName("Data da inspeção de qualidade")
-        self.dt_insp.setCalendarPopup(True)
-        self.dt_insp.setDisplayFormat("dd/MM/yyyy")
         form.addRow("Data:", self.dt_insp)
 
         self.ed_lot = QLineEdit()
@@ -149,12 +147,12 @@ class QualityInspectionDialog(QDialog):
         if not raw:
             return True, None
         try:
-            value = parse_decimal(raw)
-        except ValueError:
+            value = parse_percent(raw)
+        except ValueError as exc:
             QMessageBox.warning(
                 self,
                 "Entrada Inválida",
-                f"Informe um percentual de {label} válido entre 0 e 100 (ex.: 11,50) ou deixe em branco.",
+                f"{exc}\n\nInforme um percentual de {label} válido entre 0 e 100 (ex.: 11,50) ou deixe em branco.",
             )
             field.setFocus()
             return False, None
@@ -176,6 +174,8 @@ class QualityInspectionDialog(QDialog):
         if not ok_imp:
             return
 
+        if not dates_are_valid(self, self.dt_insp):
+            return
         qd = self.dt_insp.date()
         try:
             self.quality_service.record_inspection(
@@ -314,8 +314,8 @@ class QualityInspectionPanel(QWidget):
             self.table.setItem(idx, 1, QTableWidgetItem(it.product_name))
             lot_cls = " · ".join(filter(None, [it.lot_code, it.grade_or_class])) or "—"
             self.table.setItem(idx, 2, QTableWidgetItem(lot_cls))
-            moist = f"{it.moisture_pct:.1f}%".replace(".", ",") if it.moisture_pct is not None else "—"
-            impur = f"{it.impurity_pct:.1f}%".replace(".", ",") if it.impurity_pct is not None else "—"
+            moist = f"{it.moisture_pct:.2f}%".replace(".", ",") if it.moisture_pct is not None else "—"
+            impur = f"{it.impurity_pct:.2f}%".replace(".", ",") if it.impurity_pct is not None else "—"
             self.table.setItem(idx, 3, QTableWidgetItem(moist))
             self.table.setItem(idx, 4, QTableWidgetItem(impur))
             self.table.setItem(idx, 5, QTableWidgetItem(it.inspector_name))

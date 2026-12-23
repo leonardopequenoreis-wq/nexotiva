@@ -14,7 +14,6 @@ from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
-    QDateEdit,
     QDialog,
     QFormLayout,
     QHBoxLayout,
@@ -44,6 +43,7 @@ from coopera.domain.device_identity import domain_error_title
 from coopera.domain.exceptions import CooperaDomainError
 from coopera.domain.value_objects import Permission, StockReservationStatus
 from coopera.presentation.components.action_state import set_action_state
+from coopera.presentation.components.date_field import DateField, dates_are_valid
 from coopera.presentation.components.empty_state import EmptyState
 from coopera.presentation.components.responsive_layout import (
     keep_rows_visible,
@@ -112,9 +112,7 @@ class StockReservationDialog(QDialog):
         self.has_exp_check.toggled.connect(lambda c: self.exp_date.setEnabled(c))
         form.addRow("", self.has_exp_check)
 
-        self.exp_date = QDateEdit(QDate.currentDate().addDays(15))
-        self.exp_date.setCalendarPopup(True)
-        self.exp_date.setDisplayFormat("dd/MM/yyyy")
+        self.exp_date = DateField(QDate.currentDate().addDays(15))
         self.exp_date.setEnabled(False)
         self.exp_date.setAccessibleName("Data de validade da reserva")
         form.addRow("Validade:", self.exp_date)
@@ -169,14 +167,17 @@ class StockReservationDialog(QDialog):
         try:
             qty = parse_quantity(qty_txt)
             if qty <= Decimal("0.000"):
-                raise ValueError("Quantidade deve ser maior que zero.")
-        except ValueError:
+                raise ValueError("A quantidade não pode ser zero nem negativa.")
+        except ValueError as exc:
             QMessageBox.warning(
                 self,
                 "Quantidade Inválida",
-                "Informe uma quantidade válida maior que zero (ex.: 30,000).",
+                f"{exc}\n\nInforme uma quantidade válida maior que zero (ex.: 30,000).",
             )
             self.qty_input.setFocus()
+            return
+
+        if not dates_are_valid(self, self.exp_date):
             return
 
         try:

@@ -6,7 +6,6 @@
 from PySide6.QtCore import QDate
 from PySide6.QtWidgets import (
     QComboBox,
-    QDateEdit,
     QFileDialog,
     QHBoxLayout,
     QLabel,
@@ -25,6 +24,7 @@ from coopera.application.session_context import SessionContext
 from coopera.domain.exceptions import CooperaDomainError
 from coopera.domain.value_objects import Permission
 from coopera.presentation.components.cash_chart import CashChart
+from coopera.presentation.components.date_field import DateField, dates_are_valid
 from coopera.presentation.components.export_paths import default_export_path
 from coopera.presentation.components.screen_feedback import reads_screen
 from coopera.presentation.components.table_utils import configure_responsive_table
@@ -65,14 +65,12 @@ class ManagementView(QWidget):
         layout = QVBoxLayout(self)
         controls = QHBoxLayout()
         today = QDate.currentDate()
-        self.start = QDateEdit(QDate(today.year(), 1, 1))
-        self.end = QDateEdit(today)
+        self.start = DateField(QDate(today.year(), 1, 1))
+        self.end = DateField(today)
         self.start.dateChanged.connect(self._period_changed)
         self.end.dateChanged.connect(self._period_changed)
         for label, field in (("Início do período", self.start), ("Fim do período", self.end)):
             field.setAccessibleName(label)
-            field.setCalendarPopup(True)
-            field.setDisplayFormat("dd/MM/yyyy")
             field.setDateRange(QDate(1900, 1, 1), QDate(9998, 12, 31))
             controls.addWidget(QLabel(label))
             controls.addWidget(field)
@@ -148,6 +146,8 @@ class ManagementView(QWidget):
 
     @reads_screen
     def refresh(self) -> None:
+        if not dates_are_valid(self, self.start, self.end):
+            return
         self.export_button.setEnabled(SessionContext.has_permission(Permission.REPORT_EXPORT))
         try:
             report = self.service.analyze(self.start.date().toPython(), self.end.date().toPython())

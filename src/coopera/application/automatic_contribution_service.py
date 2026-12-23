@@ -48,6 +48,7 @@ from coopera.application.session_context import SessionContext
 from coopera.application.sync.local_mutation_coordinator import LocalSyncMutationCoordinator
 from coopera.domain.entities import utc_now
 from coopera.domain.exceptions import EntityNotFoundError, ValidationError
+from coopera.domain.money_dates import check_money_date
 from coopera.domain.value_objects import (
     AuditAction,
     CommercialModality,
@@ -419,8 +420,7 @@ class AutomaticContributionService:
         cmd_id = (dto.command_id or "").strip()
         if not cmd_id:
             raise ValidationError("O identificador do comando da entrega é obrigatório.")
-        if type(dto.delivery_date) is not date:
-            raise ValidationError("Informe uma data válida para a entrega.")
+        check_money_date(dto.delivery_date, date.today(), what="da entrega")
         try:
             delivered = parse_quantity(dto.delivered_quantity)
             accepted = parse_quantity(dto.accepted_quantity)

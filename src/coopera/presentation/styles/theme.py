@@ -277,6 +277,11 @@ def get_application_stylesheet(theme: ThemeSpec = ACTIVE_THEME) -> str:
         border: 2px solid {c.border_focus};
     }}
 
+    /* Data que o programa não entendeu: borda de aviso até ser corrigida (DateField). */
+    QDateEdit[invalidDate="true"] {{
+        border: 2px solid {c.expense_red};
+    }}
+
     QLineEdit:disabled, QDateEdit:disabled, QComboBox:disabled, QTextEdit:disabled {{
         background-color: {c.bg_main};
         color: {c.text_muted};

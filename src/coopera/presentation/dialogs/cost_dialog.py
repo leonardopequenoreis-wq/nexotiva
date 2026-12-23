@@ -3,12 +3,10 @@
 
 """Diálogo para lançamento e edição de custos de produção."""
 
-from datetime import date
 
 from PySide6.QtCore import QDate
 from PySide6.QtWidgets import (
     QComboBox,
-    QDateEdit,
     QDialog,
     QFormLayout,
     QHBoxLayout,
@@ -27,6 +25,7 @@ from coopera.application.dtos import (
     ProductionCostUpdateDTO,
 )
 from coopera.domain.value_objects import AllocationMethod, CostCategory
+from coopera.presentation.components.date_field import DateField, dates_are_valid
 from coopera.presentation.components.responsive_layout import make_dialog_scrollable
 from coopera.presentation.components.searchable_combo import (
     configure_searchable_combo,
@@ -129,11 +128,9 @@ class CostDialog(QDialog):
         form.addRow("Valor (R$) *:", self.amount_input)
 
         # Data
-        self.date_input = QDateEdit()
+        self.date_input = DateField()
         self.date_input.setAccessibleName("Data do Custo")
-        self.date_input.setCalendarPopup(True)
         self.date_input.setDate(QDate.currentDate())
-        self.date_input.setDisplayFormat("dd/MM/yyyy")
         form.addRow("Data do Custo *:", self.date_input)
 
         # Observações
@@ -215,8 +212,11 @@ class CostDialog(QDialog):
             self.allocation_combo.setCurrentIndex(idx)
         if dto.product_id:
             idx = self.product_combo.findData(dto.product_id)
-            if idx >= 0:
-                self.product_combo.setCurrentIndex(idx)
+            if idx < 0:
+                # Produto já inativado: continua na lista só deste custo, para ele poder ser corrigido (M4).
+                self.product_combo.addItem(f"{dto.product_name or 'Produto'} (inativo)", dto.product_id)
+                idx = self.product_combo.count() - 1
+            self.product_combo.setCurrentIndex(idx)
         self.description_input.setText(dto.description)
         self.amount_input.setText(str(dto.amount).replace(".", ","))
         q_date = QDate(dto.cost_date.year, dto.cost_date.month, dto.cost_date.day)
@@ -235,7 +235,6 @@ class CostDialog(QDialog):
         allocation = AllocationMethod(self.allocation_combo.currentData())
         description = self.description_input.text().strip()
         amount_raw = self.amount_input.text().strip()
-        q_date = self.date_input.date()
         notes = self.notes_input.toPlainText().strip() or None
 
         # Produto
@@ -253,10 +252,9 @@ class CostDialog(QDialog):
             return
         try:
             amount = parse_decimal(amount_raw)
-        except Exception:
-            QMessageBox.warning(
-                self, "Valor inválido", "O valor informado não é um número válido.\nExemplo: 150,00"
-            )
+        except ValueError as exc:
+            QMessageBox.warning(self, "Valor inválido", str(exc))
+            self.amount_input.setFocus()
             return
         if amount <= 0:
             QMessageBox.warning(self, "Valor inválido", "O valor deve ser maior que zero.")
@@ -269,7 +267,9 @@ class CostDialog(QDialog):
             )
             return
 
-        cost_date = date(q_date.year(), q_date.month(), q_date.day())
+        if not dates_are_valid(self, self.date_input):
+            return
+        cost_date = self.date_input.date().toPython()
 
         if self._editing:
             self.result_update = ProductionCostUpdateDTO(

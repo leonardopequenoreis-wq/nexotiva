@@ -10,7 +10,6 @@ from PySide6.QtCore import QDate, QModelIndex, QSortFilterProxyModel, Qt
 from PySide6.QtWidgets import (
     QComboBox,
     QCompleter,
-    QDateEdit,
     QDialog,
     QFormLayout,
     QHBoxLayout,
@@ -29,6 +28,7 @@ from coopera.application.dtos import (
     ProductionRecordDTO,
 )
 from coopera.presentation.components.correction import reason_field
+from coopera.presentation.components.date_field import DateField, dates_are_valid
 from coopera.presentation.components.responsive_layout import make_dialog_scrollable
 from coopera.presentation.styles.palette import palette
 from coopera.utils.formatting import format_currency, format_quantity
@@ -145,11 +145,9 @@ class ProductionDialog(QDialog):
         form_layout.addRow("Produto Colhido *:", self.product_combo)
 
         # Data
-        self.date_input = QDateEdit()
+        self.date_input = DateField()
         self.date_input.setAccessibleName("Data da Colheita")
-        self.date_input.setCalendarPopup(True)
         self.date_input.setDate(QDate.currentDate())
-        self.date_input.setDisplayFormat("dd/MM/yyyy")
         form_layout.addRow("Data da Colheita *:", self.date_input)
 
         # Quantidade e Unidade em linha horizontal
@@ -358,8 +356,8 @@ class ProductionDialog(QDialog):
                 QMessageBox.warning(self, "Atenção", "A quantidade deve ser maior que zero.")
                 self.quantity_input.setFocus()
                 return
-        except ValueError:
-            QMessageBox.warning(self, "Atenção", "Quantidade inválida. Digite um número válido.")
+        except ValueError as exc:
+            QMessageBox.warning(self, "Atenção", str(exc))
             self.quantity_input.setFocus()
             return
 
@@ -374,12 +372,12 @@ class ProductionDialog(QDialog):
             try:
                 price = parse_decimal(price_str)
                 if price < Decimal("0.00"):
-                    raise ValueError("Preço negativo")
-            except ValueError:
+                    raise ValueError("O preço não pode ser negativo.")
+            except ValueError as exc:
                 QMessageBox.warning(
                     self,
                     "Preço Inválido",
-                    "Informe um preço unitário válido maior ou igual a zero (ex.: 5,50) ou deixe o campo em branco.",
+                    f"{exc}\n\nInforme um preço unitário válido maior ou igual a zero (ex.: 5,50) ou deixe o campo em branco.",
                 )
                 self.price_input.setFocus()
                 return
@@ -389,15 +387,17 @@ class ProductionDialog(QDialog):
             try:
                 total = parse_decimal(total_str)
                 if total < Decimal("0.00"):
-                    raise ValueError("Valor total negativo")
-            except ValueError:
+                    raise ValueError("O valor total não pode ser negativo.")
+            except ValueError as exc:
                 QMessageBox.warning(
                     self,
                     "Valor Total Inválido",
-                    "Informe um valor total válido maior ou igual a zero (ex.: 662,75) ou deixe o campo em branco.",
+                    f"{exc}\n\nInforme um valor total válido maior ou igual a zero (ex.: 662,75) ou deixe o campo em branco.",
                 )
                 self.total_input.setFocus()
                 return
+        if not dates_are_valid(self, self.date_input):
+            return
         if not self._total_matches_price():
             return
         if self.record is not None and not self.reason_input.text().strip():

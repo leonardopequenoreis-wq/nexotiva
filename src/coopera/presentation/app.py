@@ -22,6 +22,7 @@ from coopera.config import config
 from coopera.domain.exceptions import DatabaseSchemaCompatibilityError
 from coopera.presentation.components.brand_logo import load_brand_icon
 from coopera.presentation.components.readable_tooltip import install_readable_tooltips
+from coopera.presentation.components.wheel_guard import install_wheel_guard
 from coopera.presentation.gc_bridge import MainThreadGarbageCollector
 from coopera.presentation.i18n import install_portuguese_translations
 from coopera.presentation.main_window import MainWindow
@@ -52,6 +53,7 @@ def create_app() -> QApplication:
         app.setWindowIcon(app_icon)
     app.setStyleSheet(get_application_stylesheet())
     install_readable_tooltips(app)
+    install_wheel_guard(app)
     return app
 
 

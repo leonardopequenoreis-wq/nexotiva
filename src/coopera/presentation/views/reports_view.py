@@ -11,7 +11,6 @@ from PySide6.QtCore import QDate, QEventLoop, QSize, Qt
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
-    QDateEdit,
     QFileDialog,
     QFrame,
     QGridLayout,
@@ -38,6 +37,7 @@ from coopera.domain.value_objects import Permission
 from coopera.presentation.components.action_state import set_action_state
 from coopera.presentation.components.background_task import NonClosableProgressDialog, ReportWorker
 from coopera.presentation.components.brand_logo import load_sidebar_icon
+from coopera.presentation.components.date_field import DateField, dates_are_valid
 from coopera.presentation.components.export_paths import default_export_path
 from coopera.presentation.components.screen_feedback import reads_screen
 from coopera.presentation.components.searchable_combo import (
@@ -145,22 +145,18 @@ class ReportsView(QWidget):
         dates_row = QHBoxLayout()
         dates_row.setSpacing(10)
         lbl_de = QLabel("De:")
-        self.date_start = QDateEdit()
+        self.date_start = DateField()
         self.date_start.setAccessibleName("Data inicial do período do relatório")
-        self.date_start.setCalendarPopup(True)
         self.date_start.setDate(QDate.currentDate().addMonths(-1))
-        self.date_start.setDisplayFormat("dd/MM/yyyy")
         self.date_start.setEnabled(False)
         lbl_de.setBuddy(self.date_start)
         dates_row.addWidget(lbl_de)
         dates_row.addWidget(self.date_start)
 
         lbl_ate = QLabel("Até:")
-        self.date_end = QDateEdit()
+        self.date_end = DateField()
         self.date_end.setAccessibleName("Data final do período do relatório")
-        self.date_end.setCalendarPopup(True)
         self.date_end.setDate(QDate.currentDate())
-        self.date_end.setDisplayFormat("dd/MM/yyyy")
         self.date_end.setEnabled(False)
         lbl_ate.setBuddy(self.date_end)
         dates_row.addWidget(lbl_ate)
@@ -595,6 +591,8 @@ class ReportsView(QWidget):
 
     def _get_validated_dates(self) -> tuple[date | None, date | None] | None:
         """Retorna o período selecionado ou None quando a data inicial for posterior à final."""
+        if not dates_are_valid(self, self.date_start, self.date_end):
+            return None
         start_d, end_d = self._get_selected_dates()
         if start_d is not None and end_d is not None and start_d > end_d:
             QMessageBox.warning(

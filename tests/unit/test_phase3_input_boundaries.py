@@ -103,4 +103,4 @@ def test_document_and_date_boundaries():
         assert validate_cnpj(cnpj[:-1] + candidate) == (candidate == cnpj[-1])
     assert format_date(date(2024, 2, 29)) == "29/02/2024"
     assert format_date("2023-02-29") == "2023-02-29"
-    assert parse_decimal("R$ 1.234,565") == Decimal("1234.57")
+    assert parse_decimal("R$ 1.234,56") == Decimal("1234.56")

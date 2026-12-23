@@ -13,7 +13,6 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
     QComboBox,
-    QDateEdit,
     QDialog,
     QFileDialog,
     QFormLayout,
@@ -43,6 +42,7 @@ from coopera.domain.exceptions import CooperaDomainError, ValidationError
 from coopera.domain.receiving import ReceivingStatus
 from coopera.domain.value_objects import Permission
 from coopera.presentation.components.action_state import set_action_state
+from coopera.presentation.components.date_field import DateField, dates_are_valid
 from coopera.presentation.components.export_paths import default_export_path
 from coopera.presentation.components.responsive_layout import make_dialog_scrollable
 from coopera.presentation.components.screen_feedback import reads_screen, report_failure
@@ -227,10 +227,8 @@ class _ProposalDialog(_ExplicitDialog):
             self.product.addItem(
                 f"{product.name} ({product.default_unit})", (product.id, product.default_unit)
             )
-        self.occurred = _field(self.form, "Data da entrega", QDateEdit(QDate.currentDate()), required=True)
-        self.occurred.setCalendarPopup(True)
+        self.occurred = _field(self.form, "Data da entrega", DateField(QDate.currentDate()), required=True)
         self.occurred.setMaximumDate(QDate.currentDate().addDays(1))
-        self.occurred.setDisplayFormat("dd/MM/yyyy")
         self.mode = _field(self.form, "Tipo de medição", QComboBox())
         for mode_code in ("WEIGHED", "DIRECT"):
             self.mode.addItem(code_labels.MEASUREMENT_MODE_LABELS[mode_code], mode_code)
@@ -349,6 +347,8 @@ class _ProposalDialog(_ExplicitDialog):
                 report_failure(self, watch)
 
     def _submit(self):
+        if not dates_are_valid(self, self.occurred):
+            return
         watch = SaveWatch()
         try:
             product = self.product.currentData()

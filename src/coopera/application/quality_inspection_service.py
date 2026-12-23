@@ -11,6 +11,7 @@ classificação laboratorial.
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import date
 from decimal import Decimal
 from uuid import uuid4
 
@@ -22,6 +23,7 @@ from coopera.application.session_context import SessionContext
 from coopera.application.sync.local_mutation_coordinator import LocalSyncMutationCoordinator
 from coopera.domain.entities import utc_now
 from coopera.domain.exceptions import EntityNotFoundError, ValidationError
+from coopera.domain.money_dates import check_money_date
 from coopera.domain.value_objects import (
     AuditAction,
     Permission,
@@ -98,6 +100,7 @@ class QualityInspectionService:
             verdict = QualityVerdict(dto.verdict)
         except ValueError as exc:
             raise ValidationError("Veredito de qualidade inválido.") from exc
+        check_money_date(dto.inspection_date, date.today(), what="da inspeção")
 
         moisture = None
         if dto.moisture_pct is not None:

@@ -13,7 +13,6 @@ from PySide6.QtCore import QDate, QStringListModel, Qt
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
-    QDateEdit,
     QFileDialog,
     QFrame,
     QHBoxLayout,
@@ -44,6 +43,7 @@ from coopera.domain.exceptions import (
 )
 from coopera.domain.value_objects import AuditAction, Permission
 from coopera.presentation.components.action_state import set_action_state
+from coopera.presentation.components.date_field import DateField, dates_are_valid
 from coopera.presentation.components.export_paths import default_export_path
 from coopera.presentation.components.readable_tooltip import as_wrapped_tooltip
 from coopera.presentation.components.screen_feedback import reads_screen
@@ -160,10 +160,8 @@ class AuditLogView(QWidget):
         lbl_periodo.setStyleSheet("font-weight: bold; font-size: 12px; background: transparent;")
         row1.addWidget(lbl_periodo)
 
-        self.date_from = QDateEdit()
+        self.date_from = DateField()
         self.date_from.setAccessibleName("Data inicial da auditoria")
-        self.date_from.setCalendarPopup(True)
-        self.date_from.setDisplayFormat("dd/MM/yyyy")
         self.date_from.setDate(QDate.currentDate().addDays(-30))
         lbl_periodo.setBuddy(self.date_from)
         row1.addWidget(self.date_from)
@@ -172,10 +170,8 @@ class AuditLogView(QWidget):
         lbl_ate.setStyleSheet("font-size: 12px; background: transparent;")
         row1.addWidget(lbl_ate)
 
-        self.date_to = QDateEdit()
+        self.date_to = DateField()
         self.date_to.setAccessibleName("Data final da auditoria")
-        self.date_to.setCalendarPopup(True)
-        self.date_to.setDisplayFormat("dd/MM/yyyy")
         self.date_to.setDate(QDate.currentDate())
         lbl_ate.setBuddy(self.date_to)
         row1.addWidget(self.date_to)
@@ -351,6 +347,8 @@ class AuditLogView(QWidget):
         self._user_suggestions_model.setStringList(users)
 
     def _validate_period(self) -> tuple[date, date] | None:
+        if not dates_are_valid(self, self.date_from, self.date_to):
+            return None
         q_date_from = self.date_from.date()
         q_date_to = self.date_to.date()
         start_d = date(q_date_from.year(), q_date_from.month(), q_date_from.day())

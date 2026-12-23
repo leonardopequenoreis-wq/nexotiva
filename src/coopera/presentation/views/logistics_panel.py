@@ -10,7 +10,6 @@ from datetime import date
 from PySide6.QtCore import QDate, Qt
 from PySide6.QtWidgets import (
     QComboBox,
-    QDateEdit,
     QDialog,
     QFormLayout,
     QHBoxLayout,
@@ -45,6 +44,7 @@ from coopera.domain.value_objects import (
     Permission,
 )
 from coopera.presentation.components.action_state import set_action_state
+from coopera.presentation.components.date_field import DateField, dates_are_valid
 from coopera.presentation.components.responsive_layout import (
     install_responsive_dialog_fit,
     keep_rows_visible,
@@ -310,9 +310,7 @@ class NewScheduleDialog(QDialog):
         self.combo_dir.addItem("Expedição (cooperativa → comprador)", LogisticsDirection.DISPATCH.value)
         form.addRow("Tipo:", self.combo_dir)
 
-        self.dt_sched = QDateEdit(QDate.currentDate().addDays(1))
-        self.dt_sched.setCalendarPopup(True)
-        self.dt_sched.setDisplayFormat("dd/MM/yyyy")
+        self.dt_sched = DateField(QDate.currentDate().addDays(1))
         self.dt_sched.setAccessibleName("Data prevista da coleta ou expedição")
         form.addRow("Data prevista:", self.dt_sched)
 
@@ -368,12 +366,14 @@ class NewScheduleDialog(QDialog):
             return
         try:
             qty = parse_quantity(raw_qty)
-        except ValueError:
-            QMessageBox.warning(self, "Atenção", "Informe um volume previsto válido (ex.: 250,0).")
+        except ValueError as exc:
+            QMessageBox.warning(self, "Atenção", f"{exc}\n\nInforme um volume previsto válido (ex.: 250,0).")
             return
 
         prod_data = self.combo_prod.currentData()
         pid, unit = prod_data if isinstance(prod_data, tuple) and len(prod_data) == 2 else (None, "kg")
+        if not dates_are_valid(self, self.dt_sched):
+            return
         qd = self.dt_sched.date()
 
         try:
@@ -456,8 +456,8 @@ class CompleteScheduleDialog(QDialog):
             return
         try:
             qty = parse_quantity(raw_qty)
-        except ValueError:
-            QMessageBox.warning(self, "Atenção", "Informe um volume efetivo válido (ex.: 150,0).")
+        except ValueError as exc:
+            QMessageBox.warning(self, "Atenção", f"{exc}\n\nInforme um volume efetivo válido (ex.: 150,0).")
             return
         try:
             self.updated_schedule = self.logistics_service.complete_schedule(self.schedule.id, qty)

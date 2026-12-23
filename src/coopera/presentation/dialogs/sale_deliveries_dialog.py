@@ -14,7 +14,6 @@ from PySide6.QtCore import QDate, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QComboBox,
-    QDateEdit,
     QDialog,
     QFormLayout,
     QHBoxLayout,
@@ -53,6 +52,7 @@ from coopera.domain.value_objects import (
     StockReservationStatus,
 )
 from coopera.presentation.components.action_state import set_action_state
+from coopera.presentation.components.date_field import DateField, dates_are_valid
 from coopera.presentation.components.responsive_layout import (
     install_responsive_dialog_fit,
     make_dialog_scrollable,
@@ -71,7 +71,7 @@ def _qty(value: Decimal, unit: str) -> str:
     return format_quantity(value, unit)
 
 
-def _qdate(widget: QDateEdit) -> date:
+def _qdate(widget: DateField) -> date:
     qd = widget.date()
     return date(qd.year(), qd.month(), qd.day())
 
@@ -133,9 +133,7 @@ class SaleDeliveryEventDialog(QDialog):
         else:
             self.accepted_input.setVisible(False)
 
-        self.date_edit = QDateEdit(QDate.currentDate())
-        self.date_edit.setCalendarPopup(True)
-        self.date_edit.setDisplayFormat("dd/MM/yyyy")
+        self.date_edit = DateField(QDate.currentDate())
         self.date_edit.setAccessibleName("Data da entrega ou devolução")
         form.addRow("Data*:", self.date_edit)
 
@@ -215,11 +213,11 @@ class SaleDeliveryEventDialog(QDialog):
             qty = parse_quantity(qty_txt)
             if qty <= Decimal("0.000"):
                 raise ValueError("A quantidade deve ser maior que zero.")
-        except ValueError:
+        except ValueError as exc:
             QMessageBox.warning(
                 self,
                 "Quantidade Inválida",
-                "Informe uma quantidade numérica válida maior que zero (ex.: 10,000).",
+                f"{exc}\n\nInforme uma quantidade numérica válida maior que zero (ex.: 10,000).",
             )
             self.qty_input.setFocus()
             return
@@ -230,16 +228,18 @@ class SaleDeliveryEventDialog(QDialog):
             try:
                 accepted = parse_quantity(accepted_txt)
                 if accepted < Decimal("0.000"):
-                    raise ValueError("Quantidade aceita negativa.")
-            except ValueError:
+                    raise ValueError("A quantidade aceita não pode ser negativa.")
+            except ValueError as exc:
                 QMessageBox.warning(
                     self,
                     "Quantidade Aceita Inválida",
-                    "Informe uma quantidade aceita válida maior ou igual a zero ou deixe em branco.",
+                    f"{exc}\n\nInforme uma quantidade aceita válida maior ou igual a zero ou deixe em branco.",
                 )
                 self.accepted_input.setFocus()
                 return
 
+        if not dates_are_valid(self, self.date_edit):
+            return
         try:
             qd = self.date_edit.date()
             dto = SaleDeliveryCreateDTO(
@@ -366,9 +366,7 @@ class RejectionDestinationDialog(QDialog):
         self.qty_input = QLineEdit(f"{rejected:.3f}".replace(".", ","))
         self.qty_input.setAccessibleName("Quantidade destinada")
         form.addRow("Quantidade*:", self.qty_input)
-        self.date_edit = QDateEdit(QDate.currentDate())
-        self.date_edit.setCalendarPopup(True)
-        self.date_edit.setDisplayFormat("dd/MM/yyyy")
+        self.date_edit = DateField(QDate.currentDate())
         self.date_edit.setAccessibleName("Data da destinação")
         form.addRow("Data*:", self.date_edit)
         self.notes_input = QLineEdit()
@@ -409,6 +407,8 @@ class RejectionDestinationDialog(QDialog):
                 "Informe a quantidade destinada da recusa.",
             )
             self.qty_input.setFocus()
+            return
+        if not dates_are_valid(self, self.date_edit):
             return
         try:
             qty = parse_quantity(raw)

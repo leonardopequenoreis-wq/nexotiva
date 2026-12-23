@@ -132,7 +132,41 @@ def validate_document(doc: str | None) -> bool:
     return False
 
 
-_PTBR_THOUSANDS_RE = re.compile(r"^[+-]?[1-9]\d{0,2}(\.\d{3})+$")
+_CURRENCY_PREFIX_RE = re.compile(r"^([+-]?)\s*R\$\s*")
+_PTBR_THOUSANDS_RE = re.compile(r"[+-]?[1-9][0-9]{0,2}(?:\.[0-9]{3})+(?:,[0-9]+)?")
+# Um sinal decimal só (vírgula ou ponto), sem milhar: "1234,56", "1234.56", ",5", "5,".
+_PLAIN_NUMBER_RE = re.compile(r"[+-]?(?:[0-9]+(?:[.,][0-9]*)?|[.,][0-9]+)")
+
+
+def _read_typed_number(text: str, *, places: int, label: str, invalid: str) -> Decimal:
+    """Lê um número escrito por uma pessoa ou recusa explicando (nunca adivinha).
+
+    Aceita o formato brasileiro (``1.234,56``) e o número sem milhar com um só sinal decimal
+    (``1234,56`` ou ``1234.56``). Um ponto seguido de grupos de três é milhar (``1.234`` = 1234).
+    Recusa o que tem mais casas decimais do que o campo guarda, em vez de arredondar calado.
+
+    DECISÃO PENDENTE: preço com 3 ou 4 casas (ex.: R$ 0,125 por kg). A coluna de preço guarda 2
+    casas; aceitar mais exige mudar o banco e é decisão do responsável pelo produto. Até lá, recusa.
+    """
+    example = "1.234,567" if places == 3 else "1.234,56"
+    cleaned = _CURRENCY_PREFIX_RE.sub(r"\1", text.strip())
+    if not cleaned:
+        raise ValueError(f"{label} {invalid}: o campo está vazio. Digite um número, por exemplo {example}.")
+    if _PTBR_THOUSANDS_RE.fullmatch(cleaned):
+        cleaned = cleaned.replace(".", "").replace(",", ".")
+    elif _PLAIN_NUMBER_RE.fullmatch(cleaned):
+        cleaned = cleaned.replace(",", ".")
+    else:
+        shown = cleaned if len(cleaned) <= 30 else cleaned[:30] + "…"
+        raise ValueError(
+            f"{label} {invalid}: “{shown}” não é um número que o programa entenda. "
+            f"Escreva, por exemplo, {example}."
+        )
+    if len(cleaned.partition(".")[2]) > places:
+        raise ValueError(
+            f"{label} {invalid}: use no máximo {places} casas depois da vírgula, por exemplo {example}."
+        )
+    return Decimal(cleaned)
 
 
 def _parse_numeric_decimal(
@@ -141,32 +175,27 @@ def _parse_numeric_decimal(
     quant: Decimal,
     label: str,
     invalid: str = "inválido",
-    ptbr_thousands_on_single_dot: bool = False,
 ) -> Decimal:
+    """Converte para ``Decimal`` na escala do campo.
+
+    Texto passa por ``_read_typed_number`` (recusa casa a mais). ``Decimal``, ``int`` e ``float``
+    vêm de conta interna e são arredondados com ROUND_HALF_UP.
+    """
     if isinstance(value, Decimal):
-        cleaned: str | Decimal = value
+        dec = value
     elif isinstance(value, (int, float)):
-        cleaned = str(value)
+        dec = Decimal(str(value))
     elif isinstance(value, str):
-        text = value.strip().replace("R$", "").replace(" ", "")
-        # Suporta formatos brasileiros: "1.234,56" -> "1234.56" e (em moeda) "2.000" -> "2000"
-        if "," in text and "." in text:
-            text = text.replace(".", "").replace(",", ".")
-        elif "," in text:
-            text = text.replace(",", ".")
-        elif ptbr_thousands_on_single_dot and _PTBR_THOUSANDS_RE.fullmatch(text):
-            text = text.replace(".", "")
-        cleaned = text
+        dec = _read_typed_number(value, places=-int(quant.as_tuple().exponent), label=label, invalid=invalid)
     else:
         raise ValueError(f"{label} {invalid}: informe um número.")
 
+    if not dec.is_finite():
+        raise ValueError(f"{label} {invalid}: informe um número finito.")
     try:
-        dec = Decimal(cleaned)
-        if not dec.is_finite():
-            raise ValueError(f"{label} {invalid}: informe um número finito.")
         return dec.quantize(quant, rounding=ROUND_HALF_UP)
     except InvalidOperation as err:
-        raise ValueError(f"{label} {invalid} ou fora do intervalo suportado.") from err
+        raise ValueError(f"{label} {invalid}: o número excede o limite máximo suportado.") from err
 
 
 _MAX_MONETARY_AMOUNT = Decimal("9999999999.99")
@@ -177,14 +206,14 @@ def parse_decimal(value: str | float | Decimal) -> Decimal:
     """Converte com segurança valores para Decimal monetário com 2 casas decimais.
 
     Suporta notação pt-BR com separador de milhar (ex.: 'R$ 2.000', '1.250,50')
-    e respeita o teto de Numeric(12, 2) (9.999.999.999,99).
+    e respeita o teto de Numeric(12, 2) (9.999.999.999,99). Texto com mais de 2 casas é recusado;
+    ``Decimal`` calculado internamente é arredondado (ROUND_HALF_UP).
     Lança ValueError se a conversão for inválida ou exceder o limite suportado.
     """
     dec = _parse_numeric_decimal(
         value,
         quant=Decimal("0.01"),
         label="Valor monetário",
-        ptbr_thousands_on_single_dot=True,
     )
     if abs(dec) > _MAX_MONETARY_AMOUNT:
         raise ValueError(
@@ -200,7 +229,7 @@ def parse_percent(value: str | float | Decimal) -> Decimal:
     A faixa válida (ex.: 0 a 100) é conferida por quem chama.
     """
     return _parse_numeric_decimal(
-        value, quant=Decimal("0.01"), label="Percentual", ptbr_thousands_on_single_dot=True
+        value, quant=Decimal("0.01"), label="Percentual"
     )
 
 
@@ -210,7 +239,7 @@ def parse_quantity(value: str | float | Decimal) -> Decimal:
     Segue a mesma convenção pt-BR de ``parse_decimal`` para separadores de milhar
     (ex.: '1.200' -> 1200.000, '1.500,250' -> 1500.250), preservando decimais
     com vírgula ('1,375', '0,125') e decimais com ponto abaixo de 1 ('0.125'),
-    respeitando o teto de Numeric(12, 3) (999.999.999,999).
+    respeitando o teto de Numeric(12, 3) (999.999.999,999). Texto com mais de 3 casas é recusado.
     Lança ValueError se a conversão for inválida ou exceder o limite suportado.
     """
     dec = _parse_numeric_decimal(
@@ -218,7 +247,6 @@ def parse_quantity(value: str | float | Decimal) -> Decimal:
         quant=Decimal("0.001"),
         label="Quantidade",
         invalid="inválida",
-        ptbr_thousands_on_single_dot=True,
     )
     if abs(dec) > _MAX_QUANTITY_AMOUNT:
         raise ValueError(

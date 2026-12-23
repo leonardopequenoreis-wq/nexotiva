@@ -9,8 +9,9 @@ do limite de 12 dígitos significativos, o ponto flutuante de 64 bits (15 dígit
 valor sem perda. As garantias medidas aqui:
 
 * ida e volta exatas até o teto de cada coluna, inclusive na leitura crua do banco;
-* casas extras digitadas são arredondadas (meio para cima) **antes** de gravar, e o banco guarda o
-  valor já arredondado (somas feitas pelo banco não veem subcentavos);
+* casas extras digitadas são recusadas (22/12/2026); as de conta interna (``Decimal``) são
+  arredondadas (meio para cima) **antes** de gravar, e o banco guarda o valor já arredondado (somas
+  feitas pelo banco não veem subcentavos);
 * valores acima do teto são recusados;
 * a entrada pela sincronização recusa valor com mais casas ou mais dígitos do que a coluna aceita,
   em vez de gravá-lo cru.
@@ -66,20 +67,29 @@ def test_large_and_small_amounts_round_trip_exactly(finance_service, db_session,
     assert kind == "real" and Decimal(repr(raw)) == Decimal(amount)
 
 
-@pytest.mark.parametrize(("typed", "stored"), [
-    ("0,105", "0.11"), ("2,675", "2.68"), ("1.234,565", "1234.57"), ("0,005", "0.01"),
+@pytest.mark.parametrize(("computed", "stored"), [
+    ("0.105", "0.11"), ("2.675", "2.68"), ("1234.565", "1234.57"), ("0.005", "0.01"),
 ])
 def test_extra_decimals_are_rounded_half_up_before_reaching_the_database(
-    finance_service, db_session, typed, stored
+    finance_service, db_session, computed, stored
 ):
     """Sem o arredondamento prévio, o banco guardaria 2.675 e a leitura mostraria 2.67."""
-    saved = _record(finance_service, typed)
+    saved = _record(finance_service, Decimal(computed))
     assert str(saved.amount) == stored
     raw, _kind = _raw(db_session, saved.id)
     assert Decimal(repr(raw)) == Decimal(stored)
 
 
-@pytest.mark.parametrize("amount", ["10000000000.00", "9999999999.995", "-10000000000"])
+@pytest.mark.parametrize("typed", ["0,105", "2,675", "1.234,565", "0,005"])
+def test_extra_decimals_typed_by_a_person_are_refused_and_nothing_is_saved(finance_service, db_session, typed):
+    """Regra de 22/12/2026: o que foi digitado é gravado igual ou recusado, nunca arredondado calado."""
+    before = db_session.execute(text("SELECT count(*) FROM financial_transactions")).scalar()
+    with pytest.raises(ValueError, match="no máximo 2 casas"):
+        _record(finance_service, typed)
+    assert db_session.execute(text("SELECT count(*) FROM financial_transactions")).scalar() == before
+
+
+@pytest.mark.parametrize("amount", ["10000000000.00", Decimal("9999999999.995"), "-10000000000"])
 def test_amounts_above_the_column_limit_are_refused(finance_service, db_session, amount):
     before = db_session.execute(text("SELECT count(*) FROM financial_transactions")).scalar()
     with pytest.raises(Exception, match="limite"):
