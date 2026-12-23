@@ -63,6 +63,9 @@ Este arquivo resume, para quem usa o Nexotiva, o que muda em cada versão e o qu
 - Correção: operador inativado continua na lista e pode ser reativado; restaurar uma cópia pela segunda vez no mesmo programa aberto volta a funcionar.
 - Correção: a venda avisa quando há um item digitado e não adicionado, e pergunta antes de registrar um recebimento igual (mesmo valor e data).
 - Correção: quando a operação comercial é gravada e a contribuição não é apurada, a tela diz as duas coisas e permite tentar de novo, sem lançar a operação outra vez.
+- Mudou a conta da **margem** em **Indicadores** e no boletim econômico: ela desconta só o custo do que foi vendido. O custo do que ainda não foi vendido aparece à parte, e produto sem venda mostra "Sem venda" em vez de "Prejuízo". **Os números de períodos já emitidos mudam** se o relatório for gerado de novo.
+- Mudou a conta do **Balanço de Oferta**, em **Contratos**: o saldo é o que há no armazém, mais o que os cooperados ainda vão entregar, menos o que falta entregar aos compradores. Antes, o que já tinha sido entregue contava como oferta.
+- Título parcelado: as parcelas vencem **todo mês, no mesmo dia** (no último dia, se o mês for mais curto). O intervalo em dias continua disponível.
 - **Conferir Números** também aponta item do extrato conciliado com dinheiro estornado, anulado ou de outro valor.
 - Correção: a conciliação bancária só aceita o mesmo valor e o mesmo sentido, não concilia o que foi estornado nem usa o mesmo dinheiro duas vezes.
 - Correção: estornar a retenção de uma contribuição não desfaz mais a de outra de mesmo valor, e cancelar o título devolve a contribuição para nova cobrança.

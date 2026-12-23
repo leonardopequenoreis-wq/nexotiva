@@ -615,9 +615,11 @@ class ReportService:
         # B8: valor de cem milhões para cima não quebra de linha e espremia as últimas colunas até uma
         # letra por linha; nesse caso o quadro inteiro sai com letra menor.
         amounts = [total_rev, total_costs, total_margin, avg_revenue]
-        amounts += [v for ind in indicators for v in (ind.revenue, ind.total_cost, ind.gross_margin)]
-        is_wide = max(len(format_currency(v)) for v in amounts) > 16
-        cell_size, card_size, name_width = ("6pt", "8pt", "14%") if is_wide else ("7.5pt", "11pt", "20%")
+        amounts += [v for ind in indicators for v in (ind.revenue, ind.total_cost, ind.cost_of_sold, ind.gross_margin)]
+        longest = max(len(format_currency(v)) for v in amounts)
+        cell_size, card_size = (
+            ("6pt", "8pt") if longest > 16 else ("6.5pt", "11pt") if longest > 13 else ("7.5pt", "11pt")
+        )
 
         summary_html = f"""
         <table width="100%" cellpadding="6" cellspacing="0" style="margin-bottom: 14px; font-family: sans-serif;">
@@ -644,6 +646,7 @@ class ReportService:
 
         status_colors = {
             "SEM_MOVIMENTO": "#475569",
+            "SEM_VENDA": "#475569",
             "EQUILIBRIO": "#475569",
             "LUCRATIVO": "#15803D",
             "PREJUIZO": "#B91C1C",
@@ -660,14 +663,14 @@ class ReportService:
 
             rows_html += f"""
             <tr>
-                <td style="padding: 5px 4px; border-bottom: 1px solid #E2E8F0; font-size: {cell_size}; font-weight: bold;">{product_label}</td>
-                <td align="right" style="padding: 5px 4px; border-bottom: 1px solid #E2E8F0; font-size: {cell_size}; white-space: nowrap;">{format_currency(ind.revenue)}</td>
-                <td align="right" style="padding: 5px 4px; border-bottom: 1px solid #E2E8F0; font-size: {cell_size}; white-space: nowrap;">{format_currency(ind.total_cost)}</td>
-                <td align="right" style="padding: 5px 4px; border-bottom: 1px solid #E2E8F0; font-size: {cell_size};">{cup}</td>
-                <td align="right" style="padding: 5px 4px; border-bottom: 1px solid #E2E8F0; font-size: {cell_size}; font-weight: bold; white-space: nowrap;">{format_currency(ind.gross_margin)}</td>
-                <td align="right" style="padding: 5px 4px; border-bottom: 1px solid #E2E8F0; font-size: {cell_size}; white-space: nowrap;">{ind.formatted_gross_margin_pct}</td>
-                <td align="right" style="padding: 5px 4px; border-bottom: 1px solid #E2E8F0; font-size: {cell_size};">{pe_str}</td>
-                <td align="center" style="padding: 5px 4px; border-bottom: 1px solid #E2E8F0; font-size: {cell_size}; color: {lucro_cor}; font-weight: bold; white-space: nowrap;">{lucro_label}</td>
+                <td style="padding: 5px 3px; border-bottom: 1px solid #E2E8F0; font-size: {cell_size}; font-weight: bold;">{product_label}</td>
+                <td align="right" style="padding: 5px 3px; border-bottom: 1px solid #E2E8F0; font-size: {cell_size}; white-space: nowrap;">{format_currency(ind.revenue)}</td>
+                <td align="right" style="padding: 5px 3px; border-bottom: 1px solid #E2E8F0; font-size: {cell_size}; white-space: nowrap;">{format_currency(ind.total_cost)}</td>
+                <td align="right" style="padding: 5px 3px; border-bottom: 1px solid #E2E8F0; font-size: {cell_size}; white-space: nowrap;">{cup}</td>
+                <td align="right" style="padding: 5px 3px; border-bottom: 1px solid #E2E8F0; font-size: {cell_size}; white-space: nowrap;">{ind.formatted_cost_of_sold}</td>
+                <td align="right" style="padding: 5px 3px; border-bottom: 1px solid #E2E8F0; font-size: {cell_size}; font-weight: bold; white-space: nowrap;">{format_currency(ind.gross_margin)}<br/>{ind.formatted_gross_margin_pct}</td>
+                <td align="right" style="padding: 5px 3px; border-bottom: 1px solid #E2E8F0; font-size: {cell_size}; white-space: nowrap;">{pe_str}</td>
+                <td align="center" style="padding: 5px 3px; border-bottom: 1px solid #E2E8F0; font-size: {cell_size}; color: {lucro_cor}; font-weight: bold; white-space: nowrap;">{lucro_label}</td>
             </tr>
             """
 
@@ -675,14 +678,14 @@ class ReportService:
         <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse: collapse; font-family: sans-serif;">
             <thead>
                 <tr style="background-color: #075E3B; color: #FFFFFF;">
-                    <th width="{name_width}" align="left" style="padding: 6px 4px; font-size: {cell_size};">Produto / Cultura</th>
-                    <th width="12%" align="right" style="padding: 6px 4px; font-size: {cell_size};">Receita</th>
-                    <th width="12%" align="right" style="padding: 6px 4px; font-size: {cell_size};">Custo Total</th>
-                    <th width="12%" align="right" style="padding: 6px 4px; font-size: {cell_size};">CUP</th>
-                    <th width="12%" align="right" style="padding: 6px 4px; font-size: {cell_size};">Margem (R$)</th>
-                    <th width="9%" align="right" style="padding: 6px 4px; font-size: {cell_size};">Margem (%)</th>
-                    <th width="11%" align="right" style="padding: 6px 4px; font-size: {cell_size};">Pto. Equilíbrio</th>
-                    <th width="12%" align="center" style="padding: 6px 4px; font-size: {cell_size};">Situação</th>
+                    <th width="17%" align="left" style="padding: 6px 3px; font-size: {cell_size};">Produto / Cultura</th>
+                    <th width="11%" align="right" style="padding: 6px 3px; font-size: {cell_size};">Receita</th>
+                    <th width="11%" align="right" style="padding: 6px 3px; font-size: {cell_size};">Custo Total</th>
+                    <th width="11%" align="right" style="padding: 6px 3px; font-size: {cell_size};">CUP</th>
+                    <th width="11%" align="right" style="padding: 6px 3px; font-size: {cell_size};">Custo Vendido</th>
+                    <th width="11%" align="right" style="padding: 6px 3px; font-size: {cell_size};">Margem</th>
+                    <th width="14%" align="right" style="padding: 6px 3px; font-size: {cell_size};">Pto. Equilíbrio</th>
+                    <th width="14%" align="center" style="padding: 6px 3px; font-size: {cell_size};">Situação</th>
                 </tr>
             </thead>
             <tbody>
@@ -704,7 +707,14 @@ class ReportService:
             </div>
             """
 
-        full_html = header + summary_html + table_html + notes_html + self._get_footer_signatures_html()
+        rule_html = f"""
+        <div style="margin-top: 8px; font-size: 8pt; color: #475569; font-family: sans-serif;">
+            Margem = Receita − Custo Vendido (custo direto médio por unidade até o fim do período × quantidade vendida,
+            mais a parte dos custos indiretos). Custo do que ainda não foi vendido: <b>{format_currency(summary.unsold_cost)}</b>.
+        </div>
+        """
+
+        full_html = header + summary_html + table_html + rule_html + notes_html + self._get_footer_signatures_html()
         return self.render_html_to_pdf(full_html, output_path)
 
     # ------------------------------------------------------------------
@@ -1467,10 +1477,12 @@ class ReportService:
             "Receita (R$)",
             "Custo Total (R$)",
             "CUP (R$)",
+            "Custo do Vendido (R$)",
             "Margem Bruta (R$)",
             "Margem (%)",
             "Ponto de Equilíbrio",
             "Situação",
+            "Custo Ainda Não Vendido (R$)",
         ]
         rows = [
             [
@@ -1479,10 +1491,12 @@ class ReportService:
                 i.revenue,
                 i.total_cost,
                 i.unit_production_cost if i.unit_production_cost is not None else i.formatted_cup,
+                i.cost_of_sold,
                 i.gross_margin,
                 i.gross_margin_pct if i.revenue else "—",
                 i.break_even if i.break_even is not None else i.formatted_break_even,
                 i.status_label,
+                i.unsold_cost,
             ]
             for i in inds
         ]
@@ -1494,11 +1508,14 @@ class ReportService:
         # O total inclui o que não pertence a nenhuma linha; sem dizer isso, a soma "não fecha" (M9).
         outside_revenue = summary.total_revenue - sum((i.revenue for i in inds), Decimal("0.00"))
         outside_costs = summary.total_economic_costs - sum((i.total_cost for i in inds), Decimal("0.00"))
-        if outside_revenue or outside_costs:
+        outside_margin = summary.global_margin - sum((i.gross_margin for i in inds), Decimal("0.00"))
+        outside_unsold = summary.unsold_cost - sum((i.unsold_cost for i in inds), Decimal("0.00"))
+        if outside_revenue or outside_costs or outside_margin or outside_unsold:
             rows.append(
                 [
                     "Fora das linhas acima (custo indireto não rateado ou produto excluído)",
-                    "", outside_revenue, outside_costs, "", outside_revenue - outside_costs, "", "", "",
+                    "", outside_revenue, outside_costs, "", outside_revenue - outside_margin, outside_margin, "", "", "",
+                    outside_unsold,
                 ]
             )
         summary_rows = [
@@ -1508,10 +1525,12 @@ class ReportService:
                 summary.total_revenue,
                 summary.total_economic_costs,
                 "",
+                summary.cost_of_sold,
                 summary.global_margin,
                 "",
                 "",
                 global_status_label,
+                summary.unsold_cost,
             ]
         ]
         return ExportService.export_to_xlsx(

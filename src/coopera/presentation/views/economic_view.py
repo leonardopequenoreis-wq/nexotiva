@@ -48,11 +48,15 @@ def _classify_indicator_status(ind: EconomicIndicatorsDTO) -> tuple[str, str, st
     """
     code = ind.status_code
     label = ind.status_label
-    if code in ("SEM_MOVIMENTO", "EQUILIBRIO"):
+    if code in ("SEM_MOVIMENTO", "SEM_VENDA", "EQUILIBRIO"):
         return (label, "info", "#E2E8F0", "#334155")
     if code == "LUCRATIVO":
         return (label, "check", palette.income_green, "#FFFFFF")
     return (label, "alert", palette.expense_red, "#FFFFFF")
+
+
+def _unsold_text(cost: Decimal) -> str:
+    return f"{format_currency(cost)} ainda não vendido"
 
 
 class EconomicView(QWidget):
@@ -115,18 +119,21 @@ class EconomicView(QWidget):
         self.card_total_revenue = StatCard(
             title="RECEITA TOTAL",
             value="R$ 0,00",
+            subtitle="Vendas confirmadas",
             icon="economic",
             border_color=palette.income_green,
         )
         self.card_total_cost = StatCard(
             title="CUSTO TOTAL",
             value="R$ 0,00",
+            subtitle=_unsold_text(_ZERO),
             icon="costs",
             border_color=palette.expense_red,
         )
         self.card_global_margin = StatCard(
             title="MARGEM BRUTA GLOBAL",
             value="0,00%",
+            subtitle="Sobre o que foi vendido",
             icon="dashboard",
             border_color=palette.warning_amber,
         )
@@ -186,21 +193,26 @@ class EconomicView(QWidget):
         self.table = QTableWidget()
         self.table.setTabKeyNavigation(False)
         self.table.setAccessibleName("Tabela de indicadores econômicos por produto")
-        self.table.setColumnCount(8)
+        self.table.setColumnCount(9)
         self.table.setHorizontalHeaderLabels([
             "Produto", "Receita", "Custo Total", "CUP",
-            "Margem Bruta", "MB%", "Ponto de Equilíbrio", "Status"
+            "Custo do Vendido", "Margem Bruta", "MB%", "Ponto de Equilíbrio", "Status"
         ])
         self.table.horizontalHeaderItem(3).setToolTip(
             "Custo Unitário de Produção (Custo Total ÷ Quantidade Produzida)"
         )
-        self.table.horizontalHeaderItem(5).setToolTip(
+        self.table.horizontalHeaderItem(4).setToolTip(
+            "Custo direto médio por unidade × quantidade vendida, mais a parte dos custos indiretos. "
+            "O custo do que ainda não foi vendido fica fora da margem."
+        )
+        self.table.horizontalHeaderItem(5).setToolTip("Receita menos Custo do Vendido")
+        self.table.horizontalHeaderItem(6).setToolTip(
             "Margem Bruta em percentual ((Margem Bruta ÷ Receita) × 100)"
         )
         configure_responsive_table(
             self.table,
-            {0: 155, 1: 118, 2: 118, 3: 118, 4: 118, 5: 76, 6: 145, 7: 118},
-            fit_content_cols=(1, 2, 3, 4, 5, 7),
+            {0: 155, 1: 118, 2: 118, 3: 118, 4: 118, 5: 118, 6: 76, 7: 145, 8: 118},
+            fit_content_cols=(1, 2, 3, 4, 5, 6, 8),
             stretch_col=0,
         )
         self.table.setAlternatingRowColors(True)
@@ -236,7 +248,7 @@ class EconomicView(QWidget):
         formulas = [
             "Os números somam todo o histórico. Para um mês ou um ano, use o Boletim em Relatórios.",
             "CUP = Custo Total ÷ Quantidade Produzida",
-            "Margem Bruta = Receita − Custo Total",
+            "Margem Bruta = Receita − Custo do Vendido (o custo do que ainda não foi vendido fica à parte)",
             "MB% = (Margem Bruta ÷ Receita) × 100",
             "PE = Custo Fixo ÷ (Preço Médio − CUP Variável)",
             describe_break_even_split(),
@@ -263,7 +275,7 @@ class EconomicView(QWidget):
         self.table.setRowCount(0)
         self.card_avg_revenue.update_value("R$ 0,00")
         self.card_total_revenue.update_value("R$ 0,00")
-        self.card_total_cost.update_value("R$ 0,00")
+        self.card_total_cost.update_value("R$ 0,00", _unsold_text(_ZERO))
         self.card_global_margin.update_value("0,00%")
         if hasattr(self, "notes_frame"):
             self.notes_frame.setVisible(False)
@@ -301,14 +313,16 @@ class EconomicView(QWidget):
             summary = summary_or_avg_revenue
             self.card_avg_revenue.update_value(format_currency(summary.average_revenue_per_member))
             self.card_total_revenue.update_value(summary.formatted_total_revenue)
-            self.card_total_cost.update_value(summary.formatted_total_economic_costs)
+            self.card_total_cost.update_value(
+                summary.formatted_total_economic_costs, _unsold_text(summary.unsold_cost)
+            )
             self.card_global_margin.update_value(summary.formatted_global_margin_pct)
         else:
             avg_revenue = summary_or_avg_revenue
             total_rev = sum((i.revenue for i in self._indicators), Decimal("0.00"))
             total_cost = sum((i.total_cost for i in self._indicators), Decimal("0.00"))
             global_margin = (
-                ((total_rev - total_cost) / total_rev * 100).quantize(Decimal("0.01"))
+                (sum((i.gross_margin for i in self._indicators), _ZERO) / total_rev * 100).quantize(Decimal("0.01"))
                 if total_rev > Decimal("0.00")
                 else Decimal("0.00")
             )
@@ -331,6 +345,7 @@ class EconomicView(QWidget):
                 ind.formatted_revenue,
                 ind.formatted_total_cost,
                 ind.formatted_cup,
+                ind.formatted_cost_of_sold,
                 ind.formatted_gross_margin,
                 ind.formatted_gross_margin_pct,
                 ind.formatted_break_even,
@@ -338,11 +353,11 @@ class EconomicView(QWidget):
             ]
             for col, text in enumerate(row_data):
                 item = QTableWidgetItem(text)
-                if col in (1, 2, 3, 4, 5):
+                if col in (1, 2, 3, 4, 5, 6):
                     item.setTextAlignment(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight)
                 else:
                     item.setTextAlignment(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft)
-                if col == 7:
+                if col == 8:
                     item.setIcon(
                         load_sidebar_icon(
                             status_icon,

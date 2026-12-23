@@ -889,6 +889,7 @@ def classify_economic_status(
 
     Retorna ``(codigo, rotulo_ptbr)`` compartilhado entre interface, PDF e XLSX:
     - ``("SEM_MOVIMENTO", "Sem movimento")`` quando receita e custo são zero;
+    - ``("SEM_VENDA", "Sem venda")`` quando há custo, nada foi vendido e nada foi descontado;
     - ``("EQUILIBRIO", "Equilíbrio")`` quando há movimento e margem em reais é zero;
     - ``("LUCRATIVO", "Lucrativo")`` quando a margem em reais é positiva;
     - ``("PREJUIZO", "Prejuízo")`` quando a margem em reais é negativa.
@@ -896,6 +897,8 @@ def classify_economic_status(
     zero = Decimal("0.00")
     if revenue == zero and total_cost == zero:
         return ("SEM_MOVIMENTO", "Sem movimento")
+    if revenue == zero and gross_margin == zero:
+        return ("SEM_VENDA", "Sem venda")
     if gross_margin == zero:
         return ("EQUILIBRIO", "Equilíbrio")
     if gross_margin > zero:
@@ -925,7 +928,7 @@ class EconomicIndicatorsDTO:
 
     # Indicadores calculados
     unit_production_cost: Decimal | None       # CUP = Custo total / Quantidade produzida
-    gross_margin: Decimal                      # MB = Receita - Custo total
+    gross_margin: Decimal                      # MB = Receita - Custo do que foi vendido
     gross_margin_pct: Decimal                  # MB% = (MB / Receita) * 100
     break_even: Decimal | None                 # PE em unidades físicas (None = inviável)
     is_active: bool = True                     # Indica se o produto está ativo ou inativo no catálogo
@@ -933,6 +936,16 @@ class EconomicIndicatorsDTO:
     # Por que não há CUP ou PE quando falta um dado (vazio = o valor existe ou é inviável)
     unit_cost_note: str = ""
     break_even_note: str = ""
+    unsold_cost: Decimal = Decimal("0.00")     # Custo direto acumulado do que ainda não foi vendido
+
+    @property
+    def cost_of_sold(self) -> Decimal:
+        """Custo do que foi vendido: o que a margem descontou da receita (direto dos vendidos + indireto)."""
+        return self.revenue - self.gross_margin
+
+    @property
+    def formatted_cost_of_sold(self) -> str:
+        return format_currency(self.cost_of_sold)
 
     @property
     def display_name(self) -> str:
@@ -1001,10 +1014,15 @@ class EconomicReportSummaryDTO:
     soft_deleted_allocated_indirect: Decimal            # Indiretos alocados aos produtos excluídos
     unallocated_indirect: Decimal                       # Indiretos não alocados (quando receita elegível for zero)
     total_economic_costs: Decimal                       # SOMA GLOBAL CONCILIADA (total_direct_costs + total_indirect)
-    global_margin: Decimal                              # total_revenue - total_economic_costs
+    global_margin: Decimal                              # total_revenue - custo do que foi vendido - indiretos
     global_margin_pct: Decimal                          # (global_margin / total_revenue) * 100 se receita > 0 senão 0.00
     average_revenue_per_member: Decimal                 # Receita média por cooperado ativo
     reconciliation_notes: list[str]                     # Notas e avisos metodológicos
+    unsold_cost: Decimal = Decimal("0.00")              # Custo direto do que ainda não foi vendido (fim do período)
+
+    @property
+    def cost_of_sold(self) -> Decimal:
+        return self.total_revenue - self.global_margin
 
     @property
     def total_indirect(self) -> Decimal:
@@ -1375,6 +1393,7 @@ class FinancialTitleCreateDTO:
     description: str
     installments: int = 1
     installment_interval_days: int = 30
+    monthly_installments: bool = False  # vence todo mês no mesmo dia; o intervalo em dias não é usado
     origin_id: str | None = None
     member_id: str | None = None
     buyer_id: str | None = None
@@ -2069,14 +2088,17 @@ class MemberSupplyCommitmentDTO:
 
 @dataclass
 class ProductSupplyBalanceDTO:
-    """Balanço consolidado por produto: Comprometido × Previsto × Recebido × Saldo (F29)."""
+    """Balanço por produto (F29): falta entregar × no armazém × a chegar dos cooperados × saldo.
+
+    ``in_stock`` e ``supply_gap`` são ``None`` quando há saída antiga sem unidade no estoque.
+    """
     product_id: str
     product_name: str
     unit: str
     contracted_remaining: Decimal
     member_planned_supply: Decimal
-    received_in_period: Decimal
-    supply_gap: Decimal  # member_planned_supply + received_in_period - contracted_remaining
+    in_stock: Decimal | None
+    supply_gap: Decimal | None  # in_stock + member_planned_supply - contracted_remaining
 
 
 @dataclass

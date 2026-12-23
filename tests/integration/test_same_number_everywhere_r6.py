@@ -274,12 +274,14 @@ def test_percentage_without_revenue_and_total_that_adds_up(coop, tmp_path):
     coop.cost(product, "50")
     coop.cost(None, "100")
     row = coop.indicator(product)
-    assert (row.formatted_gross_margin, row.formatted_gross_margin_pct) == ("R$ -50,00", "—")
+    assert (row.formatted_gross_margin, row.formatted_gross_margin_pct) == ("R$ 0,00", "—")
     path = ReportService().export_economic_indicators_xlsx(TODAY, TODAY, tmp_path / "i.xlsx")
     sheet = openpyxl.load_workbook(path).active
     rows = [r for r in sheet.iter_rows(values_only=True) if isinstance(r[3], (int, float))]
     total = next(r for r in rows if r[0] == "Total Consolidado")
     assert D(str(total[3])) == D(150) == sum(D(str(r[3])) for r in rows if r is not total)
+    assert D(str(total[6])) == D(-100) == sum(D(str(r[6])) for r in rows if r is not total)  # margem
+    assert D(str(total[10])) == D(50) == sum(D(str(r[10])) for r in rows if r is not total)  # não vendido
     assert any(str(r[0]).startswith("Fora das linhas acima") for r in rows)
 
 

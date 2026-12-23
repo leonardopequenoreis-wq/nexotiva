@@ -9,7 +9,7 @@ impossibilidade de erros de arredondamento de ponto flutuante IEEE-754.
 
 from collections.abc import Iterable
 from dataclasses import dataclass
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_HALF_UP, Decimal, localcontext
 from typing import Protocol
 
 from coopera.domain.value_objects import CostCategory, MovementType
@@ -434,6 +434,43 @@ def calculate_unit_production_cost(
     return cup.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
 
 
+def calculate_cost_of_sold(
+    direct_cost_to_date: Decimal,
+    supplied_to_date: Decimal,
+    sold_to_date: Decimal,
+    sold_in_period: Decimal,
+) -> Decimal:
+    """Custo direto do que foi vendido no período (decisão do responsável pelo produto, 23/12/2026).
+
+    Fórmula (custo médio por unidade, acumulado até o fim do período):
+        CV(p) = CD_acum(p) × Qv_período(p) / max(Qo_acum(p), Qv_acum(p))
+
+    O acumulado vem desde o primeiro registro: a colheita de janeiro vendida em fevereiro leva o custo
+    dela para fevereiro. O que sobra de CD_acum é o custo do que ainda não foi vendido.
+
+    Casos de borda:
+        - Nada vendido no período: zero.
+        - Vendido mais do que o colhido ou recebido (estoque de implantação, colheita não lançada): divide
+          pelo vendido, para o custo de venda nunca passar do custo que existe.
+
+    Args:
+        direct_cost_to_date: Custos diretos do produto até o fim do período.
+        supplied_to_date: Quantidade colhida ou que chegou ao armazém até o fim do período, a maior das duas (a colheita e a
+            entrega dela são registros separados da mesma mercadoria; somar contaria duas vezes).
+        sold_to_date: Quantidade vendida até o fim do período.
+        sold_in_period: Quantidade vendida dentro do período.
+
+    Returns:
+        Custo em reais, com 2 casas (meio centavo para cima).
+    """
+    if sold_in_period <= 0:
+        return Decimal("0.00")
+    units = max(supplied_to_date, sold_to_date, sold_in_period)
+    with localcontext() as ctx:
+        ctx.prec = 60
+        return (direct_cost_to_date * sold_in_period / units).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
 def calculate_gross_margin(
     revenue: Decimal,
     total_cost: Decimal,
@@ -441,7 +478,7 @@ def calculate_gross_margin(
     """Calcula a Margem Bruta absoluta e percentual por produto.
 
     Fórmula:
-        MB(p) = R_p - C_total(p)
+        MB(p) = R_p - C_vendido(p)
         MB%(p) = (MB(p) / R_p) × 100
 
     Casos de borda:
@@ -450,7 +487,7 @@ def calculate_gross_margin(
 
     Args:
         revenue: Receita de vendas do produto no período.
-        total_cost: Custo total alocado ao produto no período.
+        total_cost: Custo do que foi vendido (direto dos vendidos + indireto rateado).
 
     Returns:
         Tupla (margem_absoluta: Decimal 2dp, margem_percentual: Decimal 2dp).

@@ -166,12 +166,23 @@ class TitleDialog(QDialog):
         self.installments_spin.setAccessibleName("Número de parcelas")
         form.addRow("Parcelas:", self.installments_spin)
 
+        self.monthly_combo = QComboBox()
+        self.monthly_combo.setAccessibleName("Quando vencem as parcelas")
+        self.monthly_combo.addItem("Todo mês, no mesmo dia", True)
+        self.monthly_combo.addItem("A cada tantos dias", False)
+        self.monthly_combo.setToolTip("Se o mês não tiver o dia do 1º vencimento, a parcela vence no último dia do mês.")
+        self.monthly_combo.currentIndexChanged.connect(
+            lambda: form.setRowVisible(self.interval_spin, not self.monthly_combo.currentData())
+        )
+        form.addRow("Vencem:", self.monthly_combo)
+
         self.interval_spin = QSpinBox()
         self.interval_spin.setRange(0, 365)
         self.interval_spin.setValue(30)
         self.interval_spin.setSuffix(" dias")
         self.interval_spin.setAccessibleName("Intervalo entre parcelas em dias")
         form.addRow("Intervalo:", self.interval_spin)
+        form.setRowVisible(self.interval_spin, False)
 
         self.member_combo = QComboBox()
         self.member_combo.setAccessibleName("Cooperado vinculado ao título")
@@ -262,6 +273,7 @@ class TitleDialog(QDialog):
                 description=desc,
                 installments=self.installments_spin.value(),
                 installment_interval_days=self.interval_spin.value(),
+                monthly_installments=self.monthly_combo.currentData(),
                 member_id=self.member_combo.currentData(),
                 notes=self.notes_input.text().strip() or None,
             )

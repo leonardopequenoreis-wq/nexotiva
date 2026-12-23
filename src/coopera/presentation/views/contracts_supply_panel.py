@@ -79,6 +79,10 @@ _STATUS_LABELS = {
 }
 
 
+def _quantity_or_review(quantity: Decimal | None, unit: str) -> str:
+    return "Revisar unidade" if quantity is None else format_quantity(quantity, unit)
+
+
 class LinkSaleItemDialog(QDialog):
     """Vincula um item de venda do mesmo comprador a um item de contrato (A05, R1).
 
@@ -657,7 +661,7 @@ class ContractsSupplyPanel(QWidget):
         keep_rows_visible(self.table_items, 2)
         layout.addWidget(self.table_items, 1)
 
-        lbl_bal = QLabel("Balanço de Oferta (próximos 90 dias): Contratado × Previsto × Recebido")
+        lbl_bal = QLabel("Balanço de Oferta (próximos 90 dias): No Armazém + A Chegar − Falta Entregar")
         lbl_bal.setStyleSheet(f"font-weight: 600; color: {palette.text_primary}; font-size: 12px;")
         layout.addWidget(lbl_bal)
 
@@ -665,8 +669,15 @@ class ContractsSupplyPanel(QWidget):
         self.table_balance.setAccessibleName("Tabela de balanço de oferta por produto")
         self.table_balance.setColumnCount(5)
         self.table_balance.setHorizontalHeaderLabels(
-            ["Produto", "A Entregar (Contratos)", "Oferta Prevista", "Recebido", "Saldo de Oferta"]
+            ["Produto", "Falta Entregar (Contratos)", "No Armazém", "A Chegar (Cooperados)", "Saldo de Oferta"]
         )
+        for column, tip in enumerate((
+            "Contratado menos o já entregue. Depois de vender, registre a entrega no contrato: até lá a quantidade aparece em falta.",
+            "Estoque próprio mais custódia, hoje. Reservas não são descontadas.",
+            "Oferta prevista pelos cooperados, menos o que eles já entregaram dela.",
+            "Verde: a oferta cobre os contratos. Vermelho: falta essa quantidade.",
+        ), start=1):
+            self.table_balance.horizontalHeaderItem(column).setToolTip(tip)
         configure_responsive_table(
             self.table_balance,
             {0: 170, 1: 130, 2: 120, 3: 110, 4: 120},
@@ -811,12 +822,11 @@ class ContractsSupplyPanel(QWidget):
         for idx, b in enumerate(balances):
             self.table_balance.setItem(idx, 0, QTableWidgetItem(b.product_name))
             self.table_balance.setItem(idx, 1, QTableWidgetItem(format_quantity(b.contracted_remaining, b.unit)))
-            self.table_balance.setItem(idx, 2, QTableWidgetItem(format_quantity(b.member_planned_supply, b.unit)))
-            self.table_balance.setItem(idx, 3, QTableWidgetItem(format_quantity(b.received_in_period, b.unit)))
-            gap_item = QTableWidgetItem(format_quantity(b.supply_gap, b.unit))
-            gap_item.setForeground(
-                QColor(palette.income_green if b.supply_gap >= 0 else palette.expense_red)
-            )
+            self.table_balance.setItem(idx, 2, QTableWidgetItem(_quantity_or_review(b.in_stock, b.unit)))
+            self.table_balance.setItem(idx, 3, QTableWidgetItem(format_quantity(b.member_planned_supply, b.unit)))
+            gap_item = QTableWidgetItem(_quantity_or_review(b.supply_gap, b.unit))
+            if b.supply_gap is not None:
+                gap_item.setForeground(QColor(palette.income_green if b.supply_gap >= 0 else palette.expense_red))
             self.table_balance.setItem(idx, 4, gap_item)
         finalize_table_display(self.table_balance)
         self._fill_items()
