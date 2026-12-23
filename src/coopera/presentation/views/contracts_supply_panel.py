@@ -669,7 +669,7 @@ class ContractsSupplyPanel(QWidget):
         self.table_balance.setAccessibleName("Tabela de balanço de oferta por produto")
         self.table_balance.setColumnCount(5)
         self.table_balance.setHorizontalHeaderLabels(
-            ["Produto", "Falta Entregar (Contratos)", "No Armazém", "A Chegar (Cooperados)", "Saldo de Oferta"]
+            ["Produto", "Falta Entregar", "No Armazém", "A Chegar (Cooperados)", "Saldo de Oferta"]
         )
         for column, tip in enumerate((
             "Contratado menos o já entregue. Depois de vender, registre a entrega no contrato: até lá a quantidade aparece em falta.",

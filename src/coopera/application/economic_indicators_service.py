@@ -288,7 +288,7 @@ class EconomicIndicatorsService:
                 add(arrived, p_id, day, quantity)
         for p_id, unit, day, quantity in self.inventory_repo.list_sale_returns(end_date):
             if same_unit(p_id, unit):  # fica fora do "maior das duas": não é colheita, é produto que voltou
-                flow(p_id, day).available += quantity
+                flow(p_id, day).returned += quantity
         for cost in costs:
             method = getattr(cost.allocation_method, "value", cost.allocation_method)
             if method == "DIRECT" and cost.product_id:

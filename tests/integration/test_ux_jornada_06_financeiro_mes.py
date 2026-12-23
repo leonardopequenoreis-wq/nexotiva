@@ -182,6 +182,7 @@ def test_j6_happy_path_lancamentos_conciliacao_csv_custos_e_indicadores(
             dlg.radio_entrada.setChecked(True)
         else:
             dlg.radio_saida.setChecked(True)
+        dlg.category_combo.setCurrentIndex(0)
         dlg.amount_input.setText(amount_txt)
         dlg.desc_input.setText(desc_txt)
         dlg._on_save()

@@ -76,6 +76,13 @@ Este arquivo resume, para quem usa o Nexotiva, o que muda em cada versão e o qu
 - Painel e Estoque usam a mesma regra de **Estoque baixo ou zerado**; os quadros do Financeiro e dos Títulos dizem que não seguem os filtros; entradas e saídas do estoque mostram **+** e **-**.
 - Correção: a tecla Tab sai das tabelas; código e data ordenam pelo valor; arquivo aberto no Excel ou no leitor de PDF gera um aviso claro; a planilha da Análise Gerencial traz datas de verdade.
 - Auditoria ganha **Conferir Números**: o programa refaz as contas gravadas a partir dos registros e aponta o que não fecha, sem alterar nada.
+- Novo em **Vendas**: **Entregar depois, em partes**, ao criar a venda. O estoque só baixa em cada entrega, o aceite do comprador pode ser registrado, a contribuição do cooperado nasce do aceite, e a venda pode ser vinculada a um contrato. O cancelamento devolve só o que saiu.
+- Novo em **Custos de Produção**: **Corrigir** e **Anular**, com motivo e registro na auditoria. Antes, a edição não pedia motivo e um custo lançado por engano não tinha como ser anulado.
+- Correção: a colheita corrigida por quem não vê preços (perfil **Técnico**) mantém o preço gravado. Antes, a correção da quantidade apagava o preço e o total.
+- Correção: produto devolvido e entregue de novo ao mesmo comprador não conta mais como produto a mais. Também o produto só devolvido deixa de baixar o custo da venda. Antes, o custo do vendido diminuía e a margem aumentava sem motivo.
+- Correção: a entrega ou a devolução de uma venda não aceita data anterior à venda, e a data de ingresso do cooperado não pode estar no futuro.
+- **Recebimentos** pergunta antes de gravar outra entrega do mesmo cooperado, produto e dia, e a **Contagem Física** mostra o que vai mudar no estoque antes de gravar.
+- No **Financeiro**, a categoria do lançamento precisa ser escolhida; a primeira da lista não vem mais marcada. A **Auditoria** mostra em português os campos que apareciam em inglês.
 
 ## [0.9.4] — dezembro de 2026
 

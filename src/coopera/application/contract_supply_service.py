@@ -18,7 +18,10 @@ from uuid import uuid4
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from coopera.application.contract_fulfillment_service import on_the_way_for_contract_item
+from coopera.application.contract_fulfillment_service import (
+    on_the_way_for_contract_item,
+    promised_by_product,
+)
 from coopera.application.dtos import (
     CommercialContractCreateDTO,
     CommercialContractDTO,
@@ -533,7 +536,8 @@ class ContractSupplyService:
 
         Decisão do responsável pelo produto (23/12/2026):
             Saldo = no armazém + oferta prevista que ainda não chegou − falta entregar
-        - Falta entregar: contratado − cumprido − o que já saiu em venda vinculada e espera o aceite.
+        - Falta entregar: contratado − cumprido − o que já saiu em venda vinculada e espera o aceite, mais o que
+          foi vendido fora de contrato para entregar em partes e ainda não saiu.
         - No armazém: estoque próprio + custódia de hoje. Reservas não são descontadas.
         - Oferta prevista: compromissos do período menos o que o mesmo cooperado já entregou deles.
         """
@@ -555,6 +559,8 @@ class ContractSupplyService:
                 missing = _qty(it.committed_quantity) - _qty(it.delivered_quantity) - on_the_way_for_contract_item(s, it.id)
                 key = (it.product_id, it.unit)
                 remaining[key] = remaining.get(key, ZERO_QTY) + max(ZERO_QTY, missing)
+            for key, promised in promised_by_product(s, linked=False).items():
+                remaining[key] = remaining.get(key, ZERO_QTY) + promised
 
             receivings = s.execute(
                 select(ReceivingModel)

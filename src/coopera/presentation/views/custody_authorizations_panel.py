@@ -318,7 +318,7 @@ class CustodyAuthorizationsPanel(QWidget):
         if sel is None or self.price_fixation_service is None:
             return
         dlg = QDialog(self)
-        dlg.setWindowTitle("Fixação Posterior de Preço (F08)")
+        dlg.setWindowTitle("Fixação Posterior de Preço")
         dlg.resize(400, 220)
         form = QFormLayout(dlg)
         ed_qty = QLineEdit(str(sel.quantity).replace(".", ","))

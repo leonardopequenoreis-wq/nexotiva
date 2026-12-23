@@ -242,13 +242,12 @@ def test_link_validations(db_session):
         _link(svcs, item, sale)
     with pytest.raises(ValidationError, match="outros dados"):  # comando reaproveitado com outros dados
         _link(svcs, item, _sale(svcs, buyer, product, "5.000"), cmd)
-    with pytest.raises(ValidationError, match="entrega fracionada"):  # baixa imediata: nada a aceitar
+    with pytest.raises(ValidationError, match="Entregar depois, em partes"):  # baixa imediata: nada a aceitar
         _link(svcs, item, _sale(svcs, buyer, product, "5.000", deferred=False))
     other_buyer = svcs.buyer_service.create_buyer(BuyerCreateDTO(name="Outro", buyer_type=BuyerType.MERCADO))
     with pytest.raises(ValidationError, match="outro comprador"):  # comprador diferente do contrato
         _link(svcs, item, _sale(svcs, other_buyer, product, "5.000"))
-    # Venda com entrega fracionada ainda não pode ser cancelada; a cancelada aqui é de baixa imediata.
-    cancelled = _sale(svcs, buyer, product, "5.000", deferred=False)
+    cancelled = _sale(svcs, buyer, product, "5.000")
     svcs.sale_service.cancel_sale(cancelled.id)
     with pytest.raises(ValidationError, match="cancelada"):
         _link(svcs, item, cancelled)

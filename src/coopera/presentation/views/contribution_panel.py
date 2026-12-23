@@ -340,7 +340,7 @@ class ContributionPolicyPanel(QWidget):
         layout.addWidget(self.policies_table, 1)
 
         # Tabela 2: Apurações históricas (snapshots imutáveis)
-        lbl_ass = QLabel("Apurações de Contribuição (Snapshots Históricos Imutáveis)")
+        lbl_ass = QLabel("Contribuições Apuradas (não mudam se a política mudar depois)")
         lbl_ass.setStyleSheet(f"font-weight: 700; color: {palette.text_primary};")
         layout.addWidget(lbl_ass)
 

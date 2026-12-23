@@ -3,6 +3,8 @@
 
 """Serviço de aplicação para o módulo de Cooperados rurais."""
 
+from datetime import date, timedelta
+
 from sqlalchemy.exc import IntegrityError
 
 from coopera.application.corrections import changed_fields, snapshot
@@ -10,7 +12,8 @@ from coopera.application.dtos import MemberCreateDTO, MemberDTO, MemberUpdateDTO
 from coopera.application.session_context import SessionContext
 from coopera.application.sync.local_mutation_coordinator import LocalSyncMutationCoordinator
 from coopera.domain.entities import Member
-from coopera.domain.exceptions import DuplicateEntityError, EntityNotFoundError
+from coopera.domain.exceptions import DuplicateEntityError, EntityNotFoundError, ValidationError
+from coopera.domain.money_dates import FUTURE_TOLERANCE_DAYS
 from coopera.domain.value_objects import AuditAction, Permission
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
 from coopera.infrastructure.repositories.member_repo import MemberRepository
@@ -36,6 +39,11 @@ _AUDITED = {
     "is_active": "is_active",
     "notes": "personal_notes",
 }
+
+
+def _refuse_future_admission(admission_date: date | None) -> None:
+    if admission_date is not None and admission_date > date.today() + timedelta(days=FUTURE_TOLERANCE_DAYS):
+        raise ValidationError("A data de ingresso não pode estar no futuro. Confira o ano.")
 
 
 class MemberService:
@@ -71,6 +79,7 @@ class MemberService:
         operator_name = SessionContext.get_current_username() if SessionContext.is_authenticated() else user
         operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
 
+        _refuse_future_admission(dto.admission_date)
         member = Member(
             name=dto.name.strip(),
             internal_code=dto.internal_code.strip() if dto.internal_code else None,
@@ -133,6 +142,8 @@ class MemberService:
         if not member:
             raise EntityNotFoundError(f"Cooperado com ID {dto.id} não foi encontrado.")
 
+        if dto.admission_date != member.admission_date:  # data antiga errada não impede corrigir o telefone
+            _refuse_future_admission(dto.admission_date)
         before = snapshot(member, _AUDITED)
         member.name = dto.name.strip()
         member.internal_code = dto.internal_code.strip() if dto.internal_code else None

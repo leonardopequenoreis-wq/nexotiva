@@ -436,10 +436,14 @@ def calculate_unit_production_cost(
 
 @dataclass
 class MonthlyCostFlow:
-    """Custo direto, quantidade disponível e vendida de um produto num mês; ``charged`` é o resultado."""
+    """Custo direto, quantidade disponível e vendida de um produto num mês; ``charged`` é o resultado.
+
+    ``returned`` é o que o comprador devolveu, menos o que ele recebeu de novo.
+    """
 
     cost: Decimal = Decimal(0)
     available: Decimal = Decimal(0)
+    returned: Decimal = Decimal(0)
     sold: Decimal = Decimal(0)
     charged: Decimal = Decimal(0)
 
@@ -451,6 +455,10 @@ def charge_cost_of_sold(months: Iterable[MonthlyCostFlow]) -> tuple[Decimal, Dec
         custo disponível = custo que restou + custo do mês
         unidades = max(quantidade que restou + quantidade nova do mês, vendido no mês)
         custo do vendido = custo disponível × vendido no mês / unidades
+
+    O devolvido só entra na quantidade depois da conta do mês: a venda continua com a receita e o custo dela, e o
+    produto que voltou pode ser vendido de novo, sem custo novo. Quando a reentrega supera a devolução do mês, a
+    diferença sai antes da conta: aquele produto já tem dono e não divide o custo da safra nova.
 
     O resto passa para o mês seguinte. Por construção, a soma do que os meses descontam mais o que resta é
     sempre o custo total: nada some nem conta duas vezes. Dentro do mês, a ordem dos lançamentos não importa
@@ -468,13 +476,13 @@ def charge_cost_of_sold(months: Iterable[MonthlyCostFlow]) -> tuple[Decimal, Dec
         ctx.prec = 60
         for month in months:
             cost += month.cost
-            quantity += month.available
+            quantity += month.available + min(month.returned, Decimal(0))
             month.charged = Decimal("0.00")
             if month.sold > 0:
                 units = max(quantity, month.sold)
                 month.charged = (cost * month.sold / units).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
             cost -= month.charged
-            quantity -= month.sold
+            quantity += max(month.returned, Decimal(0)) - month.sold
     return cost, quantity
 
 

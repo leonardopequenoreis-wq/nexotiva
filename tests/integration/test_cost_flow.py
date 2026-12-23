@@ -99,7 +99,7 @@ class TestCostCRUD:
             cost_date=date(2025, 7, 1),
             product_id=product_id,
         )
-        updated = cost_service.update_cost(update_dto)
+        updated = cost_service.update_cost(update_dto, reason="Nota trocada")
 
         assert updated.amount == Decimal("380.00")
         assert updated.category == CostCategory.PACKAGING
@@ -111,7 +111,7 @@ class TestCostCRUD:
         product_id = products[0].id
 
         created = cost_service.create_cost(_make_direct_cost_dto(product_id))
-        cost_service.delete_cost(created.id)
+        cost_service.delete_cost(created.id, reason="Lançado duas vezes")
 
         all_costs = cost_service.list_costs()
         ids = [c.id for c in all_costs]
@@ -120,7 +120,7 @@ class TestCostCRUD:
     def test_delete_custo_inexistente_levanta_excecao(self, cost_service: CostService):
         """Tentar deletar custo inexistente deve levantar EntityNotFoundError."""
         with pytest.raises(EntityNotFoundError):
-            cost_service.delete_cost("uuid-inexistente-1234")
+            cost_service.delete_cost("uuid-inexistente-1234", reason="Não existe")
 
     def test_totais_por_periodo(self, cost_service: CostService, product_repo):
         """Totais por período devem somar corretamente diretos e indiretos."""

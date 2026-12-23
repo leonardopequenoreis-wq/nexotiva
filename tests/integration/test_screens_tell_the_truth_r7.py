@@ -16,6 +16,7 @@ from types import SimpleNamespace
 import pytest
 from PySide6.QtWidgets import (
     QApplication,
+    QCheckBox,
     QDialog,
     QInputDialog,
     QLineEdit,
@@ -115,7 +116,7 @@ def _form(ui, module, name, **attributes):
 
 def _sale(ui):
     dto = d.SaleCreateDTO(ui.w.buyer.id, TODAY, [d.SaleItemCreateDTO(ui.w.cocoa.id, D("3"), "kg", D("5"))])
-    form = _form(ui, sales_view, "SaleDialog", get_create_dto=lambda: dto, saved=lambda: None)
+    form = _form(ui, sales_view, "SaleDialog", get_create_dto=lambda: dto, saved=lambda: None, in_parts_check=QCheckBox())
     return "sales", form, ui.window.view_sales._open_new_sale_dialog, m.SaleModel
 
 

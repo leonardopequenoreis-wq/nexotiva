@@ -283,6 +283,7 @@ def test_dashboard_actionable_alerts_f31_f32_and_physical_count_dialog(db_sessio
     pc_dlg._count_inputs[0].setText("35,000")
     assert pc_dlg.table.item(0, 4).text() == "+5,000"
     pc_dlg.reason_input.setText("Conferência mensal")
+    pc_dlg._confirms = lambda _items: True  # a pergunta tem teste próprio
     pc_dlg._on_apply()
     assert pc_dlg.result_dto is not None
     assert pc_dlg.result_dto.movements_created == 1

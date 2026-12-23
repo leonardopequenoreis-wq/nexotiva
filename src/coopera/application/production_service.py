@@ -189,6 +189,18 @@ class ProductionService:
         why = required_reason(reason, what="da correção")
         record = self._editable(record_id)
         fixed, member, product = self._validated_record(dto, current=record)
+        if fixed.unit_price is None and fixed.total_value is None and not SessionContext.has_permission(
+            Permission.FINANCE_READ
+        ):
+            # Quem não vê preço recebe o campo vazio: vazio aqui é "não mexi", e não "apague".
+            fixed.unit_price, fixed.total_value = record.unit_price, record.total_value
+            total = None
+            if record.unit_price is not None:
+                total = fixed.quantity * record.unit_price
+            elif record.total_value is not None and record.quantity > 0:  # só o total: mantém o valor por unidade
+                total = record.total_value * fixed.quantity / record.quantity
+            if total is not None:
+                fixed.total_value = total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         before = self._audit_snapshot(record)
         for field in _CORRECTABLE:
             setattr(record, field, getattr(fixed, field))

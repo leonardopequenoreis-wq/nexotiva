@@ -253,8 +253,12 @@ class TransactionDialog(QDialog):
         filtered = [c for c in self.categories if c.category_type == target_type]
         for c in filtered:
             self.category_combo.addItem(c.name, c.id)
+        # Nada escolhido de saída: a primeira da lista virava a categoria de quem não reparava no campo.
+        self.category_combo.setPlaceholderText("Escolha a categoria")
+        self.category_combo.setCurrentIndex(-1)
         if not filtered:
             self.category_combo.addItem(NO_CATEGORY_LABEL, None)
+            self.category_combo.setCurrentIndex(0)
 
     def _resolve_selected_member(self) -> tuple[bool, str | None]:
         """Retorna (valido, member_id) conforme o item/texto atual do combo pesquisável."""
@@ -293,6 +297,11 @@ class TransactionDialog(QDialog):
         except ValueError as exc:
             QMessageBox.warning(self, "Atenção", str(exc))
             self.amount_input.setFocus()
+            return
+
+        if self.category_combo.currentIndex() < 0:
+            QMessageBox.warning(self, "Atenção", "Escolha a categoria do lançamento.")
+            self.category_combo.setFocus()
             return
 
         if not dates_are_valid(self, self.date_input):

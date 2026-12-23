@@ -27,6 +27,8 @@ from coopera.application.dtos import (
     ProductionRecordCreateDTO,
     ProductionRecordDTO,
 )
+from coopera.application.session_context import SessionContext
+from coopera.domain.value_objects import Permission
 from coopera.presentation.components.correction import reason_field
 from coopera.presentation.components.date_field import DateField, dates_are_valid
 from coopera.presentation.components.responsive_layout import make_dialog_scrollable
@@ -190,6 +192,10 @@ class ProductionDialog(QDialog):
         self._total_typed = False
         self.total_input.textEdited.connect(self._on_total_edited)
         self.total_input.setToolTip("Valor total estimado: quantidade × preço por unidade")
+        if record is not None and not SessionContext.has_permission(Permission.FINANCE_READ):
+            for field in (self.price_input, self.total_input):
+                field.setPlaceholderText("Em branco: não muda")
+                field.setToolTip("Seu perfil não vê preços. Deixe em branco para manter o que já está gravado.")
 
         val_box.addWidget(self.price_input)
         val_box.addWidget(self.total_input)

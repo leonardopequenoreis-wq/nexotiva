@@ -111,7 +111,7 @@ FORMS = {
         ({"price_input": "", "total_input": "-5"}, "Informe um valor total válido maior ou igual a zero"), ({"total_input": "x"}, "Informe um valor total válido maior ou igual a zero"), ({"total_input": ""}, None)]),
     "lançamento": (lambda w: TransactionDialog(w.s.finance_service.list_categories(), _members(w)), "save_btn", [
         ({"member_combo": "Ninguém"}, "Selecione um cooperado válido da lista ou escolha 'Nenhum /"), ({"member_combo": 0}, "A descrição do lançamento é obrigatória."), ({"desc_input": "Venda na feira"}, "Informe o valor do lançamento."),
-        ({"amount_input": "abc"}, "“abc” não é um número"), ({"amount_input": "0,125"}, "use no máximo 2 casas depois da vírgula"), ({"amount_input": "0"}, "O valor deve ser maior que zero."), ({"amount_input": "10,00"}, None)]),
+        ({"amount_input": "abc"}, "“abc” não é um número"), ({"amount_input": "0,125"}, "use no máximo 2 casas depois da vírgula"), ({"amount_input": "0"}, "O valor deve ser maior que zero."), ({"amount_input": "10,00"}, "Escolha a categoria do lançamento."), ({"category_combo": 0}, None)]),
     "movimento de estoque": (lambda w: InventoryDialog(_products(w)), "save_btn", [
         ({"qty_input": "abc"}, "Informe uma quantidade válida maior que zero."), ({"qty_input": "0"}, "Informe uma quantidade válida maior que zero."), ({"qty_input": "5", "cost_input": "abc"}, "Informe um custo por unidade válido maior ou igual a zero"),
         ({"cost_input": "-1"}, "Informe um custo por unidade válido maior ou igual a zero"), ({"cost_input": "2,50"}, None)]),
@@ -193,6 +193,9 @@ def test_cost_form_shows_the_registered_data(w, warnings):
     assert (form.description_input.text(), form.amount_input.text(), form.product_combo.currentData()) == (
         "Adubo", "12,50", w.cocoa.id,
     )
+    form._on_confirm()
+    assert form.result() != QDialog.DialogCode.Accepted and "motivo" in warnings.pop()
+    form.reason_input.setText("Nota trocada")
     form._on_confirm()
     assert form.result() == QDialog.DialogCode.Accepted and warnings == []
     shared = d.ProductionCostDTO("2", CostCategory.INDIRECT, AllocationMethod.PROPORTIONAL, "Luz", Decimal(5), DAY)
