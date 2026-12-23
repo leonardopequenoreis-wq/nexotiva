@@ -33,10 +33,8 @@ from coopera.application.commercial_operation_service import CommercialOperation
 from coopera.application.contract_fulfillment_service import ContractFulfillmentService
 from coopera.application.contract_supply_service import ContractSupplyService
 from coopera.application.contribution_service import ContributionService
-from coopera.application.custody_authorization_service import CustodyAuthorizationService
 from coopera.application.dtos import SaleDTO
 from coopera.application.member_service import MemberService
-from coopera.application.price_fixation_service import PriceFixationService
 from coopera.application.product_service import ProductService
 from coopera.application.sale_delivery_service import SaleDeliveryService
 from coopera.application.sale_service import SaleService
@@ -121,8 +119,6 @@ class SalesView(QWidget):
         contract_supply_service: ContractSupplyService | None = None,
         contract_fulfillment_service: ContractFulfillmentService | None = None,
         automatic_contribution_service: AutomaticContributionService | None = None,
-        custody_authorization_service: CustodyAuthorizationService | None = None,
-        price_fixation_service: PriceFixationService | None = None,
     ):
         super().__init__(parent)
         self.sale_service = sale_service
@@ -136,8 +132,6 @@ class SalesView(QWidget):
         self.contract_supply_service = contract_supply_service
         self.contract_fulfillment_service = contract_fulfillment_service
         self.automatic_contribution_service = automatic_contribution_service
-        self.custody_authorization_service = custody_authorization_service
-        self.price_fixation_service = price_fixation_service
         self.commercial_panel: CommercialOperationsPanel | None = None
         self.contracts_panel: ContractsSupplyPanel | None = None
         self.tabs: QTabWidget | None = None
@@ -594,8 +588,6 @@ class SalesView(QWidget):
             parent=self,
             automatic_contribution_service=self.automatic_contribution_service,
             member_service=self.member_service,
-            custody_service=self.custody_authorization_service,
-            price_fixation_service=self.price_fixation_service,
         )
         dlg.exec()
         self.refresh()  # a entrega muda o saldo do contrato

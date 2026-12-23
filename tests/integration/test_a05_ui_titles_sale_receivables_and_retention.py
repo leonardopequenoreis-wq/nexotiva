@@ -34,6 +34,7 @@ from coopera.domain.value_objects import (
     UserRole,
 )
 from coopera.presentation.views.titles_panel import RetainContributionDialog, TitlesPanel
+from tests.integration.goods import delivered
 
 Q = Decimal
 DAY = date.today()
@@ -76,6 +77,7 @@ def _world():
     fx = svcs.price_fixation_service.create_fixation(PriceFixationCreateDTO(
         command_id=str(uuid4()), member_id=member.id, product_id=product.id, fixation_date=DAY,
         fixed_quantity=Q("200.000"), unit_price=Q("10.00"), unit="kg", reference_document="Acerto A05",
+        receiving_id=delivered(svcs, member.id, product.id, 200, DAY),
     ))
     payable = svcs.title_service.get_title(fx.payable_title_id)
     return svcs, member, product, payable

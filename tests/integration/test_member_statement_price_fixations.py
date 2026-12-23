@@ -25,6 +25,7 @@ from coopera.application.dtos import (
 from coopera.application.report_service import ReportService
 from coopera.application.session_context import SessionContext
 from coopera.domain.value_objects import UserRole
+from tests.integration.goods import delivered
 
 
 class _CaptureHtml:
@@ -52,7 +53,7 @@ def _setup():
         return svcs.price_fixation_service.create_fixation(PriceFixationCreateDTO(
             command_id=str(uuid4()), member_id=(who or member).id, product_id=product.id, fixation_date=day,
             fixed_quantity=Decimal(qty), unit_price=Decimal(price), unit="kg",
-            reference_document="Termo A05",
+            reference_document="Termo A05", receiving_id=delivered(svcs, (who or member).id, product.id, qty, day),
         ))
 
     in_period = fix(date(2026, 11, 10), "40.000", "12.50")      # 500,00

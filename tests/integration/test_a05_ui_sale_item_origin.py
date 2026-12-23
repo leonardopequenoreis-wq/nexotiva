@@ -28,10 +28,12 @@ from coopera.application.dtos import (
 )
 from coopera.application.session_context import SessionContext
 from coopera.domain.value_objects import BuyerType, MovementType, SaleDeliveryType, UserRole
+from coopera.presentation.dialogs import sale_deliveries_dialog
 from coopera.presentation.dialogs.sale_deliveries_dialog import (
     SaleDeliveriesDialog,
     SaleItemOriginsDialog,
 )
+from tests.integration.goods import released
 
 Q = Decimal
 TODAY = date.today()
@@ -78,9 +80,11 @@ def _world():
     ))
 
     def fix(member, prod, qty="200.000"):
+        release = released(svcs, member.id, prod.id, qty, TODAY)
         return svcs.price_fixation_service.create_fixation(PriceFixationCreateDTO(
             command_id=str(uuid4()), member_id=member.id, product_id=prod.id, fixation_date=TODAY,
             fixed_quantity=Q(qty), unit_price=Q("9.00"), unit="kg", create_payable_title=False,
+            custody_authorization_id=release.id,
         ))
 
     fx_raimunda = fix(raimunda, product)
@@ -99,8 +103,6 @@ def _origins(svcs, sale) -> SaleItemOriginsDialog:
     return SaleItemOriginsDialog(
         svcs.automatic_contribution_service, svcs.sale_delivery_service, sale,
         member_service=svcs.member_service,
-        custody_service=svcs.custody_authorization_service,
-        price_fixation_service=svcs.price_fixation_service,
     )
 
 
@@ -118,8 +120,9 @@ def test_register_origin_with_member_proof_then_status(db_session, warnings):
     dlg.member_combo.setCurrentIndex(dlg.member_combo.findData(raimunda.id))
     # Só provas da Raimunda e do mesmo produto.
     proofs = [dlg.proof_combo.itemData(i) for i in range(dlg.proof_combo.count())]
-    assert proofs == [("fixation", fx.id)]
-    assert "Fixação" in dlg.proof_combo.itemText(0)
+    assert proofs == [("custody", fx.custody_authorization_id), ("fixation", fx.id)]
+    assert dlg.proof_combo.itemText(1).endswith("sobram 200,0 kg de 200,0 kg")
+    dlg.proof_combo.setCurrentIndex(1)
     dlg.qty_input.setText("200,000")
     dlg._on_register()
     assert dlg.created_origin is not None and warnings == []
@@ -142,7 +145,7 @@ def test_member_without_proof_cannot_register(db_session, warnings):
     dlg.member_combo.setCurrentIndex(dlg.member_combo.findData(jorge.id))
     assert dlg.proof_combo.count() == 0
     assert not dlg.btn_register.isEnabled()
-    assert "sem custódia ativa nem fixação" in dlg.hint_label.text()
+    assert "não tem produto liberado disponível" in dlg.hint_label.text()
 
 
 def test_origin_exceeding_item_is_warned(db_session, warnings):
@@ -158,9 +161,7 @@ def test_deliveries_dialog_button_and_consulta(db_session, warnings):
     svcs, raimunda, _j, _fx, sale = _world()
     main = SaleDeliveriesDialog(svcs.sale_delivery_service, sale,
                                 automatic_contribution_service=svcs.automatic_contribution_service,
-                                member_service=svcs.member_service,
-                                custody_service=svcs.custody_authorization_service,
-                                price_fixation_service=svcs.price_fixation_service)
+                                member_service=svcs.member_service)
     assert not main.btn_origins.isHidden() and main.btn_origins.isEnabled()
     plain = SaleDeliveriesDialog(svcs.sale_delivery_service, sale)
     assert plain.btn_origins.isHidden()
@@ -170,3 +171,51 @@ def test_deliveries_dialog_button_and_consulta(db_session, warnings):
     ro.member_combo.setCurrentIndex(ro.member_combo.findData(raimunda.id))
     assert not ro.btn_register.isEnabled()
     assert ro.table.rowCount() == 0
+
+
+def test_withdraw_origin_from_the_window(db_session, warnings, monkeypatch):
+    svcs, raimunda, _j, _fx, sale = _world()
+    dlg = _origins(svcs, sale)
+    dlg.member_combo.setCurrentIndex(dlg.member_combo.findData(raimunda.id))
+    dlg.qty_input.setText("200,000")
+    dlg._on_register()
+    # A liberação já foi toda informada: a tela não a oferece de novo.
+    assert dlg.proof_combo.count() == 0 and "tudo já é origem de outra venda" in dlg.hint_label.text()
+    assert not dlg.btn_withdraw.isEnabled()
+    dlg.table.selectRow(0)
+    assert dlg.btn_withdraw.isEnabled()
+
+    asked: list[str] = []
+    answers = iter([None, "Cooperado errado"])
+    monkeypatch.setattr(
+        sale_deliveries_dialog, "ask_reason", lambda parent, title, text, *, action: asked.append(text) or next(answers)
+    )
+    dlg.btn_withdraw.click()
+    assert dlg.table.rowCount() == 1  # desistiu
+    dlg.btn_withdraw.click()
+    assert dlg.table.rowCount() == 0 and warnings == []
+    assert "Produtora Raimunda: 200,0 kg" in asked[0] and "informar a origem certa" in asked[0]
+    assert dlg.proof_combo.count() == 2
+
+
+def test_withdraw_after_delivery_is_for_managers(db_session, warnings, monkeypatch):
+    svcs, raimunda, _j, fx, sale = _world()
+    svcs.automatic_contribution_service.register_sale_item_origin(
+        command_id=str(uuid4()), sale_item_id=sale.items[0].id, member_id=raimunda.id, quantity=Q("200"),
+        custody_authorization_id=fx.custody_authorization_id,
+    )
+    _deliver(svcs, sale, "50.000", "50.000")
+    _login(UserRole.FINANCEIRO)
+    dlg = _origins(svcs, sale)
+    dlg.table.selectRow(0)
+    assert not dlg.btn_withdraw.isEnabled()
+    _login(UserRole.GESTOR)
+    dlg = _origins(svcs, sale)
+    dlg.table.selectRow(0)
+    asked: list[str] = []
+    monkeypatch.setattr(
+        sale_deliveries_dialog, "ask_reason", lambda parent, title, text, *, action: asked.append(text) or "Engano"
+    )
+    dlg.btn_withdraw.click()
+    assert "não será possível informar outra origem" in asked[0]
+    assert dlg.table.item(0, 1).text() == "50,0 kg"

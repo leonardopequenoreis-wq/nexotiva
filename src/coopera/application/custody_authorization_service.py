@@ -20,7 +20,8 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from coopera.application.dtos import CustodyAuthorizationCreateDTO, CustodyAuthorizationDTO
-from coopera.application.fixation_rules import fixations_of_authorization
+from coopera.application.fixation_rules import end_fixations, fixations_of_authorization
+from coopera.application.origin_rules import origin_balance, sales_using_release
 from coopera.application.session_context import SessionContext
 from coopera.application.sync.local_mutation_coordinator import LocalSyncMutationCoordinator
 from coopera.domain.custody import custody_key, releasable
@@ -32,7 +33,6 @@ from coopera.domain.value_objects import (
     CustodyAuthorizationStatus,
     MovementType,
     Permission,
-    PriceFixationStatus,
     QualityVerdict,
     SyncStatus,
 )
@@ -47,7 +47,7 @@ from coopera.infrastructure.database.models import (
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
 from coopera.infrastructure.repositories.inventory_repo import InventoryRepository
 from coopera.infrastructure.repositories.receiving_repo import ReceivingRepository
-from coopera.utils.formatting import format_currency, format_quantity
+from coopera.utils.formatting import format_date, format_quantity, plural
 from coopera.utils.validators import parse_quantity
 
 ZERO_QTY = Decimal("0.000")
@@ -359,7 +359,17 @@ class CustodyAuthorizationService:
                     raise EntityNotFoundError("Autorização comercial de custódia não encontrada.")
                 if row.status != CustodyAuthorizationStatus.ACTIVE.value:
                     raise ValidationError("Esta autorização comercial de custódia já foi revogada.")
-                self._end_fixations(s, row, clean_reason, operator_name, operator_id)
+                self._ensure_not_an_origin(s, row)
+                end_fixations(
+                    s,
+                    fixations_of_authorization(s, row.id),
+                    subject="Esta liberação",
+                    then="revogue",
+                    note=f"Liberação revogada: {clean_reason}",
+                    audit_repo=self.audit_repo,
+                    user=operator_name,
+                    user_id=operator_id,
+                )
 
                 qty = Decimal(str(row.quantity)).quantize(Decimal("0.001"))
                 own_bal = self.inventory_repo.get_balance_by_product(
@@ -423,33 +433,27 @@ class CustodyAuthorizationService:
                 s.rollback()
                 raise
 
-    def _end_fixations(
-        self, s: Session, row: CustodyAuthorizationModel, reason: str, user: str, user_id: str | None
-    ) -> None:
-        """Preço fixado sobre a liberação (E3): com dívida, recusa a revogação; sem dívida, cai junto."""
-        fixations = fixations_of_authorization(s, row.id)
-        owed = [f for f in fixations if f.payable_title_id is not None]
-        if owed:
-            quantity = sum((Decimal(str(f.fixed_quantity)) for f in owed), ZERO_QTY)
-            amount = sum((Decimal(str(f.gross_amount)) for f in owed), Decimal("0.00"))
+    @staticmethod
+    def _ensure_not_an_origin(s: Session, row: CustodyAuthorizationModel) -> None:
+        """R3 e R4 (23/12/2026): revogar o que já foi vendido criava produto guardado que não existe mais."""
+        balance = origin_balance(s, row.member_id, row.product_id)
+        used = balance.used.get(row.id, ZERO_QTY)
+        way_out = (
+            "Se foi engano, abra a venda em Vendas → Entregas → Origem do Produto, use \"Retirar Origem\" e depois "
+            "revogue."
+        )
+        if used > ZERO_QTY:
+            sales = sales_using_release(s, row.id)
+            shown = "; ".join(f"{format_date(day)}, {buyer}" for day, buyer in sales[:3])
+            more = f" e mais {len(sales) - 3}" if len(sales) > 3 else ""
             raise ValidationError(
-                f"Esta liberação já tem preço fixado em {format_quantity(quantity, row.unit)}, que gerou "
-                f"{format_currency(amount)} a pagar ao cooperado. Cancele antes o título em Financeiro, na aba "
-                "Títulos, e depois revogue."
+                f"Esta liberação não pode ser revogada: {format_quantity(used, row.unit)} dela já são origem de "
+                f"{len(sales)} {plural(len(sales), 'venda', 'vendas')} ({shown}{more}). {way_out}"
             )
-        for fixation in fixations:
-            fixation.status = PriceFixationStatus.CANCELLED.value
-            fixation.notes = f"Liberação revogada: {reason}"
-            fixation.updated_at = utc_now()
-            fixation.version += 1
-            self.audit_repo.log(
-                action=AuditAction.UPDATE,
-                entity_name="PriceFixation",
-                entity_id=fixation.id,
-                user=user,
-                user_id=user_id,
-                details={"status": fixation.status, "reason": fixation.notes},
-                session=s,
+        if balance.used_without_release > ZERO_QTY and balance.left_without(row.id) < ZERO_QTY:
+            raise ValidationError(
+                f"Esta liberação não pode ser revogada: {format_quantity(balance.used_without_release, row.unit)} do "
+                f"cooperado já são origem de venda pelo preço fixado na entrega e dependem dela. {way_out}"
             )
 
     def list_authorizations(

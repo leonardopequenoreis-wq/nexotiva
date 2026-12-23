@@ -40,6 +40,7 @@ from coopera.presentation.dialogs.sale_deliveries_dialog import (
 )
 from coopera.presentation.views.logistics_panel import LogisticsPanel
 from coopera.presentation.views.titles_panel import RetainContributionDialog
+from tests.integration.goods import delivered
 
 Q = Decimal
 TODAY = date.today()
@@ -87,8 +88,6 @@ def test_sale_deliveries_buttons_fit_and_columns_visible(db_session):
         svcs.sale_delivery_service, sale,
         automatic_contribution_service=svcs.automatic_contribution_service,
         member_service=svcs.member_service,
-        custody_service=svcs.custody_authorization_service,
-        price_fixation_service=svcs.price_fixation_service,
     ))
     try:
         buttons = [dlg.btn_delivery, dlg.btn_return, dlg.btn_acceptance, dlg.btn_destination,
@@ -116,6 +115,7 @@ def test_intro_texts_have_no_forced_mid_sentence_break(db_session):
     fx = svcs.price_fixation_service.create_fixation(PriceFixationCreateDTO(
         command_id=str(uuid4()), member_id=member.id, product_id=product.id, fixation_date=TODAY,
         fixed_quantity=Q("10.000"), unit_price=Q("10.00"), unit="kg",
+        receiving_id=delivered(svcs, member.id, product.id, 10, TODAY),
     ))
     retain = RetainContributionDialog(svcs.contribution_service, svcs.title_service.get_title(fx.payable_title_id))
     for dlg in (origins, retain):

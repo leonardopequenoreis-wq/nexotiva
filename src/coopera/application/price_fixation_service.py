@@ -27,6 +27,7 @@ from coopera.application.dtos import (
 )
 from coopera.application.fixation_rules import (
     fixations_of_authorization,
+    fixed_quantity_of_member,
     fixed_quantity_of_receiving,
 )
 from coopera.application.session_context import SessionContext
@@ -35,6 +36,7 @@ from coopera.application.title_service import TitleService
 from coopera.domain.entities import utc_now
 from coopera.domain.exceptions import EntityNotFoundError, ValidationError
 from coopera.domain.money_dates import check_money_date
+from coopera.domain.receiving import ReceivingStatus
 from coopera.domain.value_objects import (
     AuditAction,
     Permission,
@@ -54,6 +56,7 @@ from coopera.infrastructure.database.models import (
     ReceivingModel,
 )
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
+from coopera.infrastructure.repositories.receiving_repo import ReceivingRepository
 from coopera.utils.formatting import format_currency, format_quantity
 from coopera.utils.validators import parse_decimal, parse_quantity
 
@@ -148,6 +151,9 @@ class PriceFixationService:
                     raise EntityNotFoundError("Produto não encontrado para fixação de preço.")
 
                 unit = (dto.unit or prod.default_unit or "un.").strip()[:30]
+                # R33 (23/12/2026): sem prova de produto entregue, nascia dívida de mercadoria que não existe.
+                if not dto.receiving_id and not dto.custody_authorization_id:
+                    raise ValidationError("Informe a liberação de custódia ou a entrega que terá o preço fixado.")
 
                 if dto.receiving_id is not None:
                     rec = s.get(ReceivingModel, dto.receiving_id)
@@ -159,6 +165,11 @@ class PriceFixationService:
                     ):
                         raise ValidationError(
                             "Recebimento informado não pertence ao cooperado/produto da fixação."
+                        )
+                    if rec.status not in (ReceivingStatus.ACCEPTED.value, ReceivingStatus.PARTIALLY_ACCEPTED.value):
+                        raise ValidationError(
+                            "Esta entrega não está aceita (foi recusada, estornada ou ainda não foi conferida). Só a "
+                            "entrega aceita pode ter o preço fixado."
                         )
                     left = Decimal(str(rec.accepted_quantity or 0)) - fixed_quantity_of_receiving(s, rec.id)
                     if qty > left:
@@ -194,12 +205,23 @@ class PriceFixationService:
                         )
                     unit = auth.unit
 
+                # A liberação pode não citar a entrega: só o total do cooperado mostra que é a mesma mercadoria.
+                lots = ReceivingRepository(session=s).accepted_lots(member_id=member.id, product_id=prod.id)
+                delivered = sum((Decimal(str(lot.accepted)) for lot in lots), ZERO_QTY)
+                without_price = max(ZERO_QTY, delivered - fixed_quantity_of_member(s, member.id, prod.id))
+                if qty > without_price:
+                    raise ValidationError(
+                        f"Não é possível fixar {format_quantity(qty, unit)}: {member.name} entregou "
+                        f"{format_quantity(delivered, unit)} deste produto e só faltam "
+                        f"{format_quantity(without_price, unit)} sem preço fixado. Se algum preço foi fixado por engano, "
+                        "cancele o título dele em Financeiro, na aba Títulos."
+                    )
+
                 # Inc 171 (N12b). DECISÃO (13/12/2026, responsável pelo produto:
                 # "Bloquear como custódia"): a fixação segue a regra do laudo da liberação da
                 # custódia (Inc 122), conferida de novo agora, para pegar um laudo revisto depois da
                 # autorização. Vale o recebimento informado ou o da autorização; autorização geral
-                # confere todos os lotes do cooperado/produto. Fixação sem autorização e sem
-                # recebimento não é afetada.
+                # confere todos os lotes do cooperado/produto.
                 # C-05 (Inc 181): com autorização, vale o lote dela, e o recebimento informado precisa
                 # ser esse lote; antes, o laudo de outro lote do mesmo cooperado/produto liberava a
                 # fixação. Autorização geral confere todos os lotes, mesmo com recebimento informado.
@@ -213,14 +235,13 @@ class PriceFixationService:
                         "O recebimento informado não é o lote da autorização de custódia. "
                         "Escolha o lote autorizado ou deixe o recebimento em branco."
                     )
-                if auth is not None or dto.receiving_id is not None:
-                    CustodyAuthorizationService.ensure_lot_quality_not_rejected(
-                        s,
-                        member_id=member.id,
-                        product_id=prod.id,
-                        receiving_id=auth.receiving_id if auth is not None else dto.receiving_id,
-                        message=_FIXATION_REJECTED_LOT,
-                    )
+                CustodyAuthorizationService.ensure_lot_quality_not_rejected(
+                    s,
+                    member_id=member.id,
+                    product_id=prod.id,
+                    receiving_id=auth.receiving_id if auth is not None else dto.receiving_id,
+                    message=_FIXATION_REJECTED_LOT,
+                )
 
                 now = utc_now()
                 fixation_id = str(uuid4())

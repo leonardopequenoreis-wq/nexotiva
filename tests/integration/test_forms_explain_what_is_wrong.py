@@ -245,12 +245,10 @@ def test_deliveries_window_offers_only_what_the_sale_allows(w, warnings, monkeyp
     window = SaleDeliveriesDialog(
         w.s.sale_delivery_service, w.sale, w.s.stock_reservation_service,
         automatic_contribution_service=w.s.automatic_contribution_service, member_service=w.s.member_service,
-        custody_service=w.s.custody_authorization_service, price_fixation_service=w.s.price_fixation_service,
     )
     window.events_table.selectRow(0)
     origins = SaleItemOriginsDialog(
         w.s.automatic_contribution_service, w.s.sale_delivery_service, w.sale, member_service=w.s.member_service,
-        custody_service=w.s.custody_authorization_service, price_fixation_service=w.s.price_fixation_service,
     )
     origins.member_combo.setCurrentIndex(origins.member_combo.findText("Produtora Ana", Qt.MatchFlag.MatchContains))
     assert origins.proof_combo.count() >= 2  # a liberação e a fixação do cooperado servem de comprovante
