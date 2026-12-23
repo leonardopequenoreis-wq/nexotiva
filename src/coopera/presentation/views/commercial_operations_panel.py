@@ -287,13 +287,34 @@ class CommercialOperationDialog(QDialog):
                 notes=self.notes_input.text().strip() or None,
             )
             op = self.commercial_service.record_operation(dto)
-            if (
-                modality == CommercialModality.MEDIATED_DIRECT
-                and self.assess_check.isChecked()
-                and self.contribution_service is not None
-            ):
+        except CooperaDomainError as exc:
+            QMessageBox.warning(self, domain_error_title(exc), str(exc))
+            return
+        except ValueError as exc:
+            QMessageBox.warning(self, "Confira os números", str(exc))
+            return
+        except Exception:
+            if report_failure(self, watch):
+                self.accept()
+            return
+
+        # Daqui em diante a operação está gravada: o formulário sempre fecha, para ninguém lançar de novo.
+        self.created_operation = op
+        if (
+            modality == CommercialModality.MEDIATED_DIRECT
+            and self.assess_check.isChecked()
+            and self.contribution_service is not None
+        ):
+            self._assess_recorded(op)
+        self.accept()
+
+    def _assess_recorded(self, op: CommercialOperationDTO) -> None:
+        """Apura a contribuição da operação já gravada; se não der, diz as duas coisas e deixa tentar de novo."""
+        while True:
+            watch = SaveWatch()
+            try:
                 self.contribution_service.assess_contribution(
-                    command_id=f"ui-assess-{op.id}",
+                    command_id=f"ui-assess-{op.id}",  # o mesmo em toda tentativa: não apura duas vezes
                     modality=CommercialModality.MEDIATED_DIRECT,
                     operation_type="CommercialOperation",
                     operation_id=op.id,
@@ -302,15 +323,21 @@ class CommercialOperationDialog(QDialog):
                     member_id=op.member_id,
                     notes=op.document_reference,
                 )
-            self.created_operation = op
-            self.accept()
-        except CooperaDomainError as exc:
-            QMessageBox.warning(self, domain_error_title(exc), str(exc))
-        except ValueError as exc:
-            QMessageBox.warning(self, "Confira os números", str(exc))
-        except Exception:
-            if report_failure(self, watch):
-                self.accept()
+                return
+            except Exception as exc:
+                if watch.saved():
+                    return
+                reply = QMessageBox.question(
+                    self,
+                    "Contribuição não apurada",
+                    "A operação foi gravada, mas a contribuição não foi apurada.\n\n"
+                    f"{plain_reason(exc, 'Houve uma falha inesperada.')}\n\n"
+                    "Tentar apurar de novo? Não lance a operação outra vez.",
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.Yes,
+                )
+                if reply != QMessageBox.StandardButton.Yes:
+                    return
 
 
 def _qdate(widget: DateField) -> date:

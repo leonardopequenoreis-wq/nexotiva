@@ -125,6 +125,9 @@ def test_b11_all_launch_views_import_and_use_domain_error_title():
             for node in ast.walk(tree)
         )
         if "try_save(" in src:
+            assert "domain_error_title(" in (views_dir.parent / "components" / "screen_feedback.py").read_text(
+                encoding="utf-8"
+            )
             continue  # toda gravação passa por try_save, que usa domain_error_title (22/12/2026)
         assert has_import, f"{name} não importa domain_error_title de coopera.domain.device_identity"
         assert "domain_error_title(" in src, f"{name} não chama domain_error_title para SyncDeviceIdentityError"

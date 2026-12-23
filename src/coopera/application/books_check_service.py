@@ -20,6 +20,7 @@ from coopera.application.numeric_integrity import scan_inexact_numeric_values
 from coopera.application.receiving_service import ReceivingService
 from coopera.application.session_context import SessionContext
 from coopera.domain.value_objects import (
+    BankReconciliationStatus,
     MovementType,
     Permission,
     PriceFixationStatus,
@@ -33,6 +34,7 @@ from coopera.domain.value_objects import (
 )
 from coopera.infrastructure.database.connection import get_session_factory
 from coopera.infrastructure.database.models import (
+    BankStatementEntryModel,
     DeliveryRejectionDestinationModel,
     FinancialTitleModel,
     FinancialTitleSettlementModel,
@@ -101,7 +103,7 @@ class BooksCheckService:
         SessionContext.require_permission(Permission.PRIVATE_MEMBER_READ)
         checks: tuple[Callable[[Session], BooksCheckItemDTO], ...] = (
             self._sales, self._sale_cash, self._titles, self._title_cash, self._fixations,
-            self._own_stock, self._cancelled_sales, self._stored_values,
+            self._own_stock, self._cancelled_sales, self._bank, self._stored_values,
         )
         with get_session_factory()() as session:
             session.connection().exec_driver_sql("BEGIN")  # todas as contas sobre a mesma fotografia
@@ -282,6 +284,32 @@ class BooksCheckService:
                 kind = "Devolução" if row.delivery_type == SaleDeliveryType.RETURN.value else "Entrega"
                 problems.append(f"{kind} da venda {row.sale_id[:8]} em {row.delivery_date:%d/%m/%Y} sem o movimento de estoque.")
         return BooksCheckItemDTO("Estoque de vendas canceladas e entregas", len(cancelled) + len(deliveries), tuple(problems))
+
+    def _bank(self, session: Session) -> BooksCheckItemDTO:
+        """Item conciliado precisa apontar para dinheiro que ainda vale, no mesmo valor."""
+        cash = {row.id: row.amount for row in _alive(session, FinancialTransactionModel)}
+        settlements = {row.id: row for row in _alive(session, FinancialTitleSettlementModel)}
+        payments = {row.id: row.financial_transaction_id for row in _alive(session, SalePaymentModel)}
+        undone = {row.reversed_settlement_id for row in settlements.values() if row.is_reversal}
+        undone |= {settlements[i].financial_transaction_id for i in undone if i in settlements}
+        undone |= {row.financial_transaction_id for row in settlements.values() if row.is_reversal}
+        for row in _alive(session, SalePaymentReversalModel):
+            undone |= {payments.get(row.payment_id), row.financial_transaction_id}
+        entries = [
+            row for row in _alive(session, BankStatementEntryModel)
+            if row.reconciliation_status == BankReconciliationStatus.MATCHED.value
+        ]
+        problems = []
+        for row in entries:
+            name = f"Extrato de {row.occurred_on:%d/%m/%Y}, {format_currency(row.amount)}"
+            settlement = settlements.get(row.matched_title_settlement_id)
+            found = [settlement.amount if settlement else None] if row.matched_title_settlement_id else []
+            found += [cash.get(row.matched_transaction_id)] if row.matched_transaction_id else []
+            if not found or None in found or {row.matched_title_settlement_id, row.matched_transaction_id} & (undone - {None}):
+                problems.append(f"{name}: está conciliado com dinheiro estornado ou anulado. Use Desvincular na Conciliação.")
+            elif any(amount != row.amount for amount in found):
+                problems.append(f"{name}: está conciliado com {format_currency(found[0])}. Use Desvincular na Conciliação.")
+        return BooksCheckItemDTO("Extrato do banco conciliado", len(entries), tuple(problems))
 
     @staticmethod
     def _stored_values(session: Session) -> BooksCheckItemDTO:

@@ -28,12 +28,13 @@ from coopera.application.cooperative_service import (
     CooperativeUpdateDTO,
 )
 from coopera.application.dtos import UserDTO
+from coopera.application.save_watch import SaveWatch
 from coopera.config import config
 from coopera.domain.exceptions import ValidationError, WeakPasswordError
 from coopera.presentation.components.brand_logo import BrandLogo
 from coopera.presentation.components.password_visibility import create_show_password_checkbox
 from coopera.presentation.components.responsive_layout import make_dialog_scrollable
-from coopera.presentation.components.screen_feedback import plain_reason
+from coopera.presentation.components.screen_feedback import NOT_SAVED, plain_reason
 from coopera.presentation.styles.tokens import ACTIVE_THEME
 
 
@@ -319,6 +320,7 @@ class InitialSetupDialog(QDialog):
             self.input_confirm.setFocus()
             return
 
+        watch = SaveWatch()
         try:
             admin_dto = self.auth_service.bootstrap_first_admin(
                 full_name=full_name,
@@ -337,4 +339,12 @@ class InitialSetupDialog(QDialog):
         except (WeakPasswordError, ValidationError) as val_err:
             QMessageBox.warning(self, "Erro de Validação", str(val_err))
         except Exception as exc:
-            QMessageBox.critical(self, "Erro na Inicialização", f"Não foi possível concluir o cadastro. {plain_reason(exc)}")
+            if watch.saved():
+                reason = plain_reason(
+                    exc,
+                    "O Administrador já foi criado. Feche o programa, abra outra vez e entre com o usuário e a "
+                    "senha que você acabou de criar.",
+                )
+            else:
+                reason = f"Não foi possível concluir o cadastro. {plain_reason(exc, NOT_SAVED)}"
+            QMessageBox.critical(self, "Erro na Inicialização", reason)

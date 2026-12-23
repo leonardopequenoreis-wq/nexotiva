@@ -9,6 +9,7 @@ from uuid import uuid4
 
 import pytest
 
+from coopera.application.books_check_service import BooksCheckService
 from coopera.application.dtos import (
     FinancialTitleCreateDTO,
     FinancialTitleSettlementCreateDTO,
@@ -113,3 +114,23 @@ def test_reversed_settlement_and_annulled_entry_are_not_suggested(coop):
     for target in ({"settlement_id": settlement.id}, {"transaction_id": settlement.financial_transaction_id}):
         with pytest.raises(ValidationError, match="estornad"):
             coop.bank.reconcile_entry(entry, **target)
+
+
+def test_the_cash_entry_of_a_reversal_is_refused_like_its_settlement(coop):
+    """A saída criada pelo estorno era aceita pelo caixa e recusada pela baixa (juiz, B4)."""
+    (entry,) = coop.statement("-77,00")
+    settlement = coop.receive("77")
+    back = coop.svcs.title_service.reverse_settlement(settlement.id, command_id=str(uuid4()), reason="Lançado errado")
+    assert coop.suggested(entry) == set()
+    with pytest.raises(ValidationError, match="estornad"):
+        coop.bank.reconcile_entry(entry, transaction_id=back.financial_transaction_id)
+
+
+def test_books_check_points_to_a_match_that_was_reversed_later(coop):
+    """Estornar depois de conciliar não mexe no extrato; a conferência mostra o que desvincular (juiz, B3)."""
+    (entry,) = coop.statement("77,00")
+    settlement = coop.receive("77")
+    coop.bank.reconcile_entry(entry, settlement_id=settlement.id)
+    assert "Desvincular" not in BooksCheckService().run().as_text()
+    coop.svcs.title_service.reverse_settlement(settlement.id, command_id=str(uuid4()), reason="Lançado errado")
+    assert "Extrato de" in BooksCheckService().run().as_text()

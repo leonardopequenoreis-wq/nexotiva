@@ -62,6 +62,8 @@ Este arquivo resume, para quem usa o Nexotiva, o que muda em cada versão e o qu
 - Correção: quando os dados não podem ser lidos, a tela mostra "—" e um aviso, em vez de zeros ou números antigos. Quando algo não é gravado, a tela sempre avisa, sem texto técnico.
 - Correção: operador inativado continua na lista e pode ser reativado; restaurar uma cópia pela segunda vez no mesmo programa aberto volta a funcionar.
 - Correção: a venda avisa quando há um item digitado e não adicionado, e pergunta antes de registrar um recebimento igual (mesmo valor e data).
+- Correção: quando a operação comercial é gravada e a contribuição não é apurada, a tela diz as duas coisas e permite tentar de novo, sem lançar a operação outra vez.
+- **Conferir Números** também aponta item do extrato conciliado com dinheiro estornado, anulado ou de outro valor.
 - Correção: a conciliação bancária só aceita o mesmo valor e o mesmo sentido, não concilia o que foi estornado nem usa o mesmo dinheiro duas vezes.
 - Correção: estornar a retenção de uma contribuição não desfaz mais a de outra de mesmo valor, e cancelar o título devolve a contribuição para nova cobrança.
 - Correção: títulos recusam vencimento ou baixa antes da emissão e parcela de R$ 0,00; o caixa realizado não inclui lançamento com data futura; meio centavo sobe em todas as telas.

@@ -55,7 +55,7 @@ def try_save(parent: QWidget, save: Callable[..., Any], *args: Any, refused: str
             return True
         logger.exception("Falha inesperada ao gravar.")
         if type(exc) is ValueError:  # validação de campo (parse_quantity e afins), já em português
-            QMessageBox.warning(parent, refused, plain_reason(exc))
+            QMessageBox.warning(parent, refused, plain_reason(exc, NOT_SAVED))
         else:
             QMessageBox.critical(parent, "Não foi gravado", NOT_SAVED)
         return False
@@ -91,8 +91,11 @@ def _reloaded(reload: Callable[[], Any]) -> bool:
         return False
 
 
-def plain_reason(exc: Exception, fallback: str = NOT_SAVED) -> str:
-    """Motivo para mostrar à pessoa: o da regra, em português; falha técnica vai só para o log."""
+def plain_reason(exc: Exception, fallback: str) -> str:
+    """Motivo para mostrar à pessoa: o da regra, em português; falha técnica vai só para o log.
+
+    ``fallback`` não pode afirmar "nada foi gravado" sem consultar um ``SaveWatch``.
+    """
     if isinstance(exc, CooperaDomainError) or type(exc) is ValueError:
         return str(exc)
     logger.error("Falha inesperada.", exc_info=exc)
