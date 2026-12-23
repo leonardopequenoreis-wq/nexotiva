@@ -116,6 +116,13 @@ class ProductionService:
                 f"O produto '{product.name}' está inativo e não pode receber novos registros de produção."
             )
 
+        unit = (dto.unit or "").strip() or product.default_unit
+        kept = current is not None and current.product_id == product.id and current.unit.casefold() == unit.casefold()
+        if unit.casefold() != product.default_unit.strip().casefold() and not kept:
+            # R30: sacas e quilos somados na mesma coluna; a colheita antiga em outra unidade ainda é corrigida.
+            raise ValidationError(
+                f"O produto '{product.name}' é medido em {product.default_unit}. Informe a quantidade nessa unidade."
+            )
         check_money_date(dto.production_date, date.today(), what="da colheita")
         qty = parse_quantity(dto.quantity)
         u_price = parse_decimal(dto.unit_price) if dto.unit_price is not None and str(dto.unit_price).strip() != "" else None
@@ -132,7 +139,7 @@ class ProductionService:
             product_id=dto.product_id,
             production_date=dto.production_date,
             quantity=qty,
-            unit=dto.unit.strip() if dto.unit else product.default_unit,
+            unit=unit,
             lot_or_location=dto.lot_or_location.strip() if dto.lot_or_location else (member.community or None),
             unit_price=u_price,
             total_value=t_val,

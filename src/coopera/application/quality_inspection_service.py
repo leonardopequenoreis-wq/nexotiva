@@ -35,6 +35,7 @@ from coopera.infrastructure.database.models import (
     MemberModel,
     ProductModel,
     QualityInspectionModel,
+    ReceivingModel,
 )
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
 from coopera.utils.validators import parse_percent, parse_quantity
@@ -132,6 +133,15 @@ class QualityInspectionService:
                 prod = s.get(ProductModel, dto.product_id)
                 if prod is None or prod.deleted_at is not None:
                     raise EntityNotFoundError("Produto não encontrado para inspeção de qualidade.")
+
+                if dto.receiving_id:
+                    brought = s.get(ReceivingModel, dto.receiving_id)
+                    if brought is None or brought.deleted_at is not None:
+                        raise EntityNotFoundError("Entrega não encontrada para o laudo de qualidade.")
+                    if brought.product_id != prod.id:
+                        raise ValidationError(f"A entrega informada é de outro produto: {brought.product_name}.")
+                    if dto.member_id and brought.member_id != dto.member_id:
+                        raise ValidationError(f"A entrega informada é de outro cooperado: {brought.member_name}.")
 
                 now = utc_now()
                 row = QualityInspectionModel(

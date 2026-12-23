@@ -30,6 +30,11 @@ _AUDITED = {
 }
 
 
+def _document_taken(owner: Buyer, document: str) -> str:
+    state = "" if owner.is_active else ", que está inativo. Reative esse cadastro em vez de criar outro"
+    return f"Já existe comprador cadastrado com o CPF/CNPJ '{document}': {owner.name}{state}."
+
+
 class BuyerService:
     """Casos de uso para cadastro e manutenção de compradores."""
 
@@ -69,7 +74,7 @@ class BuyerService:
             doc_digits = clean_document(dto.document)
             existing = self.buyer_repo.get_by_document(doc_digits) if doc_digits else None
             if existing:
-                raise ValidationError(f"Já existe comprador cadastrado com o CPF/CNPJ '{dto.document}'.")
+                raise ValidationError(_document_taken(existing, dto.document))
 
         buyer = Buyer(
             name=dto.name.strip(),
@@ -122,7 +127,7 @@ class BuyerService:
                 else None
             )
             if by_doc and by_doc.id != dto.id:
-                raise ValidationError(f"Já existe outro comprador com o CPF/CNPJ '{dto.document}'.")
+                raise ValidationError(_document_taken(by_doc, dto.document))
 
         before = snapshot(existing, _AUDITED)
         existing.name = dto.name.strip()

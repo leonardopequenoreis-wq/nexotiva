@@ -1681,6 +1681,12 @@ class MemberCustodyDeliveryItemDTO:
     unit: str
 
 
+@dataclass(frozen=True)
+class MemberOpenMattersDTO:
+    """O que ainda está guardado ou em aberto no nome do cooperado, em frases prontas (R25)."""
+    lines: tuple[str, ...] = ()
+
+
 @dataclass
 class MemberAccountStatementDTO:
     """Conta operacional individual consolidada e explicável do cooperado (F07 / CND05)."""
@@ -1943,6 +1949,7 @@ class BankStatementImportResultDTO:
     total_parsed: int
     imported_count: int
     skipped_duplicates: int
+    skipped_balances: int = 0  # linhas de saldo ou total do CSV
 
 
 @dataclass
@@ -2042,6 +2049,8 @@ class ContractItemDTO:
     agreed_unit_price: Decimal | None
     fulfillment_pct: Decimal
     notes: str | None
+    # DECISÃO D4 (23/12/2026): parte do cumprido que não veio de venda vinculada.
+    manual_quantity: Decimal = Decimal("0.000")
 
 
 @dataclass

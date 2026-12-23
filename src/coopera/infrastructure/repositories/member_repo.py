@@ -141,6 +141,17 @@ class MemberRepository(BaseRepository):
         model = self.session.execute(stmt).scalar_one_or_none()
         return self._to_domain(model) if model else None
 
+    def get_by_internal_code(self, code: str, *, exclude_id: str | None = None) -> Member | None:
+        """Cooperado, ativo ou não, que já usa o código interno (sem diferenciar maiúsculas)."""
+        wanted = code.strip().casefold()
+        stmt = select(MemberModel).where(MemberModel.deleted_at.is_(None), MemberModel.internal_code.is_not(None))
+        if exclude_id is not None:
+            stmt = stmt.where(MemberModel.id != exclude_id)
+        for model in self.session.execute(stmt).scalars():
+            if model.internal_code.strip().casefold() == wanted:
+                return self._to_domain(model)
+        return None
+
     def get_by_cpf(self, cpf: str) -> Member | None:
         """Recupera um cooperado pelo CPF normalizado (ignorando pontuação e prefixo 'CPF:')."""
         if not cpf:

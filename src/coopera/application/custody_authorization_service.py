@@ -359,6 +359,10 @@ class CustodyAuthorizationService:
                     raise EntityNotFoundError("Autorização comercial de custódia não encontrada.")
                 if row.status != CustodyAuthorizationStatus.ACTIVE.value:
                     raise ValidationError("Esta autorização comercial de custódia já foi revogada.")
+                if rev_date < row.authorization_date:
+                    raise ValidationError(
+                        f"A revogação não pode ser anterior à liberação, que é de {format_date(row.authorization_date)}."
+                    )
                 self._ensure_not_an_origin(s, row)
                 end_fixations(
                     s,

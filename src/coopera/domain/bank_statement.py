@@ -13,6 +13,8 @@ from __future__ import annotations
 import csv
 import io
 import re
+import unicodedata
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
@@ -169,7 +171,148 @@ def _too_many_rows() -> ValidationError:
     )
 
 
-def parse_csv_content(content: str) -> list[ParsedBankRow]:
+@dataclass(frozen=True)
+class CsvStatement:
+    """Extrato CSV lido, com o que a pessoa precisa saber antes de confiar nele."""
+    rows: list[ParsedBankRow]
+    skipped_balances: int  # linhas de saldo ou total, que não são dinheiro que entrou ou saiu
+    side_unknown: list[ParsedBankRow]  # entraram como entrada sem o arquivo dizer o lado
+
+
+@dataclass(frozen=True)
+class _CsvColumns:
+    date: str | None
+    description: str | None
+    amounts: tuple[str, ...]  # uma só, a menos que haja Crédito e Débito separados
+    credit: str | None
+    debit: str | None
+    kinds: tuple[str, ...]  # colunas que podem dizer o lado, da mais certa para a menos
+    document: str | None
+
+
+def _plain(text: str) -> str:
+    """Minúsculas, sem acento: ``Crédito (R$)`` vira ``credito (r$)``."""
+    decomposed = unicodedata.normalize("NFKD", text.strip().casefold())
+    return "".join(char for char in decomposed if not unicodedata.combining(char))
+
+
+def _words(text: str) -> list[str]:
+    return [word for word in re.split(r"[^a-z0-9]+", _plain(text)) if word]
+
+
+# Colunas de valor que não são o valor do lançamento (R28).
+_NOT_THE_AMOUNT = (
+    "saldo", "bloquead", "dispon", "limite", "tarifa", "taxa", "iof", "juros", "multa", "desconto",
+)
+_NOT_MONEY = ("conta", "cartao", "cod", "agencia")  # "Conta Débito" guarda um número de conta
+_BALANCE_WORDS = frozenset(
+    ["saldo", "sdo", "subtotal", "total", "totais", "anterior", "atual", "final", "inicial", "do", "da", "de", "dia", "periodo", "mes", "diario", "disponivel", "bloqueado", "parcial", "em", "ate", "conta", "corrente", "cc", "c", "geral", "credito", "creditos", "debito", "debitos", "entradas", "saidas", "aplic", "aplicacao", "aut", "automatica", "mais", "poupanca", "invest", "investimento"]
+)
+
+
+def _is_balance(description: str) -> bool:
+    """Linha de saldo ou total: começa como saldo e não tem nenhuma palavra fora do vocabulário de saldo."""
+    words = _words(description)
+    if len(words) > 1 and all(len(word) == 1 for word in words):  # "S A L D O"
+        words = ["".join(words)]
+    return bool(words) and words[0] in {"saldo", "sdo", "subtotal", "total", "totais"} and all(
+        word in _BALANCE_WORDS or word.isdigit() for word in words
+    )
+
+
+def _has_both_sides(words: list[str]) -> bool:
+    return bool({"dc", "cd"} & set(words)) or {"d", "c"} <= set(words) or (
+        any(w.startswith("deb") for w in words) and any(w.startswith("cred") for w in words)
+    )
+
+
+def _amount_columns(fieldnames: list[str]) -> list[str]:
+    """As colunas que podem ser o valor do lançamento, já reduzidas às de nome mais certo."""
+    found: list[tuple[str, str]] = []
+    for name in fieldnames:
+        words = _words(name)
+        one_sided = any(w.startswith(("cred", "deb")) for w in words) and not _has_both_sides(words)
+        if (
+            any(w.startswith(("valor", "vlr", "amount", "quantia")) for w in words)
+            and not any(w.startswith(_NOT_THE_AMOUNT) for w in words)
+            and not one_sided
+        ):
+            found.append((" ".join(w for w in words if w not in {"r", "brl"}), name))
+    chosen = (
+        [item for item in found if item[0] in {"valor", "vlr", "amount", "quantia"}]
+        or [item for item in found if any(w in item[0] for w in ("lancamento", "moviment", "transac"))]
+        or found
+    )
+    return [name for _core, name in chosen]
+
+
+def _choose_columns(fieldnames: list[str]) -> _CsvColumns:
+    """Escolhe as colunas pelo nome exato primeiro; depois, pela palavra que começa como o esperado.
+
+    R28 (23/12/2026): a primeira coluna que continha "valor" era usada, e "Valor Bloqueado" antes de
+    "Valor" trocava o número importado. "id" também era achado dentro de "Cidade".
+    """
+    names = [name for name in fieldnames if name and name.strip()]
+
+    def find(*wanted: str, avoid: tuple[str, ...] = ()) -> str | None:
+        usable = [name for name in names if not any(w.startswith(avoid) for w in _words(name))] if avoid else names
+        for word in wanted:
+            for name in usable:
+                if _plain(name) == word:
+                    return name
+        for word in wanted:
+            for name in usable:
+                if any(part.startswith(word) for part in _words(name)):
+                    return name
+        return None
+
+    credit = find("credito", "credit", "cred", "entrada", avoid=("deb", *_NOT_MONEY, *_NOT_THE_AMOUNT))
+    debit = find("debito", "debit", "deb", "saida", avoid=("cred", *_NOT_MONEY, *_NOT_THE_AMOUNT))
+    split = credit is not None and debit is not None
+    amounts = _amount_columns(names)
+    if len(amounts) > 1 and not split:
+        listed = ", ".join(f"'{name.strip()}'" for name in amounts)
+        raise ValidationError(f"O extrato tem mais de uma coluna de valor: {listed}. Deixe só a do lançamento.")
+    others = [name for name in names if name not in amounts]
+    kinds = [name for name in others if _has_both_sides(_words(name))]
+    kinds += [
+        name for name in others
+        if name not in kinds
+        and any(w.startswith(("sinal", "tipo", "type", "direc", "natureza", "moviment")) for w in _words(name))
+        and not any(w.startswith(("data", "valor", "saldo")) for w in _words(name))
+    ]
+    columns = _CsvColumns(
+        date=find("data", "date", "dt"),
+        description=find("descri", "hist", "memo", "lancamento", avoid=("data", "valor")),
+        amounts=tuple(amounts),
+        credit=credit if split else None,
+        debit=debit if split else None,
+        kinds=() if split else tuple(kinds),
+        document=find("fitid", "identificador", "documento", "doc", "id"),
+    )
+    for name in (columns.date, columns.credit, columns.debit, *columns.kinds):
+        if name is not None and names.count(name) > 1:
+            raise ValidationError(f"A coluna '{name.strip()}' aparece mais de uma vez no extrato. Deixe só uma.")
+    return columns
+
+
+def _side(text: str) -> BankEntryDirection | None:
+    """Entrada ou saída, pelo texto da coluna de tipo; ``None`` quando o texto não diz."""
+    plain, words = _plain(text), _words(text)
+    if len(words) > 1 and words[0] in {"d", "c"} and words[1].startswith(("deb", "cred")):  # "D - Débito"
+        plain = words[0]
+    if plain in {"d", "-"} or plain.startswith(("deb", "db", "sai")):
+        return BankEntryDirection.DEBIT
+    if plain in {"c", "+"} or plain.startswith(("cred", "cr", "entr")):
+        return BankEntryDirection.CREDIT
+    return None
+
+
+def _csv_money(raw: str) -> Decimal:
+    return _parse_money_signed(raw, brazilian_csv=True) if raw else ZERO
+
+
+def read_csv_statement(content: str) -> CsvStatement:
     """Extrai lançamentos de extrato CSV (`;` ou `,`, cabeçalhos pt-BR/EN)."""
     cleaned = content.lstrip("\ufeff").strip()
     if not cleaned:
@@ -184,75 +327,89 @@ def parse_csv_content(content: str) -> list[ParsedBankRow]:
     if not fieldnames:
         raise ValidationError("Cabeçalho CSV não encontrado no extrato.")
 
-    norm_map = {h.strip().casefold(): h for h in fieldnames if h}
-
-    def _find_col(candidates: tuple[str, ...]) -> str | None:
-        for cand in candidates:
-            for norm_k, orig_k in norm_map.items():
-                if cand in norm_k:
-                    return orig_k
-        return None
-
-    col_date = _find_col(("data", "date", "dt"))
-    col_desc = _find_col(("descri", "hist", "memo", "lancamento", "lançamento"))
-    col_amount = _find_col(("valor", "amount", "quantia"))
-    col_type = _find_col(("tipo", "direc", "d/c", "natureza"))
-    col_fitid = _find_col(("fitid", "id", "documento", "doc"))
-
-    if not col_date or not col_amount:
+    columns = _choose_columns(list(fieldnames))
+    if not columns.date or not (columns.amounts or columns.credit):
         raise ValidationError(
-            "O CSV precisa conter ao menos as colunas de data (ex.: Data) e valor (ex.: Valor)."
+            "O CSV precisa ter a coluna de data (ex.: Data) e a de valor (ex.: Valor), ou as de Crédito e Débito."
         )
-
-    rows: list[ParsedBankRow] = []
     try:
-        return _read_csv_rows(reader, rows, col_date, col_desc, col_amount, col_type, col_fitid)
+        return _read_csv_rows(reader, columns)
     except csv.Error as exc:  # R5-07: campo gigante, aspas sem fechar, caractere nulo
         raise ValidationError(f"Extrato CSV malformado, linha {reader.line_num}: confira o arquivo.") from exc
 
 
-def _read_csv_rows(
-    reader: csv.DictReader,
-    rows: list[ParsedBankRow],
-    col_date: str,
-    col_desc: str | None,
-    col_amount: str,
-    col_type: str | None,
-    col_fitid: str | None,
-) -> list[ParsedBankRow]:
+def parse_csv_content(content: str) -> list[ParsedBankRow]:
+    """Só os lançamentos de ``read_csv_statement``."""
+    return read_csv_statement(content).rows
+
+
+def _row_money(columns: _CsvColumns, cell: Callable[[str | None], str]) -> tuple[Decimal, BankEntryDirection | None]:
+    """Valor com sinal da linha e o lado que o arquivo informa, se informar."""
+    if columns.credit is None:
+        raw = cell(columns.amounts[0])
+        marked = re.fullmatch(r"(.*[0-9])\s*([CD])", raw, re.IGNORECASE)  # "100,00 D", comum em cooperativas de crédito
+        if marked:
+            return _csv_money(marked.group(1)), _side(marked.group(2))
+        signed = _csv_money(raw)
+        sides = [side for side in (_side(cell(name)) for name in columns.kinds) if side is not None]
+        if signed > ZERO and len(set(sides)) > 1:
+            raise ValidationError("uma coluna diz crédito e outra diz débito. Confira o arquivo do banco.")
+        return signed, sides[0] if sides else None
+    credit, debit = _csv_money(cell(columns.credit)), _csv_money(cell(columns.debit))
+    if credit and debit:
+        raise ValidationError("a mesma linha tem valor em crédito e em débito. Confira o arquivo do banco.")
+    if not credit and not debit and any(_csv_money(cell(name)) for name in columns.amounts):
+        raise ValidationError("a linha tem Valor, mas Crédito e Débito estão vazios. Confira o arquivo do banco.")
+    signed = credit - abs(debit)
+    return signed, BankEntryDirection.CREDIT if signed > ZERO else BankEntryDirection.DEBIT
+
+
+def _read_csv_rows(reader: csv.DictReader, columns: _CsvColumns) -> CsvStatement:
+    rows: list[ParsedBankRow] = []
+    unknown: list[ParsedBankRow] = []
+    balances, any_negative, unsigned_debit = 0, False, False
     for raw_row in reader:
-        dt_val = (raw_row.get(col_date) or "").strip()
-        amt_val = (raw_row.get(col_amount) or "").strip()
-        if not dt_val or not amt_val:
+
+        def _cell(column: str | None, _row: dict = raw_row) -> str:
+            return (_row.get(column) or "").strip() if column else ""
+
+        dt_val, desc = _cell(columns.date), _cell(columns.description)
+        if _is_balance(desc):
+            balances += 1
             continue
         try:
+            unnamed = [*(raw_row.get(None) or []), *(value for name, value in raw_row.items() if name is not None and not name.strip())]
+            if any((value or "").strip() for value in unnamed):
+                raise ValidationError(
+                    "há mais dados do que colunas com nome, como num valor com vírgula sem aspas. Confira o arquivo do banco."
+                )
+            signed, side = _row_money(columns, _cell)
+            if signed == ZERO:
+                continue
+            if not dt_val:
+                raise ValidationError("a linha tem valor, mas não tem data. Confira o arquivo do banco.")
             occurred_on = _parse_flexible_date(dt_val)
-            signed = _parse_money_signed(amt_val, brazilian_csv=True)
         except ValidationError as exc:
             raise ValidationError(f"Extrato CSV, linha {reader.line_num}: {exc}") from exc
-        if signed == ZERO:
-            continue
 
-        type_hint = (raw_row.get(col_type) or "").strip().casefold() if col_type else ""
-        if signed < ZERO or type_hint in {"d", "debito", "débito", "debit", "saida", "saída"}:
-            direction = BankEntryDirection.DEBIT
-        else:
-            direction = BankEntryDirection.CREDIT
-
+        any_negative = any_negative or signed < ZERO
+        unsigned_debit = unsigned_debit or (signed > ZERO and side is BankEntryDirection.DEBIT)
         if len(rows) >= MAX_STATEMENT_ROWS:
             raise _too_many_rows()
-        desc = (raw_row.get(col_desc) or "").strip() if col_desc else ""
-        fitid = (raw_row.get(col_fitid) or "").strip() if col_fitid else ""
         rows.append(
             ParsedBankRow(
                 occurred_on=occurred_on,
                 amount=abs(signed),
-                direction=direction,
+                direction=BankEntryDirection.DEBIT if signed < ZERO else side or BankEntryDirection.CREDIT,
                 description=(desc or "Lançamento bancário CSV")[:500],
-                external_fitid=fitid[:120] or None,
+                external_fitid=_cell(columns.document)[:120] or None,
             )
         )
+        if signed > ZERO and side is None:
+            unknown.append(rows[-1])
 
     if not rows:
         raise ValidationError("Nenhum lançamento válido encontrado no arquivo CSV.")
-    return rows
+    # Valor negativo mostra que o arquivo usa sinal, a menos que ele também marque saída sem sinal.
+    trusts_the_sign = any_negative and not unsigned_debit
+    return CsvStatement(rows, balances, side_unknown=[] if trusts_the_sign else unknown)

@@ -117,6 +117,11 @@ class CommercialOperationService:
                     if (
                         prior.member_id != dto.member_id
                         or prior.modality != dto.modality.value
+                        or prior.operation_date != dto.operation_date
+                        or prior.buyer_name != buyer_name
+                        or prior.product_name != product_name
+                        or prior.quantity != qty
+                        or prior.unit != unit
                         or Decimal(str(prior.gross_amount)).quantize(Decimal("0.01")) != gross
                     ):
                         raise ValidationError("O identificador da operação comercial já foi utilizado com outros dados.")

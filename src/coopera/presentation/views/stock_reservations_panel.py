@@ -316,6 +316,8 @@ class StockReservationsPanel(QWidget):
             rel_reason = no_profile
         elif sel is None:
             rel_reason = "Selecione uma reserva na tabela para liberar."
+        elif sel.status == StockReservationStatus.EXPIRED:
+            rel_reason = "Esta reserva venceu e já liberou o estoque."
         elif sel.status != StockReservationStatus.ACTIVE:
             rel_reason = "Somente reservas ativas podem ser liberadas."
         else:

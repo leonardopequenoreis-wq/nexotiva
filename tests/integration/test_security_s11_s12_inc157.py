@@ -41,7 +41,7 @@ def test_oversized_statement_is_refused_before_parsing(db_session, monkeypatch):
     service = build_application_services().bank_reconciliation_service
     monkeypatch.setattr(recon_module, "MAX_STATEMENT_CHARS", 200)
     parsed = []
-    monkeypatch.setattr(recon_module, "parse_csv_content", lambda c: parsed.append(c) or [])
+    monkeypatch.setattr(recon_module, "read_csv_statement", lambda c: parsed.append(c) or [])
     with pytest.raises(ValidationError, match="grande demais"):
         service.import_statement(_csv(20), source_format="CSV", source_filename="grande.csv")
     assert parsed == []

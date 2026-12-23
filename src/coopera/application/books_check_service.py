@@ -11,6 +11,7 @@ funções que gravaram os valores, para um erro nelas não esconder o próprio e
 from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from fractions import Fraction
 
@@ -21,6 +22,7 @@ from coopera.application.numeric_integrity import scan_inexact_numeric_values
 from coopera.application.receiving_service import ReceivingService
 from coopera.application.session_context import SessionContext
 from coopera.domain.receiving import ReceivingStatus
+from coopera.domain.reservations import current_status
 from coopera.domain.value_objects import (
     BankReconciliationStatus,
     ContributionAssessmentStatus,
@@ -527,7 +529,7 @@ class BooksCheckService:
                 own[row.product_id] += -row.quantity if MovementType(row.movement_type).is_exit else row.quantity
         reserved: dict[str, Decimal] = defaultdict(lambda: ZERO)
         for row in _alive(session, StockReservationModel):
-            if row.status == StockReservationStatus.ACTIVE.value:
+            if current_status(row.status, row.expires_on, date.today()) == StockReservationStatus.ACTIVE:
                 reserved[row.product_id] += row.quantity
         products, problems = _alive(session, ProductModel), []
         for product in products:

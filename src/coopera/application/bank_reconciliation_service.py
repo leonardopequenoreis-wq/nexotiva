@@ -35,6 +35,7 @@ from coopera.domain.bank_statement import MAX_STATEMENT_ROWS as MAX_STATEMENT_RO
 from coopera.domain.bank_statement import ParsedBankRow as ParsedBankRow
 from coopera.domain.bank_statement import parse_csv_content as parse_csv_content
 from coopera.domain.bank_statement import parse_ofx_content as parse_ofx_content
+from coopera.domain.bank_statement import read_csv_statement as read_csv_statement
 from coopera.domain.entities import utc_now
 from coopera.domain.exceptions import EntityNotFoundError, ValidationError
 from coopera.domain.value_objects import (
@@ -56,7 +57,7 @@ from coopera.infrastructure.database.models import (
     SalePaymentReversalModel,
 )
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
-from coopera.utils.formatting import format_currency
+from coopera.utils.formatting import format_currency, format_date
 
 ZERO = Decimal("0.00")
 _REVERSED_MESSAGE = (
@@ -82,14 +83,18 @@ def read_statement_file(path: Path | str) -> str:
 
     C-16 (Inc 184): medir com ``stat()`` e depois ler tudo deixava o arquivo crescer entre as duas
     chamadas. Aqui a leitura pede no máximo um byte além do limite; se ele vier, o arquivo é grande
-    demais. Decodifica como ``Path.read_text`` fazia: UTF-8 com troca dos bytes inválidos e quebras
-    de linha ``\r\n`` e ``\r`` viradas em ``\n``.
+    demais. Lê UTF-8 e, se não for, a codificação do Windows, comum nos bancos brasileiros: com os
+    acentos trocados por "�", a coluna "Débito" não era reconhecida e a saída sumia. Quebras de linha ``\r\n`` e ``\r`` viradas em ``\n``.
     """
     with open(path, "rb") as handle:
         data = handle.read(MAX_STATEMENT_BYTES + 1)
     if len(data) > MAX_STATEMENT_BYTES:
         raise ValidationError(STATEMENT_TOO_LARGE_MESSAGE)
-    return data.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        text = data.decode("cp1252", errors="replace")
+    return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
 class BankReconciliationService:
@@ -140,6 +145,17 @@ class BankReconciliationService:
         )
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
+    @staticmethod
+    def csv_income_to_confirm(content: str) -> list[str]:
+        """Os lançamentos que entrariam como entrada sem o arquivo dizer o lado (vazio = o arquivo diz)."""
+        SessionContext.require_permission(Permission.FINANCE_WRITE)
+        if len(content or "") > MAX_STATEMENT_CHARS:
+            raise ValidationError(STATEMENT_TOO_LARGE_MESSAGE)
+        return [
+            f"{format_date(row.occurred_on)}, {row.description}, {format_currency(row.amount)}"
+            for row in read_csv_statement(content).side_unknown
+        ]
+
     def import_statement(
         self,
         content: str,
@@ -152,10 +168,12 @@ class BankReconciliationService:
         if len(content or "") > MAX_STATEMENT_CHARS:
             raise ValidationError(STATEMENT_TOO_LARGE_MESSAGE)
         fmt = (source_format or "").strip().upper()
+        balances = 0
         if fmt == "OFX":
             parsed = parse_ofx_content(content)
         elif fmt == "CSV":
-            parsed = parse_csv_content(content)
+            statement = read_csv_statement(content)
+            parsed, balances = statement.rows, statement.skipped_balances
         else:
             raise ValidationError("Formato de extrato não suportado. Use OFX ou CSV.")
 
@@ -249,6 +267,7 @@ class BankReconciliationService:
                     total_parsed=len(parsed),
                     imported_count=imported,
                     skipped_duplicates=skipped,
+                    skipped_balances=balances,
                 )
             except Exception:
                 s.rollback()
@@ -550,6 +569,8 @@ class BankReconciliationService:
                 ).scalar_one_or_none()
                 if entry is None:
                     raise EntityNotFoundError("Lançamento de extrato não encontrado.")
+                if entry.reconciliation_status == BankReconciliationStatus.MATCHED.value:
+                    raise ValidationError("Este lançamento já foi conciliado. Desvincule antes de ignorar.")
 
                 now = utc_now()
                 entry.reconciliation_status = BankReconciliationStatus.IGNORED.value

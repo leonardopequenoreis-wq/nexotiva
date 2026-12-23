@@ -175,7 +175,7 @@ def test_jornada04_caminho_feliz_venda_entrega_aceite_titulo_pagamento_devolucao
         return int(QDialog.DialogCode.Accepted)
 
     monkeypatch.setattr(BuyerDialog, "exec", _fill_buyer)
-    sales_view._open_buyers_management()
+    sales_view._open_new_buyer()
     buyers = services.buyer_service.list_buyers()
     assert len(buyers) == 1
     buyer = buyers[0]
@@ -670,9 +670,9 @@ def test_jornada04_atrito_j4_03_venda_sem_produtos_e_comprador_preserva_dados_em
         return int(QDialog.DialogCode.Rejected)
 
     monkeypatch.setattr(BuyerDialog, "exec", _dup_buyer)
-    sales_view._open_buyers_management()
+    sales_view._open_new_buyer()
     assert exec_calls["n"] == 2, (
-        "J4-02: _open_buyers_management fechou o BuyerDialog no 1º erro de domínio em vez de preservar os dados."
+        "J4-02: _open_new_buyer fechou o BuyerDialog no 1º erro de domínio em vez de preservar os dados."
     )
 
 

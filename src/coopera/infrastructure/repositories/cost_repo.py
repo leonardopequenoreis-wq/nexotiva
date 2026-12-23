@@ -11,7 +11,7 @@ from sqlalchemy import and_, select
 from coopera.domain.entities import ProductionCost, ensure_utc
 from coopera.domain.exceptions import SyncHeadMismatchError
 from coopera.domain.value_objects import AllocationMethod, CostCategory, SyncOperation
-from coopera.infrastructure.database.models import ProductionCostModel
+from coopera.infrastructure.database.models import FinancialTransactionModel, ProductionCostModel
 from coopera.infrastructure.repositories.base_repo import BaseRepository
 
 
@@ -139,6 +139,20 @@ class ProductionCostRepository(BaseRepository):
     # ------------------------------------------------------------------
     # Leituras
     # ------------------------------------------------------------------
+
+    def payment_use(self, tx_id: str, *, exclude_cost_id: str) -> tuple[str, Decimal, Decimal] | None:
+        """Tipo e valor do lançamento de caixa, e quanto dele os outros custos já usam."""
+        tx = self.session.get(FinancialTransactionModel, tx_id)
+        if tx is None or tx.deleted_at is not None:
+            return None
+        used = self.session.scalars(
+            select(ProductionCostModel.amount).where(
+                ProductionCostModel.financial_transaction_id == tx_id,
+                ProductionCostModel.id != exclude_cost_id,
+                ProductionCostModel.deleted_at.is_(None),
+            )
+        )
+        return tx.transaction_type, tx.amount, sum(used, Decimal("0.00"))
 
     def get_by_id(self, cost_id: str) -> ProductionCost | None:
         """Retorna um custo pelo ID (ignora soft-deleted)."""

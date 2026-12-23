@@ -165,7 +165,8 @@ class ProductionDialog(QDialog):
         self.unit_input = QLineEdit()
         self.unit_input.setAccessibleName("Unidade de Medida")
         self.unit_input.setPlaceholderText("Ex: kg")
-        self.unit_input.setToolTip("Unidade da quantidade colhida. Ex: kg, lata, saca")
+        self.unit_input.setToolTip("A unidade vem do cadastro do produto.")
+        self.unit_input.setReadOnly(True)
         self.unit_input.setFixedWidth(100)
 
         qty_box.addWidget(self.quantity_input, 2)
@@ -264,6 +265,9 @@ class ProductionDialog(QDialog):
         self.date_input.setDate(QDate(record.production_date))
         self.quantity_input.setText(format_quantity(record.quantity))
         self.unit_input.setText(record.unit)
+        product = self.product_combo.currentData()
+        # Colheita antiga em outra unidade: aqui dá para passar para a unidade do produto.
+        self.unit_input.setReadOnly(bool(product) and record.unit.casefold() == product.default_unit.casefold())
         self.location_input.setText(record.lot_or_location or "")
         self.price_input.setText(_money_text(record.unit_price))
         self.total_input.setText(_money_text(record.total_value))

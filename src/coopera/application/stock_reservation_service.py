@@ -10,6 +10,7 @@ definitiva até o consumo/entrega, impedindo venda duplicada do mesmo estoque.
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import date
 from decimal import Decimal
 from uuid import uuid4
 
@@ -21,6 +22,7 @@ from coopera.application.session_context import SessionContext
 from coopera.application.sync.local_mutation_coordinator import LocalSyncMutationCoordinator
 from coopera.domain.entities import utc_now
 from coopera.domain.exceptions import EntityNotFoundError, ValidationError
+from coopera.domain.reservations import current_status
 from coopera.domain.value_objects import (
     AuditAction,
     Permission,
@@ -31,7 +33,7 @@ from coopera.infrastructure.database.connection import get_session_factory
 from coopera.infrastructure.database.models import ProductModel, StockReservationModel
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
 from coopera.infrastructure.repositories.inventory_repo import InventoryRepository
-from coopera.utils.formatting import format_quantity
+from coopera.utils.formatting import format_date, format_quantity
 from coopera.utils.validators import parse_quantity
 
 ZERO_QTY = Decimal("0.000")
@@ -62,7 +64,7 @@ class StockReservationService:
             product_id=row.product_id,
             quantity=Decimal(str(row.quantity)).quantize(Decimal("0.001")),
             unit=row.unit,
-            status=StockReservationStatus(row.status),
+            status=current_status(row.status, row.expires_on, date.today()),
             reference_type=row.reference_type,
             reference_id=row.reference_id,
             buyer_id=row.buyer_id,
@@ -81,6 +83,8 @@ class StockReservationService:
         qty = parse_quantity(dto.quantity)
         if qty <= ZERO_QTY:
             raise ValidationError("A quantidade reservada deve ser maior que zero.")
+        if dto.expires_on is not None and dto.expires_on < date.today():
+            raise ValidationError("O prazo da reserva não pode ser anterior a hoje.")
 
         operator_name = SessionContext.get_current_username()
         operator_id = SessionContext.get_current_user_id()
@@ -188,6 +192,10 @@ class StockReservationService:
                 ).scalar_one_or_none()
                 if row is None:
                     raise EntityNotFoundError("Reserva de estoque não encontrada.")
+                if current_status(row.status, row.expires_on, date.today()) == StockReservationStatus.EXPIRED:
+                    raise ValidationError(
+                        f"Esta reserva venceu em {format_date(row.expires_on)} e já liberou o estoque."
+                    )
                 if row.status != StockReservationStatus.ACTIVE.value:
                     raise ValidationError("Apenas reservas ativas podem ser liberadas.")
 
@@ -225,9 +233,8 @@ class StockReservationService:
             stmt = select(StockReservationModel).where(StockReservationModel.deleted_at.is_(None))
             if product_id is not None:
                 stmt = stmt.where(StockReservationModel.product_id == product_id)
-            if status is not None:
-                stmt = stmt.where(StockReservationModel.status == status.value)
             if reference_id is not None:
                 stmt = stmt.where(StockReservationModel.reference_id == reference_id)
             stmt = stmt.order_by(StockReservationModel.created_at.desc())
-            return [self._to_dto(r) for r in s.execute(stmt).scalars().all()]
+            found = [self._to_dto(r) for r in s.execute(stmt).scalars().all()]
+            return [r for r in found if status is None or r.status == status]

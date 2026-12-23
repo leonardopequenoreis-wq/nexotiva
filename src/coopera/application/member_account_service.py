@@ -18,7 +18,7 @@ from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from coopera.application.commercial_operation_service import CommercialOperationService
@@ -27,8 +27,10 @@ from coopera.application.dtos import (
     FinancialTitleDTO,
     MemberAccountStatementDTO,
     MemberCustodyDeliveryItemDTO,
+    MemberOpenMattersDTO,
 )
 from coopera.application.price_fixation_service import PriceFixationService
+from coopera.application.receiving_service import ReceivingService
 from coopera.application.session_context import SessionContext
 from coopera.application.title_service import (
     TitleService,
@@ -37,7 +39,13 @@ from coopera.application.title_service import (
 )
 from coopera.domain.exceptions import EntityNotFoundError
 from coopera.domain.receiving import ReceivingStatus
-from coopera.domain.value_objects import Permission, PriceFixationStatus, TitleStatus, TitleType
+from coopera.domain.value_objects import (
+    ContributionAssessmentStatus,
+    Permission,
+    PriceFixationStatus,
+    TitleStatus,
+    TitleType,
+)
 from coopera.infrastructure.database.connection import get_session_factory
 from coopera.infrastructure.database.models import (
     CommercialOperationModel,
@@ -46,8 +54,10 @@ from coopera.infrastructure.database.models import (
     FinancialTitleSettlementModel,
     MemberModel,
     PriceFixationModel,
+    ProductModel,
     ReceivingModel,
 )
+from coopera.utils.formatting import format_currency, format_quantity, plural
 
 ZERO = Decimal("0.00")
 
@@ -113,6 +123,95 @@ class MemberAccountService:
             else:
                 result.append(title)
         return result
+
+    def open_matters(self, member_id: str) -> MemberOpenMattersDTO:
+        """O que o cooperado ainda tem guardado ou em aberto, para avisar antes de inativar.
+
+        DECISÃO D3 (23/12/2026): avisar com os valores e pedir confirmação, sem proibir.
+        """
+        SessionContext.require_permission(Permission.MEMBER_READ)
+        if not (
+            SessionContext.has_permission(Permission.RECEIVING_DECIDE)
+            and SessionContext.has_permission(Permission.FINANCE_READ)
+        ):
+            return MemberOpenMattersDTO((
+                "Seu perfil não mostra tudo o que está guardado ou em aberto no nome dele. Confira com o Gestor antes.",
+            ))
+        with self._create_session() as s:
+            lines = []
+            lots = ReceivingService.decided_lots_of_member(s, member_id)
+            products = {
+                receipt_id: (product_id, name)
+                for receipt_id, product_id, name in s.execute(
+                    select(ReceivingModel.id, ProductModel.id, ProductModel.name)
+                    .join(ProductModel, ProductModel.id == ReceivingModel.product_id)
+                    .where(ReceivingModel.member_id == member_id)
+                )
+            }
+            stored: dict[tuple[str, str], Decimal] = {}
+            unpriced: dict[tuple[str, str], Decimal] = {}
+            labels: dict[tuple[str, str], tuple[str, str]] = {}
+            for lot in lots:
+                product_id, name = products.get(lot.id, (lot.product_name, lot.product_name))
+                key = (product_id, lot.unit.strip().casefold())
+                labels[key] = (name, lot.unit.strip())
+                stored[key] = stored.get(key, Decimal("0.000")) + lot.custody_balance
+                unpriced[key] = unpriced.get(key, Decimal("0.000")) + lot.released_quantity
+            for product_id, unit, fixed in s.execute(
+                select(PriceFixationModel.product_id, PriceFixationModel.unit, PriceFixationModel.fixed_quantity).where(
+                    PriceFixationModel.member_id == member_id,
+                    PriceFixationModel.deleted_at.is_(None),
+                    PriceFixationModel.status == PriceFixationStatus.CONFIRMED.value,
+                )
+            ):
+                key = (product_id, unit.strip().casefold())
+                if key in unpriced:
+                    unpriced[key] -= fixed
+            for totals, state in ((stored, "guardados em custódia"), (unpriced, "liberados para venda sem preço fixado")):
+                for key in sorted(totals, key=labels.__getitem__):
+                    if totals[key] > ZERO:
+                        name, unit = labels[key]
+                        lines.append(f"{format_quantity(totals[key], unit)} de {name} {state}")
+            waiting = s.scalar(
+                select(func.count()).select_from(ReceivingModel).where(
+                    ReceivingModel.member_id == member_id,
+                    ReceivingModel.deleted_at.is_(None),
+                    ReceivingModel.status == ReceivingStatus.PENDING.value,
+                )
+            )
+            if waiting:
+                lines.append(f"{waiting} {plural(waiting, 'entrega', 'entregas')} por conferir")
+            hidden = hidden_private_title_ids(s)
+            owed = {TitleType.PAYABLE.value: ZERO, TitleType.RECEIVABLE.value: ZERO}
+            for title in s.scalars(
+                select(FinancialTitleModel).where(
+                    FinancialTitleModel.member_id == member_id,
+                    FinancialTitleModel.deleted_at.is_(None),
+                    FinancialTitleModel.status != TitleStatus.CANCELLED.value,
+                )
+            ):
+                if title.id not in hidden:
+                    owed[title.title_type] += max(ZERO, title.original_amount - title.settled_amount)
+            if owed[TitleType.PAYABLE.value]:
+                lines.append(f"{format_currency(owed[TitleType.PAYABLE.value])} que a cooperativa ainda deve a ele")
+            if owed[TitleType.RECEIVABLE.value]:
+                lines.append(f"{format_currency(owed[TitleType.RECEIVABLE.value])} que ele ainda deve à cooperativa")
+            assessed = s.scalars(
+                select(ContributionAssessmentModel).where(
+                    ContributionAssessmentModel.member_id == member_id, ContributionAssessmentModel.deleted_at.is_(None)
+                )
+            )
+            uncharged = sum(
+                (
+                    row.computed_amount for row in ContributionService.assessment_dtos(s, list(assessed))
+                    if row.status == ContributionAssessmentStatus.CALCULATED
+                    or (row.status == ContributionAssessmentStatus.RECOGNIZED and row.title_id is None)
+                ),
+                ZERO,
+            )
+            if uncharged:
+                lines.append(f"{format_currency(uncharged)} de contribuição ainda não cobrada")
+            return MemberOpenMattersDTO(tuple(lines))
 
     def get_member_account_statement(
         self,

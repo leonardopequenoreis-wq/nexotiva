@@ -329,6 +329,19 @@ class NewContractDialog(QDialog):
                 self.accept()
 
 
+_OPEN_FOR_OFFERS = {ContractStatus.PROPOSAL.value, ContractStatus.ACTIVE.value}
+
+
+def _status_text(contract: CommercialContractDTO) -> str:
+    """DECISÃO D4 (23/12/2026): contrato cumprido sem venda vinculada é aceito, mas a tela diz isso."""
+    label = _STATUS_LABELS.get(contract.status, contract.status)
+    by_hand = [item for item in contract.items if item.manual_quantity]
+    if contract.status != ContractStatus.FULFILLED.value or not by_hand:
+        return label
+    whole = all(item.manual_quantity >= item.delivered_quantity for item in contract.items)
+    return f"{label} ({'informado à mão' if whole else 'parte informada à mão'})"
+
+
 class ManualContractDeliveryDialog(QDialog):
     """Diálogo compacto para registrar entrega manual informando o saldo disponível (Inc 193)."""
 
@@ -426,12 +439,13 @@ class NewMemberCommitmentDialog(QDialog):
         members: list[MemberDTO],
         products: list[ProductDTO],
         *,
-        contract_id: str | None = None,
+        contract: CommercialContractDTO | None = None,
         parent=None,
     ):
         super().__init__(parent)
         self.contract_service = contract_service
-        self.contract_id = contract_id
+        self.products = products
+        self.contract = contract
         self.created_commitment: MemberSupplyCommitmentDTO | None = None
         self.setWindowTitle("Nova Oferta Prevista de Cooperado")
 
@@ -450,11 +464,18 @@ class NewMemberCommitmentDialog(QDialog):
         )
         form.addRow("Cooperado:", self.combo_member)
 
+        self.combo_contract = QComboBox()
+        self.combo_contract.setAccessibleName("Contrato da oferta prevista")
+        if contract is not None:
+            self.combo_contract.addItem(contract.title, contract.id)
+        self.combo_contract.addItem("Sem contrato", None)
+        form.addRow("Para o contrato:", self.combo_contract)
+
         self.combo_prod = QComboBox()
         self.combo_prod.setAccessibleName("Produto da oferta prevista")
-        for p in products:
-            self.combo_prod.addItem(f"{p.name} ({p.default_unit})", (p.id, p.default_unit))
         form.addRow("Produto:", self.combo_prod)
+        self.combo_contract.currentIndexChanged.connect(self._fill_products)
+        self._fill_products()
 
         self.dt_exp = DateField(QDate.currentDate().addDays(7))
         self.dt_exp.setAccessibleName("Data prevista de entrega")
@@ -493,6 +514,16 @@ class NewMemberCommitmentDialog(QDialog):
             footer_margins=(16, 10, 16, 14),
         )
 
+    def _fill_products(self) -> None:
+        """Oferta para um contrato só pode ser de produto que está nele (R31)."""
+        wanted = None
+        if self.contract is not None and self.combo_contract.currentData() is not None:
+            wanted = {item.product_id for item in self.contract.items}
+        self.combo_prod.clear()
+        for p in self.products:
+            if wanted is None or p.id in wanted:
+                self.combo_prod.addItem(f"{p.name} ({p.default_unit})", (p.id, p.default_unit))
+
     def _on_save(self) -> None:
         member_id, member_matched = resolve_combo_data(self.combo_member)
         if not member_matched or not member_id:
@@ -527,7 +558,7 @@ class NewMemberCommitmentDialog(QDialog):
                     expected_date=date(qd.year(), qd.month(), qd.day()),
                     expected_quantity=qty,
                     unit=unit,
-                    contract_id=self.contract_id,
+                    contract_id=self.combo_contract.currentData(),
                 )
             )
             self.accept()
@@ -805,13 +836,14 @@ class ContractsSupplyPanel(QWidget):
             self.table_contracts.setItem(idx, 2, QTableWidgetItem(vig))
             metas = "; ".join(
                 f"{it.product_name}: {format_quantity(it.delivered_quantity, it.unit)} / {format_quantity(it.committed_quantity, it.unit)}"
+                + (f" ({format_quantity(it.manual_quantity, it.unit)} informado à mão)" if it.manual_quantity else "")
                 for it in c.items
             )
             self.table_contracts.setItem(idx, 3, QTableWidgetItem(metas))
             pct_item = QTableWidgetItem(f"{c.overall_fulfillment_pct:.2f}%".replace(".", ","))
             pct_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             self.table_contracts.setItem(idx, 4, pct_item)
-            self.table_contracts.setItem(idx, 5, QTableWidgetItem(_STATUS_LABELS.get(c.status, c.status)))
+            self.table_contracts.setItem(idx, 5, QTableWidgetItem(_status_text(c)))
         finalize_table_display(self.table_contracts)
 
         today = date.today()
@@ -892,7 +924,7 @@ class ContractsSupplyPanel(QWidget):
             self.contract_service,
             members,
             products,
-            contract_id=c.id if c else None,
+            contract=c if c is not None and c.status in _OPEN_FOR_OFFERS else None,
             parent=self,
         )
         if dlg.exec() == QDialog.DialogCode.Accepted:

@@ -63,6 +63,7 @@ from coopera.presentation.components.table_utils import (
 )
 from coopera.presentation.components.wrapping_bar import WrappingBar
 from coopera.presentation.dialogs.buyer_dialog import BuyerDialog
+from coopera.presentation.dialogs.buyers_dialog import BuyersDialog
 from coopera.presentation.dialogs.sale_deliveries_dialog import SaleDeliveriesDialog
 from coopera.presentation.dialogs.sale_dialog import SaleDialog
 from coopera.presentation.dialogs.sale_payments_dialog import SalePaymentsDialog
@@ -207,11 +208,11 @@ class SalesView(QWidget):
         self.btn_new_sale.clicked.connect(self._open_new_sale_dialog)
         action_bar.addWidget(self.btn_new_sale)
 
-        self.btn_buyers = QPushButton(" Novo comprador")
+        self.btn_buyers = QPushButton(" Compradores")
         self.btn_buyers.setObjectName("secondaryBtn")
         self.btn_buyers.setIcon(load_sidebar_icon("members", color=palette.primary, size=15))
         self.btn_buyers.setIconSize(QSize(15, 15))
-        self.btn_buyers.setAccessibleName("Cadastrar novo comprador")
+        self.btn_buyers.setAccessibleName("Cadastrar, corrigir ou inativar compradores")
         self.btn_buyers.clicked.connect(self._open_buyers_management)
         action_bar.addWidget(self.btn_buyers)
 
@@ -801,7 +802,7 @@ class SalesView(QWidget):
                 "Nenhum Comprador",
                 "Cadastre pelo menos um comprador antes de registrar vendas.",
             )
-            self._open_buyers_management()
+            self._open_new_buyer()
             return
 
         products = self.product_service.list_products(include_inactive=False)
@@ -876,6 +877,12 @@ class SalesView(QWidget):
                 refresh_after_save(self, self.refresh)
 
     def _open_buyers_management(self) -> None:
+        if not SessionContext.has_permission(Permission.SALES_WRITE):
+            return
+        BuyersDialog(self.buyer_service, parent=self).exec()
+        refresh_after_save(self, self.refresh)
+
+    def _open_new_buyer(self) -> None:
         if not SessionContext.has_permission(Permission.SALES_WRITE):
             return
         dialog = BuyerDialog(parent=self)

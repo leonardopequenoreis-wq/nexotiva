@@ -6,7 +6,7 @@
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import ColumnElement, and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from coopera.domain.entities import InventoryMovement, ensure_utc
@@ -32,6 +32,15 @@ from coopera.infrastructure.repositories.base_repo import BaseRepository
 
 _ENTRY_TYPES = frozenset(t.value for t in MovementType if t.is_entry)
 _EXIT_TYPES = frozenset(t.value for t in MovementType if t.is_exit)
+
+
+def holding_stock(today: date) -> tuple[ColumnElement[bool], ...]:
+    """Reservas que seguram estoque em ``today``: ativas e no prazo (a mesma regra de ``current_status``)."""
+    return (
+        StockReservationModel.status == "ACTIVE",
+        StockReservationModel.deleted_at.is_(None),
+        or_(StockReservationModel.expires_on.is_(None), StockReservationModel.expires_on >= today),
+    )
 
 
 class InventoryRepository(BaseRepository):
@@ -427,12 +436,10 @@ class InventoryRepository(BaseRepository):
         *,
         exclude_reservation_id: str | None = None,
     ) -> Decimal:
-        """Retorna o total ativamente reservado (status=ACTIVE) para o produto (F14)."""
+        """Retorna o total reservado e ainda no prazo para o produto (F14)."""
         sess = self._get_session(session)
         stmt = select(func.sum(StockReservationModel.quantity)).where(
-            StockReservationModel.product_id == product_id,
-            StockReservationModel.status == "ACTIVE",
-            StockReservationModel.deleted_at.is_(None),
+            StockReservationModel.product_id == product_id, *holding_stock(date.today())
         )
         if exclude_reservation_id is not None:
             stmt = stmt.where(StockReservationModel.id != exclude_reservation_id)
@@ -451,10 +458,7 @@ class InventoryRepository(BaseRepository):
                 StockReservationModel.product_id,
                 func.sum(StockReservationModel.quantity).label("total"),
             )
-            .where(
-                StockReservationModel.status == "ACTIVE",
-                StockReservationModel.deleted_at.is_(None),
-            )
+            .where(*holding_stock(date.today()))
             .group_by(StockReservationModel.product_id)
         )
         if product_id is not None:
