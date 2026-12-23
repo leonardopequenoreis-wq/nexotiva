@@ -122,7 +122,7 @@ Vendas da cooperativa e os recebimentos de cada venda.
 - **Cancelar Venda** devolve ao estoque o que ainda está com o comprador; o que já voltou por devolução ou recusa não entra de novo. Se a venda já tem recebimento registrado (inclusive a baixa do total de uma venda **Pago Integralmente**), o cancelamento fica bloqueado: peça a um Gestor ou Administrador para estornar as baixas em **Baixas** e depois cancele.
 - Quando a coluna de pagamento mostra **Conferir** em vermelho, pare o mouse sobre ela para ver o motivo, por exemplo "Recebido a mais" ou "Venda cancelada com recebimento registrado". Resolva em **Baixas**.
 - Se aparecer "Baixa estornada mais de uma vez" (a mesma baixa estornada em duas estações, com saída no caixa nas duas), um Gestor ou Administrador seleciona a baixa em **Baixas** e usa **Compensar estorno duplicado**, informando o motivo. O sistema lança no caixa uma entrada "Compensação de estorno duplicado" de mesmo valor, e o caixa fica com uma saída só. Faça a compensação em uma estação só.
-- Na aba **Contratos & Oferta**, o **Balanço de Oferta** mostra se há produto para cumprir os contratos: **No Armazém** mais **A Chegar** (o que os cooperados prometeram e ainda não entregaram) menos **Falta Entregar**. Saldo negativo, em vermelho, é o que falta. Depois de vender para um contrato, registre a entrega nele: até lá, a quantidade vendida aparece em falta. O produto em **Reservas** não é descontado.
+- Na aba **Contratos & Oferta**, o **Balanço de Oferta** mostra se há produto para cumprir os contratos: **No Armazém** mais **A Chegar** (o que os cooperados prometeram e ainda não entregaram, inclusive com atraso de até 30 dias) menos **Falta Entregar**. Saldo negativo, em vermelho, é o que falta. Depois de vender para um contrato, registre a entrega nele: até lá, a quantidade vendida aparece em falta. O produto em **Reservas** não é descontado.
 
 ### Estoque
 
@@ -147,11 +147,13 @@ Saldo de cada produto.
 Mostra receita, custo total, margem bruta e ponto de equilíbrio, também por produto, calculados a partir de vendas e custos de todo o histórico.
 
 - A **margem** desconta só o **Custo do Vendido**. Exemplo: chegaram 100 kg com custo de R$ 500 e foram vendidos 40 kg por R$ 320. O custo do vendido é R$ 200, a margem é R$ 120, e os outros R$ 300 aparecem em **Custo Total** como "ainda não vendido".
-- O custo por unidade divide o custo direto pela quantidade colhida ou que chegou ao armazém, a maior das duas. Os custos indiretos são descontados por inteiro.
-- O que se perdeu continua em "ainda não vendido": a perda não vira custo de venda sozinha.
-- No relatório de um mês, vale o custo médio até o fim daquele mês. Lance o custo com a data em que ele aconteceu: um custo com data posterior à venda não muda a margem do mês da venda.
+- O custo acompanha o produto até o mês da venda. O que foi colhido em janeiro e vendido em fevereiro é descontado em fevereiro. A conta é feita mês a mês, pela média do custo por unidade, e a soma dos meses é igual ao histórico inteiro.
+- A quantidade disponível é a colhida ou a que chegou ao armazém, a maior das duas. Os custos indiretos são descontados por inteiro.
+- Lance o custo no mês da venda ou antes. Um custo lançado depois de vender tudo fica em "ainda não vendido", e a tela avisa: se for da próxima safra, está certo; se não for, corrija a data dele em **Custos de Produção**.
+- O que se perdeu e o que foi devolvido pelo comprador não mudam a margem sozinhos: a perda continua em "ainda não vendido", e a venda devolvida continua com a receita e o custo dela.
+- O **Ponto de Equilíbrio** usa o custo inteiro, vendido ou não. Por isso a margem pode ser positiva antes de a venda chegar a ele.
 
- Para um mês ou um ano, use o boletim econômico em **Relatórios**. "Sem venda" ou "Sem colheita" quer dizer que falta esse registro para fazer a conta. **Atualizar** recalcula.
+Para um mês ou um ano, use o boletim econômico em **Relatórios**. "Sem venda" ou "Sem colheita" quer dizer que falta esse registro para fazer a conta. **Atualizar** recalcula.
 
 ### Relatórios
 

@@ -434,41 +434,48 @@ def calculate_unit_production_cost(
     return cup.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
 
 
-def calculate_cost_of_sold(
-    direct_cost_to_date: Decimal,
-    supplied_to_date: Decimal,
-    sold_to_date: Decimal,
-    sold_in_period: Decimal,
-) -> Decimal:
-    """Custo direto do que foi vendido no período (decisão do responsável pelo produto, 23/12/2026).
+@dataclass
+class MonthlyCostFlow:
+    """Custo direto, quantidade disponível e vendida de um produto num mês; ``charged`` é o resultado."""
 
-    Fórmula (custo médio por unidade, acumulado até o fim do período):
-        CV(p) = CD_acum(p) × Qv_período(p) / max(Qo_acum(p), Qv_acum(p))
+    cost: Decimal = Decimal(0)
+    available: Decimal = Decimal(0)
+    sold: Decimal = Decimal(0)
+    charged: Decimal = Decimal(0)
 
-    O acumulado vem desde o primeiro registro: a colheita de janeiro vendida em fevereiro leva o custo
-    dela para fevereiro. O que sobra de CD_acum é o custo do que ainda não foi vendido.
+
+def charge_cost_of_sold(months: Iterable[MonthlyCostFlow]) -> tuple[Decimal, Decimal]:
+    """Leva o custo direto para o mês em que o produto é vendido (decisão de 23/12/2026).
+
+    Fórmula (média ponderada mensal), em ordem de mês, com o que restou do mês anterior:
+        custo disponível = custo que restou + custo do mês
+        unidades = max(quantidade que restou + quantidade nova do mês, vendido no mês)
+        custo do vendido = custo disponível × vendido no mês / unidades
+
+    O resto passa para o mês seguinte. Por construção, a soma do que os meses descontam mais o que resta é
+    sempre o custo total: nada some nem conta duas vezes. Dentro do mês, a ordem dos lançamentos não importa
+    (o frete pago dois dias depois da venda entra no custo dela).
 
     Casos de borda:
-        - Nada vendido no período: zero.
-        - Vendido mais do que o colhido ou recebido (estoque de implantação, colheita não lançada): divide
-          pelo vendido, para o custo de venda nunca passar do custo que existe.
+        - Mês sem venda: nada é descontado, o custo inteiro passa adiante.
+        - Vendido mais do que havia (colheita não lançada, estoque de implantação): desconta todo o custo
+          disponível, e a quantidade que chegar depois cobre primeiro a que faltou.
 
-    Args:
-        direct_cost_to_date: Custos diretos do produto até o fim do período.
-        supplied_to_date: Quantidade colhida ou que chegou ao armazém até o fim do período, a maior das duas (a colheita e a
-            entrega dela são registros separados da mesma mercadoria; somar contaria duas vezes).
-        sold_to_date: Quantidade vendida até o fim do período.
-        sold_in_period: Quantidade vendida dentro do período.
-
-    Returns:
-        Custo em reais, com 2 casas (meio centavo para cima).
+    Preenche ``charged`` (2 casas, meio centavo para cima) e devolve ``(custo que restou, quantidade que restou)``.
     """
-    if sold_in_period <= 0:
-        return Decimal("0.00")
-    units = max(supplied_to_date, sold_to_date, sold_in_period)
+    cost, quantity = Decimal(0), Decimal(0)
     with localcontext() as ctx:
         ctx.prec = 60
-        return (direct_cost_to_date * sold_in_period / units).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        for month in months:
+            cost += month.cost
+            quantity += month.available
+            month.charged = Decimal("0.00")
+            if month.sold > 0:
+                units = max(quantity, month.sold)
+                month.charged = (cost * month.sold / units).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            cost -= month.charged
+            quantity -= month.sold
+    return cost, quantity
 
 
 def calculate_gross_margin(

@@ -555,9 +555,9 @@ class InventoryRepository(BaseRepository):
         models = sess.execute(stmt).scalars().all()
         return [self._to_domain(m) for m in models]
 
-    def arrived_totals(self, until: date | None = None) -> list[tuple[str, str | None, Decimal]]:
-        """Quanto chegou ao armazém até ``until``, por produto e unidade: recebimentos (menos os estornados)
-        e entradas avulsas de produção. Devolução, liberação e ajuste não são mercadoria nova."""
+    def list_arrivals(self, until: date | None = None) -> list[tuple[str, str | None, date, Decimal]]:
+        """O que chegou ao armazém até ``until`` (produto, unidade, dia, quantidade): recebimentos, com os
+        estornos negativos, e entradas avulsas de produção. Devolução, liberação e ajuste não são mercadoria nova."""
         signs = {
             MovementType.ENTRY_RECEIVING_CUSTODY: 1,
             MovementType.ENTRY_PRODUCTION: 1,
@@ -566,13 +566,13 @@ class InventoryRepository(BaseRepository):
         stmt = select(
             InventoryMovementModel.product_id,
             InventoryMovementModel.unit,
+            InventoryMovementModel.movement_date,
             InventoryMovementModel.movement_type,
             InventoryMovementModel.quantity,
         ).where(InventoryMovementModel.deleted_at.is_(None), InventoryMovementModel.movement_type.in_(list(signs)))
         if until is not None:
             stmt = stmt.where(InventoryMovementModel.movement_date <= until)
-        totals: dict[tuple[str, str | None], Decimal] = {}
-        for product_id, unit, kind, quantity in self.session.execute(stmt):
-            key = (product_id, unit)
-            totals[key] = totals.get(key, Decimal("0.000")) + signs[MovementType(kind)] * Decimal(str(quantity))
-        return [(product_id, unit, quantity) for (product_id, unit), quantity in totals.items()]
+        return [
+            (product_id, unit, day, signs[MovementType(kind)] * Decimal(str(quantity)))
+            for product_id, unit, day, kind, quantity in self.session.execute(stmt)
+        ]

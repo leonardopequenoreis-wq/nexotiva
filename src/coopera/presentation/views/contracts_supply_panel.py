@@ -661,7 +661,7 @@ class ContractsSupplyPanel(QWidget):
         keep_rows_visible(self.table_items, 2)
         layout.addWidget(self.table_items, 1)
 
-        lbl_bal = QLabel("Balanço de Oferta (próximos 90 dias): No Armazém + A Chegar − Falta Entregar")
+        lbl_bal = QLabel("Balanço de Oferta (próximos 90 dias e promessas atrasadas até 30): No Armazém + A Chegar − Falta Entregar")
         lbl_bal.setStyleSheet(f"font-weight: 600; color: {palette.text_primary}; font-size: 12px;")
         layout.addWidget(lbl_bal)
 
@@ -674,7 +674,7 @@ class ContractsSupplyPanel(QWidget):
         for column, tip in enumerate((
             "Contratado menos o já entregue. Depois de vender, registre a entrega no contrato: até lá a quantidade aparece em falta.",
             "Estoque próprio mais custódia, hoje. Reservas não são descontadas.",
-            "Oferta prevista pelos cooperados, menos o que eles já entregaram dela.",
+            "Oferta prevista pelos cooperados, menos o que eles já entregaram dela. Inclui promessa atrasada há até 30 dias.",
             "Verde: a oferta cobre os contratos. Vermelho: falta essa quantidade.",
         ), start=1):
             self.table_balance.horizontalHeaderItem(column).setToolTip(tip)

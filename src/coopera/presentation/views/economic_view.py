@@ -250,7 +250,7 @@ class EconomicView(QWidget):
             "CUP = Custo Total ÷ Quantidade Produzida",
             "Margem Bruta = Receita − Custo do Vendido (o custo do que ainda não foi vendido fica à parte)",
             "MB% = (Margem Bruta ÷ Receita) × 100",
-            "PE = Custo Fixo ÷ (Preço Médio − CUP Variável)",
+            "PE = Custo Fixo ÷ (Preço Médio − CUP Variável), com o custo inteiro, vendido ou não",
             describe_break_even_split(),
             "\"Sem venda\" ou \"Sem colheita\": falta esse registro para fazer a conta.",
         ]
