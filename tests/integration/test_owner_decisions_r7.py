@@ -10,6 +10,7 @@ from uuid import uuid4
 
 import pytest
 from PySide6.QtWidgets import QApplication
+from sqlalchemy import text
 
 from coopera.application.dtos import (
     CommercialContractCreateDTO,
@@ -222,6 +223,75 @@ def test_period_that_starts_in_the_middle_of_the_month(coop):
     get = coop.svcs.economic_service.get_indicators_by_product
     halves = [get(product, date(2026, 1, a), date(2026, 1, b)).cost_of_sold for a, b in ((1, 15), (16, 31))]
     assert halves == [D(150), D(100)]
+
+
+def _movement(coop, product, quantity, day, kind=MovementType.ENTRY_INVENTORY_ADJUSTMENT):
+    coop.svcs.inventory_service.register_movement(
+        InventoryMovementCreateDTO(
+            product_id=product, movement_type=kind, quantity=D(quantity), unit="kg", movement_date=day
+        )
+    )
+
+
+def test_opening_stock_does_not_push_cost_to_the_next_harvest(coop):
+    """Começou com 100 kg guardados e vendeu em janeiro; a safra de fevereiro custa só o dela (juiz, 2-A)."""
+    product = coop.product("Cacau")
+    _movement(coop, product, "100", JAN[0])
+    coop.sell_on(product, "100", "8", JAN[0])
+    _movement(coop, product, "100", FEB[0], MovementType.ENTRY_PRODUCTION)
+    coop.cost_on(product, "500", FEB[0])
+    coop.sell_on(product, "40", "8", FEB[0])
+    assert _margins(coop, product, JAN, FEB) == [(0, 0), (D(200), D(300))]
+
+
+@pytest.mark.parametrize("cancelled", [False, True])
+def test_returned_goods_are_sold_again_without_new_cost(coop, cancelled):
+    """100 kg vendidos, 30 devolvidos e revendidos (juiz, 2-B); se a venda é cancelada, eles contam uma vez só."""
+    product = coop.product("Cacau")
+    _movement(coop, product, "100", JAN[0], MovementType.ENTRY_PRODUCTION)
+    coop.cost_on(product, "500", JAN[0])
+    sale = coop.sell_on(product, "100", "8", JAN[0], later=not cancelled)
+
+    def event(kind, quantity, **extra):
+        return coop.svcs.sale_delivery_service.record_event(
+            SaleDeliveryCreateDTO(
+                command_id=str(uuid4()), sale_id=sale.id, sale_item_id=sale.items[0].id, delivery_type=kind,
+                quantity=D(quantity), delivery_date=JAN[0], **extra,
+            )
+        )
+
+    if not cancelled:
+        event(SaleDeliveryType.DELIVERY, "100", accepted_quantity=D(100))
+    event(SaleDeliveryType.RETURN, "30")
+    if cancelled:
+        coop.svcs.sale_service.cancel_sale(sale.id)
+    coop.sell_on(product, "30", "8", JAN[1])
+    january = (D(150), D(350)) if cancelled else (D(500), D(0))
+    assert _margins(coop, product, JAN) == [january]
+    if not cancelled:
+        _movement(coop, product, "100", FEB[0], MovementType.ENTRY_PRODUCTION)
+        coop.cost_on(product, "1000", FEB[0])
+        coop.sell_on(product, "70", "8", FEB[0])
+        assert _margins(coop, product, FEB) == [(D(700), D(300))]
+
+
+def test_old_movement_without_date_or_unit(coop, db_session):
+    """Entrada anterior à versão 010: sem data não derruba a tela, e sem unidade a tela avisa (juiz, 1 e 3)."""
+    product = coop.product("Cacau")
+    _movement(coop, product, "100", TODAY)
+    coop.cost(product, "500")
+    coop.sell(product, "40", "8")
+    economic = coop.svcs.economic_service
+    db_session.execute(text("UPDATE inventory_movements SET movement_date = NULL WHERE quantity = 100"))
+    db_session.commit()
+    assert coop.indicator(product).cost_of_sold == D(200)
+    assert economic.get_indicators_by_product(product, TODAY, TODAY).cost_of_sold == D(200)
+    assert economic.get_economic_report_summary().reconciliation_notes == []
+    db_session.execute(text("UPDATE inventory_movements SET unit = NULL WHERE quantity = 100"))
+    db_session.commit()
+    summary = economic.get_economic_report_summary()
+    assert (summary.cost_of_sold, summary.unsold_cost) == (D(500), 0)
+    assert "unidades diferentes ou sem unidade" in summary.reconciliation_notes[0]
 
 
 @pytest.mark.parametrize("seed", [1, 2, 3])

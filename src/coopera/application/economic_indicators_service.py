@@ -286,6 +286,9 @@ class EconomicIndicatorsService:
         for p_id, unit, day, quantity in self.inventory_repo.list_arrivals(end_date):
             if same_unit(p_id, unit):
                 add(arrived, p_id, day, quantity)
+        for p_id, unit, day, quantity in self.inventory_repo.list_sale_returns(end_date):
+            if same_unit(p_id, unit):  # fica fora do "maior das duas": não é colheita, é produto que voltou
+                flow(p_id, day).available += quantity
         for cost in costs:
             method = getattr(cost.allocation_method, "value", cost.allocation_method)
             if method == "DIRECT" and cost.product_id:
@@ -299,7 +302,7 @@ class EconomicIndicatorsService:
             for key in sorted(by_month):
                 harvest_total += harvested.get(p_id, {}).get(key, Decimal(0))
                 arrival_total += arrived.get(p_id, {}).get(key, Decimal(0))
-                by_month[key].available = max(harvest_total, arrival_total) - known
+                by_month[key].available += max(harvest_total, arrival_total) - known
                 known = max(harvest_total, arrival_total)
             left, quantity = charge_cost_of_sold(by_month[key] for key in sorted(by_month))
             sold = sum((month.charged for key, month in by_month.items() if key >= first), Decimal("0.00"))
@@ -472,6 +475,11 @@ class EconomicIndicatorsService:
                     # Sem unidade comparável não dá para separar vendido de guardado: desconta o custo inteiro.
                     sold_direct_cents[p_id] = represented_direct_cents[p_id]
                     unsold_cents[p_id] = 0
+                    if represented_direct_cents[p_id]:
+                        reconciliation_notes.append(
+                            f"{represented_map[p_id].name}: há registros em unidades diferentes ou sem unidade. A "
+                            "margem descontou o custo inteiro do período, vendido ou não. Revise as unidades."
+                        )
                     continue
                 part = split.get(p_id, _ProductCost(Decimal(0), Decimal(0), without_goods=False))
                 sold_direct_cents[p_id] = validate_exact_cent_amount(part.sold)

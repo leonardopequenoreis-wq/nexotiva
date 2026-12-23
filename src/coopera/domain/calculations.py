@@ -458,7 +458,7 @@ def charge_cost_of_sold(months: Iterable[MonthlyCostFlow]) -> tuple[Decimal, Dec
 
     Casos de borda:
         - Mês sem venda: nada é descontado, o custo inteiro passa adiante.
-        - Vendido mais do que havia (colheita não lançada, estoque de implantação): desconta todo o custo
+        - Vendido mais do que havia (colheita ainda não lançada): desconta todo o custo
           disponível, e a quantidade que chegar depois cobre primeiro a que faltou.
 
     Preenche ``charged`` (2 casas, meio centavo para cima) e devolve ``(custo que restou, quantidade que restou)``.

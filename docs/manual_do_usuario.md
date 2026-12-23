@@ -148,9 +148,9 @@ Mostra receita, custo total, margem bruta e ponto de equilíbrio, também por pr
 
 - A **margem** desconta só o **Custo do Vendido**. Exemplo: chegaram 100 kg com custo de R$ 500 e foram vendidos 40 kg por R$ 320. O custo do vendido é R$ 200, a margem é R$ 120, e os outros R$ 300 aparecem em **Custo Total** como "ainda não vendido".
 - O custo acompanha o produto até o mês da venda. O que foi colhido em janeiro e vendido em fevereiro é descontado em fevereiro. A conta é feita mês a mês, pela média do custo por unidade, e a soma dos meses é igual ao histórico inteiro.
-- A quantidade disponível é a colhida ou a que chegou ao armazém, a maior das duas. Os custos indiretos são descontados por inteiro.
+- A quantidade disponível é a colhida ou a que chegou ao armazém, a maior das duas. O estoque inicial, lançado como ajuste de entrada, conta. Se um produto tem registros em unidades diferentes, não há como separar: a margem desconta o custo inteiro do período, e a tela avisa. Os custos indiretos são descontados por inteiro.
 - Lance o custo no mês da venda ou antes. Um custo lançado depois de vender tudo fica em "ainda não vendido", e a tela avisa: se for da próxima safra, está certo; se não for, corrija a data dele em **Custos de Produção**.
-- O que se perdeu e o que foi devolvido pelo comprador não mudam a margem sozinhos: a perda continua em "ainda não vendido", e a venda devolvida continua com a receita e o custo dela.
+- O que se perdeu e o que foi devolvido pelo comprador não mudam a margem sozinhos: a perda continua em "ainda não vendido", e a venda devolvida continua com a receita e o custo dela. O produto que voltou pode ser vendido de novo, sem custo novo.
 - O **Ponto de Equilíbrio** usa o custo inteiro, vendido ou não. Por isso a margem pode ser positiva antes de a venda chegar a ele.
 
 Para um mês ou um ano, use o boletim econômico em **Relatórios**. "Sem venda" ou "Sem colheita" quer dizer que falta esse registro para fazer a conta. **Atualizar** recalcula.
