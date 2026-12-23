@@ -21,12 +21,22 @@ esquema) e como a trava chega às outras estações. Ela entra depois do piloto,
 de fechamento; até lá vale o aviso na tela.
 """
 
+from calendar import monthrange
 from datetime import date, timedelta
 
 from coopera.domain.exceptions import ValidationError
 
 FUTURE_TOLERANCE_DAYS = 1
 EARLIEST_DATE = date(2000, 1, 1)
+
+
+def add_months(start: date, months: int) -> date:
+    """Mesmo dia, ``months`` meses depois; se o mês não tem esse dia, o último dia dele.
+
+    Conte sempre a partir da primeira data: 31/01 → 28/02 → 31/03. Somar mês a mês prenderia no dia 28.
+    """
+    year, month = divmod(start.year * 12 + start.month - 1 + months, 12)
+    return date(year, month + 1, min(start.day, monthrange(year, month + 1)[1]))
 
 
 def check_sensible_year(when: object, *, what: str) -> date:

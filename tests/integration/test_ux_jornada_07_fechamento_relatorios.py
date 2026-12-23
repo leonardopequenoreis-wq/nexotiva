@@ -612,11 +612,12 @@ def test_j7_happy_path_integridade_financeira_pdf_csv_xlsx(
     )
     assert econ_summary.total_revenue == D("1775.00")  # 1575,00 + 200,00 (exclui cancelada 787,50)
     assert econ_summary.total_economic_costs == D("575.50")
-    assert econ_summary.global_margin == D("1199.50")
+    # Açaí: vendeu 100 dos 240 kg que chegaram (200 + 40), com custo de R$ 450 → 187,50 do vendido.
+    assert (econ_summary.global_margin, econ_summary.unsold_cost) == (D("1462.00"), D("262.50"))
     assert econ_pdf.read_bytes().startswith(b"%PDF-")
     assert "R$ 1.775,00" in econ_html
     assert "R$ 575,50" in econ_html
-    assert "R$ 1.199,50" in econ_html
+    assert "R$ 1.462,00" in econ_html
     assert "Castanha Histórica (Inativo)" in econ_html
 
     wb_econ = openpyxl.load_workbook(econ_xlsx, data_only=False)
@@ -631,10 +632,11 @@ def test_j7_happy_path_integridade_financeira_pdf_csv_xlsx(
     assert econ_total_row[0] == "Total Consolidado"
     assert D(str(econ_total_row[2])) == econ_summary.total_revenue
     assert D(str(econ_total_row[3])) == econ_summary.total_economic_costs
-    assert D(str(econ_total_row[5])) == econ_summary.global_margin
+    assert D(str(econ_total_row[5])) == econ_summary.cost_of_sold == D("313.00")
+    assert D(str(econ_total_row[6])) == econ_summary.global_margin
     assert econ_total_row[4] in (None, "")  # CUP nunca somado
-    assert econ_total_row[6] in (None, "")  # Margem (%) nunca somada
-    assert econ_total_row[7] in (None, "")  # Ponto de equilíbrio nunca somado
+    assert econ_total_row[7] in (None, "")  # Margem (%) nunca somada
+    assert econ_total_row[8] in (None, "")  # Ponto de equilíbrio nunca somado
     wb_econ.close()
 
     # 4) Extrato Individual do Cooperado PDF
@@ -876,7 +878,8 @@ def test_j7_fechamento_sem_movimento_negativo_cancelamento_e_sobrescrita(
     neg_row = next(ws_neg.iter_rows(min_row=3, values_only=True))
     assert D(str(neg_row[2])) == D("100.00")
     assert D(str(neg_row[3])) == D("500.00")
-    assert D(str(neg_row[5])) == D("-400.00")
+    # Metade do produto foi vendida: desconta metade do custo de R$ 500.
+    assert (D(str(neg_row[6])), D(str(neg_row[10]))) == (D("-150.00"), D("250.00"))
     wb_neg.close()
 
     # E) Tentativa de salvar dentro da pasta interna de dados (data_dir) é bloqueada
@@ -1160,10 +1163,12 @@ def test_j7_02_xlsx_padrao_br_datas_rotulos_e_inativo(db_session, tmp_path: Path
         "Receita (R$)",
         "Custo Total (R$)",
         "CUP (R$)",
+        "Custo do Vendido (R$)",
         "Margem Bruta (R$)",
         "Margem (%)",
         "Ponto de Equilíbrio",
         "Situação",
+        "Custo Ainda Não Vendido (R$)",
     ]
     assert any(n == "Castanha Histórica (Inativo)" for n in econ_names)
 
@@ -1598,7 +1603,7 @@ def test_j7_consistencia_quatro_estados_tela_pdf_e_xlsx(db_session, tmp_path: Pa
     econ_view = EconomicView(svcs.economic_service)
     econ_view.refresh()
     ui_statuses = {
-        econ_view.table.item(r, 0).text(): econ_view.table.item(r, 7).text()
+        econ_view.table.item(r, 0).text(): econ_view.table.item(r, 8).text()
         for r in range(econ_view.table.rowCount())
     }
     _cleanup_widget(econ_view)
@@ -1624,7 +1629,7 @@ def test_j7_consistencia_quatro_estados_tela_pdf_e_xlsx(db_session, tmp_path: Pa
     wb = openpyxl.load_workbook(xlsx_path, data_only=True)
     ws = wb["Indicadores_Economicos"]
     xlsx_rows = list(ws.iter_rows(min_row=3, values_only=True))[:-1]
-    xlsx_statuses = {str(r[0]): str(r[8]) for r in xlsx_rows}
+    xlsx_statuses = {str(r[0]): str(r[9]) for r in xlsx_rows}
     wb.close()
     assert xlsx_statuses == expected
 

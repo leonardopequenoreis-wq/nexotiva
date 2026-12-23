@@ -10,6 +10,7 @@ Nenhum indicador é persistido no banco — são calculados sob demanda.
 """
 
 from contextlib import ExitStack
+from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
@@ -24,12 +25,14 @@ from coopera.domain.calculations import (
     calculate_allocated_indirect_costs_global,
     calculate_average_revenue_per_member,
     calculate_break_even,
+    calculate_cost_of_sold,
     calculate_gross_margin,
     calculate_unit_production_cost,
     validate_exact_cent_amount,
 )
 from coopera.domain.value_objects import CostCategory, Permission
 from coopera.infrastructure.repositories.cost_repo import ProductionCostRepository
+from coopera.infrastructure.repositories.inventory_repo import InventoryRepository
 from coopera.infrastructure.repositories.member_repo import MemberRepository
 from coopera.infrastructure.repositories.product_repo import ProductRepository
 from coopera.infrastructure.repositories.production_repo import ProductionRepository
@@ -54,6 +57,16 @@ def describe_break_even_split() -> str:
         f"No Ponto de Equilíbrio, {verb_fixed} como custo fixo: {_join_pt(fixed)}. "
         f"{verb_variable} como custo variável: {_join_pt(variable)}."
     )
+
+
+@dataclass
+class _Accumulated:
+    """Somas por produto desde o primeiro registro até o fim do período."""
+
+    direct_cents: dict[str, int]
+    harvested: dict[str, Decimal]
+    sold: dict[str, Decimal]
+    unit_pending: set[str]
 
 
 class EconomicIndicatorsService:
@@ -83,6 +96,7 @@ class EconomicIndicatorsService:
         self.production_repo = production_repo or ProductionRepository(session=session)
         self.sale_repo = sale_repo or SaleRepository(session=session)
         self.member_repo = member_repo or MemberRepository(session=session)
+        self.inventory_repo = InventoryRepository(session=session)
 
     def _get_active_sessions(self) -> list:
         """Coleta todas as sessões ativas dos repositórios injetados para controle de transação/autoflush."""
@@ -223,6 +237,30 @@ class EconomicIndicatorsService:
                 + "\n".join(f"  • {v}" for v in violations)
             )
 
+    def _accumulated_until(self, end_date: date | None, represented: dict) -> "_Accumulated":
+        """Custo direto, colhido e vendido por produto, do primeiro registro até ``end_date``."""
+        result = _Accumulated({}, {}, {}, set())
+
+        def add(target: dict[str, Decimal], p_id: str, unit: str | None, quantity: Decimal) -> None:
+            product = represented.get(p_id)
+            if product and (unit or "").strip().casefold() != product.default_unit.strip().casefold():
+                result.unit_pending.add(p_id)
+            else:
+                target[p_id] = target.get(p_id, Decimal("0.000")) + quantity
+
+        sales = self.sale_repo.list_confirmed_by_date_range(start_date=None, end_date=end_date)
+        for items in self.sale_repo.get_items_by_sale_ids([sale.id for sale in sales]).values():
+            for item in items:
+                add(result.sold, item.product_id, item.unit, item.quantity)
+        for rec in self.production_repo.list_records(start_date=None, end_date=end_date):
+            add(result.harvested, rec.product_id, rec.unit, rec.quantity)
+        for cost in self.cost_repo.list_all(start_date=None, end_date=end_date):
+            method = getattr(cost.allocation_method, "value", cost.allocation_method)
+            if method == "DIRECT" and cost.product_id:
+                cents = validate_exact_cent_amount(cost.amount, f"Custo direto '{cost.description}'")
+                result.direct_cents[cost.product_id] = result.direct_cents.get(cost.product_id, 0) + cents
+        return result
+
     # ------------------------------------------------------------------
     # Engine Central de Apuração Econômica Reconciliada
     # ------------------------------------------------------------------
@@ -242,9 +280,8 @@ class EconomicIndicatorsService:
 
             # FIN04-02: Verificação somente leitura da precisão física de custos no banco (P03-A)
             # Executada antes da leitura ORM para impedir que Numeric(12, 2) quantize/mascare subcentavos
-            self._verify_raw_cost_precision(
-                self.cost_repo.session, start_date=start_date, end_date=end_date
-            )
+            # e desde o começo: a margem usa o custo acumulado até o fim do período.
+            self._verify_raw_cost_precision(self.cost_repo.session, end_date=end_date)
 
             reconciliation_notes: list[str] = []
 
@@ -295,7 +332,7 @@ class EconomicIndicatorsService:
             represented_direct_cents: dict[str, int] = dict.fromkeys(represented_map, 0)
             # Parte dos custos diretos de cada produto cuja categoria conta como fixa no PE (B3).
             represented_fixed_direct_cents: dict[str, int] = dict.fromkeys(represented_map, 0)
-            soft_deleted_direct_cents: int = 0
+            soft_deleted_direct_by_product: dict[str, int] = dict.fromkeys(soft_deleted_map, 0)
             orphan_direct_cents: int = 0
             indirect_cents_total: int = 0
 
@@ -314,7 +351,7 @@ class EconomicIndicatorsService:
                         if calculations.is_fixed_cost(c.category):
                             represented_fixed_direct_cents[p_id] += c_cents
                     elif p_id and p_id in soft_deleted_map:
-                        soft_deleted_direct_cents += c_cents
+                        soft_deleted_direct_by_product[p_id] += c_cents
                     else:
                         orphan_direct_cents += c_cents
                         if p_id:
@@ -327,6 +364,7 @@ class EconomicIndicatorsService:
                     )
                     indirect_cents_total += c_cents
 
+            soft_deleted_direct_cents = sum(soft_deleted_direct_by_product.values())
             total_indirect = _cents_to_decimal(indirect_cents_total)
 
             # 4. Volume físico produzido no período
@@ -369,6 +407,40 @@ class EconomicIndicatorsService:
                 allocation_result.unallocated_indirect
             )
 
+            # 5b. Custo do que foi vendido: custo médio acumulado até o fim do período
+            to_date = _Accumulated(
+                direct_cents={**represented_direct_cents, **soft_deleted_direct_by_product},
+                harvested=produced_qty_by_product,
+                sold=quantity_sold_by_product,
+                unit_pending=sale_unit_pending | production_unit_pending,
+            )
+            if start_date is not None:
+                to_date = self._accumulated_until(end_date, represented_map)
+            arrived: dict[str, Decimal] = {}
+            for p_id, unit, quantity in self.inventory_repo.arrived_totals(end_date):
+                product = represented_map.get(p_id)
+                if product and (unit or "").strip().casefold() != product.default_unit.strip().casefold():
+                    to_date.unit_pending.add(p_id)
+                    continue
+                arrived[p_id] = arrived.get(p_id, Decimal("0.000")) + quantity
+            sold_direct_cents: dict[str, int] = {}
+            unsold_cents: dict[str, int] = {}
+            for p_id in (*represented_map, *soft_deleted_map):
+                period_cents = represented_direct_cents.get(p_id, soft_deleted_direct_by_product.get(p_id, 0))
+                if p_id in to_date.unit_pending:
+                    # Sem unidade comparável não dá para separar vendido de guardado: desconta o custo inteiro.
+                    sold_direct_cents[p_id], unsold_cents[p_id] = period_cents, 0
+                    continue
+                cost = _cents_to_decimal(to_date.direct_cents.get(p_id, 0))
+                supplied = max(to_date.harvested.get(p_id, Decimal(0)), arrived.get(p_id, Decimal(0)))
+                sold = to_date.sold.get(p_id, Decimal(0))
+                sold_direct_cents[p_id] = validate_exact_cent_amount(
+                    calculate_cost_of_sold(cost, supplied, sold, quantity_sold_by_product.get(p_id, Decimal(0)))
+                )
+                unsold_cents[p_id] = validate_exact_cent_amount(
+                    cost - calculate_cost_of_sold(cost, supplied, sold, sold)
+                )
+
             # 6. Construção dos indicadores dos produtos representados
             indicators: list[EconomicIndicatorsDTO] = []
             for p_id, product in represented_map.items():
@@ -394,7 +466,9 @@ class EconomicIndicatorsService:
                     if no_harvest or p_id in production_unit_pending
                     else calculate_unit_production_cost(tot_cost_dec, prod_qty)
                 )
-                margin, margin_pct = calculate_gross_margin(rev_dec, tot_cost_dec)
+                margin, margin_pct = calculate_gross_margin(
+                    rev_dec, _cents_to_decimal(sold_direct_cents[p_id] + ind_cents)
+                )
 
                 # Cálculo de Ponto de Equilíbrio (PE)
                 # Fixo = custos diretos de categoria fixa + rateio indireto; variável = o resto dos
@@ -438,6 +512,7 @@ class EconomicIndicatorsService:
                     break_even_unit_pending=unit_review,
                     unit_cost_note="Sem colheita" if no_harvest else "",
                     break_even_note=pe_note,
+                    unsold_cost=_cents_to_decimal(unsold_cents[p_id]),
                     is_active=product.is_active,
                 )
                 indicators.append(dto)
@@ -468,7 +543,11 @@ class EconomicIndicatorsService:
                 tot_dir_cents + tot_alloc_indirect_cents + unallocated_indirect_cents
             )
 
-            global_margin_cents = tot_rev_cents - total_economic_costs_cents
+            # Custo órfão não tem produto nem quantidade: é descontado inteiro, como os indiretos.
+            global_margin_cents = tot_rev_cents - (
+                sum(sold_direct_cents.values()) + orphan_direct_cents
+                + tot_alloc_indirect_cents + unallocated_indirect_cents
+            )
 
             if tot_rev_cents > 0:
                 global_margin_pct = (
@@ -549,6 +628,7 @@ class EconomicIndicatorsService:
                 global_margin_pct=global_margin_pct,
                 average_revenue_per_member=avg_rev_member,
                 reconciliation_notes=reconciliation_notes,
+                unsold_cost=_cents_to_decimal(sum(unsold_cents.values())),
             )
 
     # ------------------------------------------------------------------

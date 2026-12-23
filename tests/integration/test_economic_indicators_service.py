@@ -285,10 +285,11 @@ class TestEconomicIndicatorsServiceFIN04:
         assert ind.is_active is False
         assert ind.revenue == Decimal("0.00")
         assert ind.direct_cost == Decimal("80.00")
-        assert ind.gross_margin == Decimal("-80.00")
+        # Nada foi vendido: o custo fica à parte, não vira prejuízo (decisão de 23/12/2026).
+        assert (ind.gross_margin, ind.unsold_cost) == (Decimal("0.00"), Decimal("80.00"))
 
         assert summary.total_direct_costs == Decimal("80.00")
-        assert summary.global_margin == Decimal("-80.00")
+        assert (summary.global_margin, summary.unsold_cost) == (Decimal("0.00"), Decimal("80.00"))
 
     def test_fin04_c_custo_indireto_sem_receita_no_periodo(self, db_session: Session):
         """FIN04-C: Custo indireto sem receita no período -> unallocated_indirect explícito; margem = -custo."""

@@ -103,6 +103,39 @@ def destined_for_delivery(session: Session, delivery_id: str) -> Decimal:
     return _q(total)
 
 
+def on_the_way_for_contract_item(session: Session, contract_item_id: str) -> Decimal:
+    """Σ do que já saiu do armazém em vendas vinculadas e o comprador ainda não aceitou nem recusou.
+
+    Fórmula, por item de venda: saídas − devoluções − recusas que voltaram ao estoque − aceito − recusado que
+    não voltou. Essa mercadoria não está mais no estoque, mas também não falta: só espera o aceite.
+    """
+    links = session.execute(
+        select(ContractItemSaleLinkModel).where(
+            ContractItemSaleLinkModel.contract_item_id == contract_item_id,
+            ContractItemSaleLinkModel.status == LINK_ACTIVE,
+            ContractItemSaleLinkModel.deleted_at.is_(None),
+        )
+    ).scalars().all()
+    total = ZERO_QTY
+    for link in links:
+        sale = session.get(SaleModel, link.sale_id)
+        sale_item = session.get(SaleItemModel, link.sale_item_id)
+        if sale is None or sale.deleted_at is not None or sale.status == SaleStatus.CANCELLED.value or sale_item is None:
+            continue
+        waiting = ZERO_QTY  # só se vincula venda com entregas registradas uma a uma
+        for row in session.execute(
+            select(SaleDeliveryModel).where(
+                SaleDeliveryModel.sale_item_id == sale_item.id, SaleDeliveryModel.deleted_at.is_(None)
+            )
+        ).scalars():
+            if row.delivery_type == SaleDeliveryType.RETURN.value:
+                waiting -= _q(row.quantity)
+            else:  # o recusado sai da conta de uma vez: ou voltou ao estoque, ou se perdeu
+                waiting += _q(row.quantity) - _q(row.accepted_quantity or 0) - _q(row.rejected_quantity or 0)
+        total += max(ZERO_QTY, waiting)
+    return total
+
+
 def apply_acceptance_to_contract(
     session: Session,
     *,

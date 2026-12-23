@@ -362,7 +362,7 @@ def test_j6_happy_path_lancamentos_conciliacao_csv_custos_e_indicadores(
     assert "1.500,00" in econ_view.card_total_revenue.value_label.text()
     assert "450,00" in econ_view.card_total_cost.value_label.text()
     assert "70,00%" in econ_view.card_global_margin.value_label.text()
-    assert econ_view.table.item(0, 7).text() == "Lucrativo"
+    assert econ_view.table.item(0, 8).text() == "Lucrativo"
     assert captured_boxes["criticals"] == []
 
 
@@ -834,7 +834,7 @@ def test_j6_06_economic_view_header_tooltips_and_empty_state_guidance(
     # 1. Base vazia sem produtos -> estado vazio visível + tooltips de CUP e MB%
     assert econ_view.table.rowCount() == 0
     cup_tip = econ_view.table.horizontalHeaderItem(3).toolTip()
-    mb_tip = econ_view.table.horizontalHeaderItem(5).toolTip()
+    mb_tip = econ_view.table.horizontalHeaderItem(6).toolTip()
     assert "custo unit" in cup_tip.lower()
     assert "margem bruta" in mb_tip.lower()
     assert not econ_view.empty_state_label.isHidden()
@@ -895,7 +895,7 @@ def test_j6_06_economic_view_header_tooltips_and_empty_state_guidance(
         ("Prejuízo", QColor(palette.expense_red)),
     ]
     for row_idx, (exp_label, exp_bg) in enumerate(expected):
-        cell = econ_view.table.item(row_idx, 7)
+        cell = econ_view.table.item(row_idx, 8)
         assert cell.text() == exp_label, f"Linha {row_idx}: esperado {exp_label!r}, obtido {cell.text()!r}"
         assert cell.background().color().name().lower() == exp_bg.name().lower(), (
             f"Linha {row_idx} ({exp_label}): cor de fundo esperada {exp_bg.name()}, obtida {cell.background().color().name()}"

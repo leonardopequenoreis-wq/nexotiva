@@ -144,9 +144,9 @@ def test_f23_f29_contracts_delivery_tracking_and_supply_overview(db_session):
     assert len(overview) == 1
     bal = overview[0]
     assert bal.contracted_remaining == Decimal("300.000")
-    assert bal.member_planned_supply == Decimal("180.000")
-    assert bal.received_in_period == Decimal("150.000")
-    assert bal.supply_gap == Decimal("30.000")
+    assert bal.member_planned_supply == Decimal("30.000")  # 180 previstos − 150 já entregues
+    assert bal.in_stock == Decimal("150.000")
+    assert bal.supply_gap == Decimal("-120.000")  # 150 + 30 − 300
 
     # Alerta acionável no Dashboard para contrato vencendo em <= 15 dias
     alerts = svcs.dashboard_service.get_actionable_alerts(reference_date=today)

@@ -97,6 +97,7 @@ Entradas e saídas de dinheiro.
 - **Vincular Cooperado** liga um lançamento a um cooperado.
 - **Corrigir** e **Anular** consertam o lançamento selecionado e pedem o motivo. O anulado sai do caixa e dos relatórios, mas continua guardado, e a **Auditoria** mostra o valor anterior. Se o lançamento veio de uma venda, de um título ou de um custo, ou já foi conferido com o banco, a tela diz onde corrigir.
 - As abas são **Fluxo de Caixa**, **Títulos** (contas a pagar e a receber), **Contribuição** e **Conciliação** (comparar com o extrato do banco).
+- Num título com várias parcelas, elas vencem **todo mês, no mesmo dia**; se o mês for mais curto, no último dia dele. Para outro prazo, escolha **A cada tantos dias** em **Vencem** e informe o **Intervalo**.
 - Os quadros do topo somam o período inteiro. Os filtros **Tipo** e **Vínculo** mudam só a lista. Em **Títulos** é igual: só o **Horizonte** muda os quadros.
 
 Para conferir o caixa com o banco, na aba **Conciliação**:
@@ -121,6 +122,7 @@ Vendas da cooperativa e os recebimentos de cada venda.
 - **Cancelar Venda** devolve ao estoque o que ainda está com o comprador; o que já voltou por devolução ou recusa não entra de novo. Se a venda já tem recebimento registrado (inclusive a baixa do total de uma venda **Pago Integralmente**), o cancelamento fica bloqueado: peça a um Gestor ou Administrador para estornar as baixas em **Baixas** e depois cancele.
 - Quando a coluna de pagamento mostra **Conferir** em vermelho, pare o mouse sobre ela para ver o motivo, por exemplo "Recebido a mais" ou "Venda cancelada com recebimento registrado". Resolva em **Baixas**.
 - Se aparecer "Baixa estornada mais de uma vez" (a mesma baixa estornada em duas estações, com saída no caixa nas duas), um Gestor ou Administrador seleciona a baixa em **Baixas** e usa **Compensar estorno duplicado**, informando o motivo. O sistema lança no caixa uma entrada "Compensação de estorno duplicado" de mesmo valor, e o caixa fica com uma saída só. Faça a compensação em uma estação só.
+- Na aba **Contratos & Oferta**, o **Balanço de Oferta** mostra se há produto para cumprir os contratos: **No Armazém** mais **A Chegar** (o que os cooperados prometeram e ainda não entregaram) menos **Falta Entregar**. Saldo negativo, em vermelho, é o que falta. Depois de vender para um contrato, registre a entrega nele: até lá, a quantidade vendida aparece em falta. O produto em **Reservas** não é descontado.
 
 ### Estoque
 
@@ -142,7 +144,14 @@ Saldo de cada produto.
 
 ### Indicadores
 
-Mostra receita, custo total, margem bruta e ponto de equilíbrio, também por produto, calculados a partir de vendas e custos de todo o histórico. Para um mês ou um ano, use o boletim econômico em **Relatórios**. "Sem venda" ou "Sem colheita" quer dizer que falta esse registro para fazer a conta. **Atualizar** recalcula.
+Mostra receita, custo total, margem bruta e ponto de equilíbrio, também por produto, calculados a partir de vendas e custos de todo o histórico.
+
+- A **margem** desconta só o **Custo do Vendido**. Exemplo: chegaram 100 kg com custo de R$ 500 e foram vendidos 40 kg por R$ 320. O custo do vendido é R$ 200, a margem é R$ 120, e os outros R$ 300 aparecem em **Custo Total** como "ainda não vendido".
+- O custo por unidade divide o custo direto pela quantidade colhida ou que chegou ao armazém, a maior das duas. Os custos indiretos são descontados por inteiro.
+- O que se perdeu continua em "ainda não vendido": a perda não vira custo de venda sozinha.
+- No relatório de um mês, vale o custo médio até o fim daquele mês. Lance o custo com a data em que ele aconteceu: um custo com data posterior à venda não muda a margem do mês da venda.
+
+ Para um mês ou um ano, use o boletim econômico em **Relatórios**. "Sem venda" ou "Sem colheita" quer dizer que falta esse registro para fazer a conta. **Atualizar** recalcula.
 
 ### Relatórios
 

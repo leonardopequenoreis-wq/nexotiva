@@ -10,14 +10,15 @@ volume efetivamente recebido/entregue por período.
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from datetime import date
+from collections.abc import Callable, Sequence
+from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from uuid import uuid4
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from coopera.application.contract_fulfillment_service import on_the_way_for_contract_item
 from coopera.application.dtos import (
     CommercialContractCreateDTO,
     CommercialContractDTO,
@@ -50,11 +51,22 @@ from coopera.infrastructure.database.models import (
     ReceivingModel,
 )
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
+from coopera.infrastructure.repositories.inventory_repo import InventoryRepository
 from coopera.utils.formatting import format_quantity
 from coopera.utils.validators import parse_decimal, parse_quantity
 
 ZERO_QTY = Decimal("0.000")
 HUNDRED = Decimal("100.00")
+LATE_SUPPLY_DAYS = 30
+
+
+def _qty(value: Decimal) -> Decimal:
+    return Decimal(str(value)).quantize(Decimal("0.001"))
+
+
+def _local_day(moment: datetime) -> date:
+    """Dia local de um carimbo gravado em UTC (o SQLite devolve sem fuso)."""
+    return (moment if moment.tzinfo else moment.replace(tzinfo=UTC)).astimezone().date()
 
 
 class ContractSupplyService:
@@ -67,6 +79,7 @@ class ContractSupplyService:
     ):
         self.audit_repo = audit_repo or AuditRepository()
         self._session_factory = session_factory
+        self.inventory_repo = InventoryRepository()
 
     def _create_session(self) -> Session:
         factory = self._session_factory or get_session_factory()
@@ -516,91 +529,106 @@ class ContractSupplyService:
         start_date: date,
         end_date: date,
     ) -> list[ProductSupplyBalanceDTO]:
-        """Compara por produto: saldo contratado a entregar × oferta prevista × recebido no período (F29)."""
+        """Compara por produto o que falta entregar, o que há no armazém e o que ainda vai chegar (F29).
+
+        Decisão do responsável pelo produto (23/12/2026):
+            Saldo = no armazém + oferta prevista que ainda não chegou − falta entregar
+        - Falta entregar: contratado − cumprido − o que já saiu em venda vinculada e espera o aceite.
+        - No armazém: estoque próprio + custódia de hoje. Reservas não são descontadas.
+        - Oferta prevista: compromissos do período menos o que o mesmo cooperado já entregou deles.
+        """
         SessionContext.require_any_permission(
             Permission.SALES_READ, Permission.PRODUCTION_READ, Permission.REPORT_VIEW
         )
         with self._create_session() as s:
-            active_contracts = s.execute(
-                select(CommercialContractModel.id).where(
+            remaining: dict[tuple[str, str], Decimal] = {}
+            c_items = s.execute(
+                select(CommercialContractItemModel)
+                .join(CommercialContractModel, CommercialContractModel.id == CommercialContractItemModel.contract_id)
+                .where(
+                    CommercialContractItemModel.deleted_at.is_(None),
                     CommercialContractModel.deleted_at.is_(None),
                     CommercialContractModel.status == ContractStatus.ACTIVE.value,
                 )
             ).scalars().all()
+            for it in c_items:
+                missing = _qty(it.committed_quantity) - _qty(it.delivered_quantity) - on_the_way_for_contract_item(s, it.id)
+                key = (it.product_id, it.unit)
+                remaining[key] = remaining.get(key, ZERO_QTY) + max(ZERO_QTY, missing)
 
-            buckets: dict[tuple[str, str], dict[str, Decimal]] = {}
-
-            def _get(pid: str, unit: str) -> dict[str, Decimal]:
-                return buckets.setdefault(
-                    (pid, unit),
-                    {"contracted_rem": ZERO_QTY, "planned": ZERO_QTY, "received": ZERO_QTY},
-                )
-
-            if active_contracts:
-                c_items = s.execute(
-                    select(CommercialContractItemModel).where(
-                        CommercialContractItemModel.deleted_at.is_(None),
-                        CommercialContractItemModel.contract_id.in_(active_contracts),
-                    )
-                ).scalars().all()
-                for it in c_items:
-                    rem = max(
-                        ZERO_QTY,
-                        (
-                            Decimal(str(it.committed_quantity)) - Decimal(str(it.delivered_quantity))
-                        ).quantize(Decimal("0.001")),
-                    )
-                    _get(it.product_id, it.unit)["contracted_rem"] += rem
-
-            commits = s.execute(
-                select(MemberSupplyCommitmentModel).where(
-                    MemberSupplyCommitmentModel.deleted_at.is_(None),
-                    MemberSupplyCommitmentModel.status.in_(
-                        [SupplyCommitmentStatus.PLANNED.value, SupplyCommitmentStatus.CONFIRMED.value]
-                    ),
-                    MemberSupplyCommitmentModel.expected_date >= start_date,
-                    MemberSupplyCommitmentModel.expected_date <= end_date,
-                )
-            ).scalars().all()
-            for cm in commits:
-                _get(cm.product_id, cm.unit)["planned"] += Decimal(str(cm.expected_quantity)).quantize(
-                    Decimal("0.001")
-                )
-
-            recs = s.execute(
-                select(ReceivingModel).where(
+            receivings = s.execute(
+                select(ReceivingModel)
+                .where(
                     ReceivingModel.deleted_at.is_(None),
                     ReceivingModel.status.in_(
                         [ReceivingStatus.ACCEPTED.value, ReceivingStatus.PARTIALLY_ACCEPTED.value]
                     ),
-                    ReceivingModel.occurred_on >= start_date,
-                    ReceivingModel.occurred_on <= end_date,
+                    ReceivingModel.accepted_quantity.is_not(None),
                 )
+                .order_by(ReceivingModel.occurred_on, ReceivingModel.created_at)
             ).scalars().all()
-            for r in recs:
-                if r.accepted_quantity is not None:
-                    _get(r.product_id, r.unit)["received"] += Decimal(str(r.accepted_quantity)).quantize(
-                        Decimal("0.001")
-                    )
+            planned = self._planned_still_to_come(s, receivings, start_date, end_date)
+            recent = {(r.product_id, r.unit) for r in receivings if start_date <= r.occurred_on <= end_date}
 
             result: list[ProductSupplyBalanceDTO] = []
-            for (pid, unit), vals in buckets.items():
+            for pid, unit in {*remaining, *planned, *recent}:
                 p = s.get(ProductModel, pid)
-                pname = p.name if p else pid[:8]
-                rem = vals["contracted_rem"].quantize(Decimal("0.001"))
-                planned = vals["planned"].quantize(Decimal("0.001"))
-                received = vals["received"].quantize(Decimal("0.001"))
-                gap = (planned + received - rem).quantize(Decimal("0.001"))
+                rem = remaining.get((pid, unit), ZERO_QTY)
+                coming = planned.get((pid, unit), ZERO_QTY)
+                try:
+                    in_stock = self.inventory_repo.get_balance_by_product(pid, session=s, unit=unit)
+                except ValidationError:  # saída antiga sem unidade: o saldo não é conhecido
+                    in_stock = None
                 result.append(
                     ProductSupplyBalanceDTO(
                         product_id=pid,
-                        product_name=pname,
+                        product_name=p.name if p else pid[:8],
                         unit=unit,
                         contracted_remaining=rem,
-                        member_planned_supply=planned,
-                        received_in_period=received,
-                        supply_gap=gap,
+                        member_planned_supply=coming,
+                        in_stock=in_stock,
+                        supply_gap=None if in_stock is None else in_stock + coming - rem,
                     )
                 )
             result.sort(key=lambda x: (x.product_name.casefold(), x.unit))
             return result
+
+    @staticmethod
+    def _planned_still_to_come(
+        s: Session, receivings: Sequence[ReceivingModel], start_date: date, end_date: date
+    ) -> dict[tuple[str, str], Decimal]:
+        """Compromissos previstos entre as datas, menos o que o cooperado já entregou deles.
+
+        O compromisso não tem baixa própria, então cada entrega aceita abate o mais antigo do mesmo
+        cooperado e produto, registrado até o dia dela e com atraso de no máximo ``LATE_SUPPLY_DAYS`` dias.
+        """
+        rows = s.execute(
+            select(MemberSupplyCommitmentModel)
+            .where(
+                MemberSupplyCommitmentModel.deleted_at.is_(None),
+                MemberSupplyCommitmentModel.status.in_(
+                    [SupplyCommitmentStatus.PLANNED.value, SupplyCommitmentStatus.CONFIRMED.value]
+                ),
+            )
+            .order_by(MemberSupplyCommitmentModel.expected_date, MemberSupplyCommitmentModel.created_at)
+        ).scalars().all()
+        left = {row.id: _qty(row.expected_quantity) for row in rows}
+        registered = {row.id: _local_day(row.created_at) for row in rows}
+        for receiving in receivings:
+            arrived = _qty(receiving.accepted_quantity)
+            for row in rows:
+                if (
+                    (row.member_id, row.product_id, row.unit)
+                    == (receiving.member_id, receiving.product_id, receiving.unit)
+                    and registered[row.id] <= receiving.occurred_on
+                    and row.expected_date >= receiving.occurred_on - timedelta(days=LATE_SUPPLY_DAYS)
+                ):
+                    used = min(arrived, left[row.id])
+                    left[row.id] -= used
+                    arrived -= used
+        planned: dict[tuple[str, str], Decimal] = {}
+        for row in rows:
+            if start_date <= row.expected_date <= end_date:
+                key = (row.product_id, row.unit)
+                planned[key] = planned.get(key, ZERO_QTY) + left[row.id]
+        return planned

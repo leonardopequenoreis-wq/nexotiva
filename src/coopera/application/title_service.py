@@ -26,7 +26,7 @@ from coopera.application.session_context import SessionContext
 from coopera.application.sync.local_mutation_coordinator import LocalSyncMutationCoordinator
 from coopera.domain.entities import FinancialCategory, FinancialTransaction, utc_now
 from coopera.domain.exceptions import EntityNotFoundError, ValidationError
-from coopera.domain.money_dates import check_money_date, check_sensible_year
+from coopera.domain.money_dates import add_months, check_money_date, check_sensible_year
 from coopera.domain.value_objects import (
     AuditAction,
     CommercialModality,
@@ -354,7 +354,11 @@ class TitleService:
             created: list[FinancialTitleDTO] = []
             now = utc_now()
             for idx, parcel_amount in enumerate(amounts, start=1):
-                due = dto.first_due_date + timedelta(days=(idx - 1) * dto.installment_interval_days)
+                due = (
+                    add_months(dto.first_due_date, idx - 1)
+                    if dto.monthly_installments
+                    else dto.first_due_date + timedelta(days=(idx - 1) * dto.installment_interval_days)
+                )
                 parcel_desc = (
                     f"{description} ({idx}/{dto.installments})"
                     if dto.installments > 1
