@@ -164,6 +164,7 @@ class CustodyAuthorizationDialog(QDialog):
             return
         if not dates_are_valid(self, self.date_edit):
             return
+        watch = SaveWatch()
         try:
             qty = parse_quantity(self.qty_input.text().strip())
             qd = self.date_edit.date()
@@ -184,8 +185,9 @@ class CustodyAuthorizationDialog(QDialog):
         except ValueError as exc:
             QMessageBox.warning(self, "Confira a quantidade", str(exc))
             self.qty_input.setFocus()
-        except Exception as exc:
-            QMessageBox.critical(self, "Erro ao Autorizar Custódia", str(exc))
+        except Exception:
+            if report_failure(self, watch):
+                self.accept()
 
 
 class CustodyAuthorizationsPanel(QWidget):
@@ -480,6 +482,7 @@ class CustodyAuthorizationsPanel(QWidget):
         )
         if not ok or not reason.strip():
             return
+        watch = SaveWatch()
         try:
             self.custody_service.revoke_authorization(sel.id, reason=reason.strip())
             self.refresh()
@@ -487,5 +490,5 @@ class CustodyAuthorizationsPanel(QWidget):
                 self._on_stock_changed()
         except CooperaDomainError as exc:
             QMessageBox.warning(self, domain_error_title(exc), str(exc))
-        except Exception as exc:
-            QMessageBox.critical(self, "Erro ao Revogar Autorização", str(exc))
+        except Exception:
+            report_failure(self, watch)

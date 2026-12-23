@@ -40,6 +40,7 @@ from coopera.application.dtos import (
 from coopera.application.member_service import MemberService
 from coopera.application.price_fixation_service import PriceFixationService
 from coopera.application.sale_delivery_service import SaleDeliveryService
+from coopera.application.save_watch import SaveWatch
 from coopera.application.session_context import SessionContext
 from coopera.application.stock_reservation_service import StockReservationService
 from coopera.domain.device_identity import domain_error_title
@@ -57,6 +58,7 @@ from coopera.presentation.components.responsive_layout import (
     install_responsive_dialog_fit,
     make_dialog_scrollable,
 )
+from coopera.presentation.components.screen_feedback import report_failure
 from coopera.presentation.components.table_utils import (
     configure_responsive_table,
     finalize_table_display,
@@ -240,6 +242,7 @@ class SaleDeliveryEventDialog(QDialog):
 
         if not dates_are_valid(self, self.date_edit):
             return
+        watch = SaveWatch()
         try:
             qd = self.date_edit.date()
             dto = SaleDeliveryCreateDTO(
@@ -260,8 +263,9 @@ class SaleDeliveryEventDialog(QDialog):
             self.accept()
         except CooperaDomainError as exc:
             QMessageBox.warning(self, domain_error_title(exc), str(exc))
-        except Exception as exc:
-            QMessageBox.critical(self, "Erro ao Registrar Evento", str(exc))
+        except Exception:
+            if report_failure(self, watch):
+                self.accept()
 
 
 class DeliveryAcceptanceDialog(QDialog):
@@ -322,6 +326,7 @@ class DeliveryAcceptanceDialog(QDialog):
             )
             self.accepted_input.setFocus()
             return
+        watch = SaveWatch()
         try:
             accepted = parse_quantity(raw)
             self.updated_event = self.delivery_service.register_acceptance(self.delivery.id, accepted)
@@ -331,8 +336,9 @@ class DeliveryAcceptanceDialog(QDialog):
         except ValueError as exc:
             QMessageBox.warning(self, "Quantidade inválida", str(exc))
             self.accepted_input.setFocus()
-        except Exception as exc:
-            QMessageBox.critical(self, "Erro ao Registrar Aceite", str(exc))
+        except Exception:
+            if report_failure(self, watch):
+                self.accept()
 
 
 class RejectionDestinationDialog(QDialog):
@@ -410,6 +416,7 @@ class RejectionDestinationDialog(QDialog):
             return
         if not dates_are_valid(self, self.date_edit):
             return
+        watch = SaveWatch()
         try:
             qty = parse_quantity(raw)
             # Cada tentativa com dados diferentes usa um comando novo; repetir o clique não duplica.
@@ -428,8 +435,9 @@ class RejectionDestinationDialog(QDialog):
         except ValueError as exc:
             QMessageBox.warning(self, "Quantidade inválida", str(exc))
             self.qty_input.setFocus()
-        except Exception as exc:
-            QMessageBox.critical(self, "Erro ao Registrar Destino", str(exc))
+        except Exception:
+            if report_failure(self, watch):
+                self.accept()
 
 
 class SaleItemOriginsDialog(QDialog):
@@ -615,6 +623,7 @@ class SaleItemOriginsDialog(QDialog):
         if item is None or not member_id or not proof:
             return
         kind, proof_id = proof
+        watch = SaveWatch()
         try:
             self.created_origin = self.service.register_sale_item_origin(
                 command_id=self._command_id,
@@ -632,8 +641,9 @@ class SaleItemOriginsDialog(QDialog):
             QMessageBox.warning(self, domain_error_title(exc), str(exc))
         except ValueError as exc:
             QMessageBox.warning(self, "Quantidade inválida", str(exc))
-        except Exception as exc:
-            QMessageBox.critical(self, "Erro ao Registrar Origem", str(exc))
+        except Exception:
+            if report_failure(self, watch):
+                self.accept()
 
 
 class SaleDeliveriesDialog(QDialog):

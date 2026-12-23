@@ -6,11 +6,13 @@
 import re
 from collections.abc import Iterable
 from datetime import UTC, date, datetime, time, tzinfo
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_HALF_UP, Context, Decimal
 
 _MONTH_ABBR = ("jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez")
 
 
+# Contexto próprio: mostrar um número não depende da precisão em vigor em quem chamou.
+_DISPLAY = Context(prec=100, rounding=ROUND_HALF_UP)
 NO_CATEGORY_LABEL = "Sem categoria"  # um nome só, em tela, PDF e planilha, para o lançamento sem categoria
 
 
@@ -48,7 +50,7 @@ def format_currency(value: Decimal | float | None) -> str:
         value = Decimal(str(value))
 
     # Meio centavo sobe, como nas contas gravadas (o f-string sozinho arredonda para o par).
-    value = value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    value = value.quantize(Decimal("0.01"), context=_DISPLAY)
     if value == 0:
         value = abs(value)
     # Formata com separador de milhar americano e substitui
@@ -74,7 +76,7 @@ def format_quantity(value: Decimal | int, unit: str | None = None) -> str:
     """
     if isinstance(value, bool) or not isinstance(value, (Decimal, int)):
         raise TypeError("A quantidade precisa ser Decimal ou int.")
-    quantized = Decimal(value).quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
+    quantized = Decimal(value).quantize(Decimal("0.001"), context=_DISPLAY)
     if quantized == 0:
         quantized = abs(quantized)
     integer_part, decimal_part = f"{quantized:,.3f}".split(".")

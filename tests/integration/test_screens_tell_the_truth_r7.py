@@ -6,9 +6,11 @@
 O banco falha de propósito: na leitura logo depois de gravar, na leitura ao abrir a tela ou na gravação.
 """
 
+import ast
 import sqlite3
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -33,6 +35,7 @@ from coopera.domain.value_objects import (
 )
 from coopera.infrastructure.database import models as m
 from coopera.infrastructure.database.connection import get_db_session
+from coopera.presentation.components import screen_feedback
 from coopera.presentation.components.stat_card import StatCard
 from coopera.presentation.components.status_banner import StatusBanner
 from coopera.presentation.main_window import MainWindow
@@ -410,3 +413,39 @@ def test_reports_say_when_the_members_could_not_be_read(ui):
     ui.patch.setattr(ui.window.member_service, "list_members", lambda **_k: 1 / 0)
     ui.window._on_navigate("reports")
     assert _banner(ui.window.view_reports)
+
+
+def _shows_raw_error(handler):
+    """O texto da exceção vai direto para uma caixa de mensagem (``str(exc)`` ou ``f"{exc}"``)?"""
+    for call in ast.walk(handler):
+        if not (isinstance(call, ast.Call) and ast.unparse(call.func).startswith("QMessageBox.")):
+            continue
+        for arg in call.args:
+            parts = arg.values if isinstance(arg, ast.JoinedStr) else [arg]
+            texts = {ast.unparse(p.value if isinstance(p, ast.FormattedValue) else p) for p in parts}
+            if texts & {handler.name, f"str({handler.name})"}:
+                return True
+    return False
+
+
+def test_no_window_shows_the_technical_text_of_an_unexpected_error():
+    """Só recusa de regra mostra o próprio texto; falha inesperada passa por ``screen_feedback``."""
+    found = []
+    for path in sorted(Path(screen_feedback.__file__).parents[1].rglob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.ExceptHandler) and node.name and ast.unparse(node.type) == "Exception":
+                if _shows_raw_error(node):
+                    found.append(f"{path.name}:{node.lineno}")
+    assert found == []
+
+
+def test_field_refusal_keeps_its_own_words(qapp, monkeypatch):
+    shown = []
+    monkeypatch.setattr(screen_feedback.QMessageBox, "warning", lambda *a: shown.append(a[2]))
+    monkeypatch.setattr(screen_feedback.QMessageBox, "critical", lambda *a: shown.append(a[2]))
+    for error in (ValueError("Quantidade inválida."), RuntimeError("database is locked [SQL: BEGIN]")):
+        try:
+            raise error
+        except Exception:
+            assert screen_feedback.report_failure(None, screen_feedback.SaveWatch()) is False
+    assert shown == ["Quantidade inválida.", screen_feedback.NOT_SAVED]

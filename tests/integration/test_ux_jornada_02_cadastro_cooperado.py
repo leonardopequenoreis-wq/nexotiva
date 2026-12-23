@@ -467,7 +467,8 @@ def test_atrito_j2_04_cpf_duplicado_na_tela_abre_warning_e_nao_critical(
     )
     view.toggle_member_status()
     assert len(captured_boxes["critical"]) == 1
-    assert "falha inesperada simulada" in captured_boxes["critical"][-1][1]
+    assert "Nada foi gravado" in captured_boxes["critical"][-1][1]  # rodada 6: o texto técnico vai para o log
+    assert "simulada" not in captured_boxes["critical"][-1][1]
     assert orig.id != other.id
     view.close()
 

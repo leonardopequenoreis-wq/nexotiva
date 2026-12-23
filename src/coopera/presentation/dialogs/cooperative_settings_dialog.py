@@ -31,6 +31,7 @@ from coopera.application.cooperative_service import (
 )
 from coopera.application.dtos import CooperativeFeatureProfileDTO
 from coopera.presentation.components.responsive_layout import make_dialog_scrollable
+from coopera.presentation.components.screen_feedback import plain_reason
 from coopera.presentation.styles.palette import palette
 from coopera.utils.formatting import plural
 
@@ -275,7 +276,7 @@ class CooperativeSettingsDialog(QDialog):
                 f"Já existentes (mantidos): {res.skipped_existing}",
             )
         except Exception as exc:
-            QMessageBox.warning(self, "Modelo de Catálogo", str(exc))
+            QMessageBox.warning(self, "Modelo de Catálogo", plain_reason(exc))
 
     def save_changes(self) -> CooperativeDTO:
         """Constrói o DTO a partir dos campos do formulário e persiste via CooperativeService."""
@@ -310,4 +311,4 @@ class CooperativeSettingsDialog(QDialog):
             self.save_changes()
             self.accept()
         except Exception as exc:
-            QMessageBox.warning(self, "Validação", f"Não foi possível salvar os dados da cooperativa:\n{exc}")
+            QMessageBox.warning(self, "Validação", f"Não foi possível salvar os dados da cooperativa.\n\n{plain_reason(exc)}")

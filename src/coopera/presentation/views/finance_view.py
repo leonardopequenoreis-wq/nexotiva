@@ -29,6 +29,7 @@ from coopera.application.contribution_service import ContributionService
 from coopera.application.dtos import MemberDTO, TransactionDTO
 from coopera.application.finance_service import FinanceService
 from coopera.application.member_service import MemberService
+from coopera.application.save_watch import SaveWatch
 from coopera.application.session_context import SessionContext
 from coopera.application.title_service import TitleService
 from coopera.domain.device_identity import domain_error_title
@@ -44,6 +45,7 @@ from coopera.presentation.components.responsive_layout import (
 from coopera.presentation.components.screen_feedback import (
     reads_screen,
     refresh_after_save,
+    report_failure,
     try_save,
 )
 from coopera.presentation.components.searchable_combo import (
@@ -160,14 +162,16 @@ class LinkTransactionMemberDialog(QDialog):
             )
             self.member_combo.setFocus()
             return
+        watch = SaveWatch()
         try:
             self.finance_service.update_transaction_member(self.tx.id, chosen_member_id)
             self.updated = True
             self.accept()
         except CooperaDomainError as exc:
             QMessageBox.warning(self, domain_error_title(exc, "Erro ao Atualizar Vínculo"), str(exc))
-        except Exception as exc:
-            QMessageBox.critical(self, "Erro ao Atualizar Vínculo", str(exc))
+        except Exception:
+            if report_failure(self, watch):
+                self.accept()
 
 
 class FinanceView(QWidget):

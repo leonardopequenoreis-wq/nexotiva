@@ -31,6 +31,15 @@ OPEN: dict[tuple[str, int], str] = {
         "Rodada 6 de qualidade (22/12/2026): de qual entrega sai a liberação que não cita entrega. Por "
         "enquanto, a mais antiga primeiro; só muda a exibição por entrega, não o saldo do cooperado"
     ),
+    ("src/coopera/application/dtos.py", 1): (
+        "Rodada 6 (22/12/2026): limite de estoque baixo igual (10) para qualquer unidade, ou um por produto"
+    ),
+    ("src/coopera/presentation/dialogs/sale_deliveries_dialog.py", 1): (
+        "Rodada 6 (22/12/2026): se a devolução deve reduzir o valor da venda; por enquanto a tela avisa que não"
+    ),
+    ("src/coopera/utils/validators.py", 1): (
+        "Rodada 6 (22/12/2026): preço com 3 ou 4 casas, que exige mudar o banco; por enquanto é recusado"
+    ),
     ("src/coopera/application/sale_service.py", 1): (
         "Inc 216 (revisão do PR #17): atestado líquido pode chegar antes das baixas descontadas "
         "(D5, 21/12/2026: manter até haver várias estações)"

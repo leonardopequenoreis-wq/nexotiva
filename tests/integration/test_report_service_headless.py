@@ -418,7 +418,7 @@ def test_rep01_f_sem_registros_no_periodo(
     """REP01-F: Produção sem qualquer registro no período (records=[]).
 
     Oráculo:
-    - '0 entregas'.
+    - '0 colheitas'.
     - 'R$ 0,00' no valor econômico total.
     - 'VALOR ECONÔMICO TOTAL'.
     - Mensagem 'Nenhum registro de produção encontrado.' na tabela.
@@ -443,7 +443,7 @@ def test_rep01_f_sem_registros_no_periodo(
     assert len(mock_renderer.rendered_calls) == 1
     html = mock_renderer.rendered_calls[0][0]
 
-    assert "0 entregas" in html
+    assert "0 colheitas" in html
     assert "VALOR ECONÔMICO TOTAL" in html
     assert "R$ 0,00" in html
     assert "Nenhum registro de produção encontrado." in html
@@ -1636,7 +1636,7 @@ def test_rep03_e_conciliacao_fin04_preservada_sem_alterar_calculos(
     assert "R$ 800,00" in acai_row
     assert "R$ 8,0000/lata" in acai_row
     assert "R$ 1.200,00" in acai_row
-    assert "60,0%" in acai_row
+    assert "60,00%" in acai_row
     assert "0,0 lata" in acai_row
     assert "Inviável" not in acai_row
     assert "Lucrativo" in acai_row
@@ -1647,7 +1647,7 @@ def test_rep03_e_conciliacao_fin04_preservada_sem_alterar_calculos(
     assert "R$ 800,00" in andiroba_row
     assert "R$ 16,0000/kg" in andiroba_row
     assert "R$ -300,00" in andiroba_row
-    assert "-60,0%" in andiroba_row
+    assert "-60,00%" in andiroba_row
     assert "Inviável" in andiroba_row
     assert "0,0 kg" not in andiroba_row
     assert "Prejuízo" in andiroba_row

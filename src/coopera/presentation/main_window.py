@@ -26,7 +26,7 @@ from coopera.domain.value_objects import ROLE_PERMISSIONS, Permission
 from coopera.presentation.components.brand_logo import load_brand_icon
 from coopera.presentation.components.header import Header
 from coopera.presentation.components.responsive_layout import install_responsive_window_fit
-from coopera.presentation.components.screen_feedback import load_screen
+from coopera.presentation.components.screen_feedback import load_screen, plain_reason
 from coopera.presentation.components.sidebar import Sidebar
 from coopera.presentation.dialogs.about_dialog import AboutDialog
 from coopera.presentation.dialogs.cooperative_settings_dialog import CooperativeSettingsDialog
@@ -758,7 +758,7 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(
                 self,
                 "Erro no Backup Rápido",
-                f"Não foi possível concluir o backup rápido:\n{exc}",
+                plain_reason(exc, "A cópia de segurança não foi feita. Seus dados continuam como estavam. Tente de novo."),
             )
 
     def closeEvent(self, event) -> None:

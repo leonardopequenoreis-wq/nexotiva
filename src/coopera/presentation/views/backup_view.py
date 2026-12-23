@@ -43,6 +43,7 @@ from coopera.presentation.components.responsive_layout import (
     keep_rows_visible,
     scrollable_page_layout,
 )
+from coopera.presentation.components.screen_feedback import plain_reason
 from coopera.presentation.components.table_utils import (
     configure_responsive_table,
     finalize_table_display,
@@ -806,7 +807,7 @@ class BackupView(QWidget):
             QMessageBox.critical(
                 self,
                 "Erro no Backup Rápido",
-                f"Falha inesperada ao executar o backup rápido:\n{exc}",
+                plain_reason(exc, "A cópia de segurança não foi feita. Seus dados continuam como estavam. Tente de novo."),
             )
 
     def _create_local_backup(self) -> None:
@@ -925,7 +926,7 @@ class BackupView(QWidget):
             QMessageBox.critical(
                 self,
                 "Falha ao Ler Cópia de Segurança",
-                f"Erro inesperado ao inspecionar o arquivo selecionado:\n{exc}",
+                plain_reason(exc, "Não foi possível ler o arquivo escolhido. Nada foi restaurado. Escolha outra cópia."),
             )
             return
 

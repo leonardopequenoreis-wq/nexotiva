@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
 from coopera.application import bank_reconciliation_service as recon_service_module
 from coopera.application.bank_reconciliation_service import BankReconciliationService
 from coopera.application.dtos import BankReconciliationSuggestionDTO, BankStatementEntryDTO
+from coopera.application.save_watch import SaveWatch
 from coopera.application.session_context import SessionContext
 from coopera.domain.device_identity import domain_error_title
 from coopera.domain.exceptions import CooperaDomainError, ValidationError
@@ -42,7 +43,7 @@ from coopera.presentation.components.responsive_layout import (
     keep_rows_visible,
     scrollable_page_layout,
 )
-from coopera.presentation.components.screen_feedback import reads_screen
+from coopera.presentation.components.screen_feedback import reads_screen, report_failure
 from coopera.presentation.components.table_utils import (
     configure_responsive_table,
     finalize_table_display,
@@ -125,6 +126,7 @@ class ReconcileMatchDialog(QDialog):
             QMessageBox.warning(self, "Atenção", "Selecione um lançamento correspondente na lista.")
             return
         chosen: BankReconciliationSuggestionDTO = cur.data(Qt.ItemDataRole.UserRole)
+        watch = SaveWatch()
         try:
             self.reconciled_entry = self.reconciliation_service.reconcile_entry(
                 self.entry.id,
@@ -134,8 +136,9 @@ class ReconcileMatchDialog(QDialog):
             self.accept()
         except CooperaDomainError as exc:
             QMessageBox.warning(self, domain_error_title(exc), str(exc))
-        except Exception as exc:
-            QMessageBox.critical(self, "Erro na Conciliação", str(exc))
+        except Exception:
+            if report_failure(self, watch):
+                self.accept()
 
 
 class BankEntryReasonDialog(QDialog):
@@ -204,13 +207,15 @@ class BankEntryReasonDialog(QDialog):
             )
             self.reason_input.setFocus()
             return
+        watch = SaveWatch()
         try:
             self.updated_entry = self._on_submit(clean_reason)
             self.accept()
         except CooperaDomainError as exc:
             QMessageBox.warning(self, domain_error_title(exc), str(exc))
-        except Exception as exc:
-            QMessageBox.critical(self, "Erro na Conciliação", str(exc))
+        except Exception:
+            if report_failure(self, watch):
+                self.accept()
 
 
 class BankReconciliationPanel(QWidget):
@@ -445,6 +450,7 @@ class BankReconciliationPanel(QWidget):
         p = Path(file_path)
         ext = p.suffix.lower()
         fmt = "OFX" if ext == ".ofx" else "CSV"
+        watch = SaveWatch()
         try:
             # S11 (Inc 157) e C-16 (Inc 184): a leitura para no limite, sem medir antes e ler depois.
             try:
@@ -468,8 +474,8 @@ class BankReconciliationPanel(QWidget):
             self.refresh()
         except CooperaDomainError as exc:
             QMessageBox.warning(self, domain_error_title(exc), str(exc))
-        except Exception as exc:
-            QMessageBox.critical(self, "Erro na Importação", f"Não foi possível importar o extrato:\n{exc}")
+        except Exception:
+            report_failure(self, watch)
 
     def _on_reconcile(self) -> None:
         entry = self._selected_entry()

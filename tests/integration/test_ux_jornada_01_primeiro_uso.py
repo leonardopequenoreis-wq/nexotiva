@@ -704,7 +704,9 @@ def test_inc188_j1_06_redefinir_senha_warning_para_dominio_e_critical_para_inesp
     monkeypatch.setattr(svcs.user_service, "reset_password", _raise_unexpected)
     view._reset_password()
     assert len(captured_boxes["critical"]) == 1
-    assert "falha simulada de disco" in captured_boxes["critical"][0][1]
+    # Rodada 6: o texto técnico vai para o log; a pessoa lê que nada foi gravado.
+    assert "Nada foi gravado" in captured_boxes["critical"][0][1]
+    assert "falha simulada" not in captured_boxes["critical"][0][1]
 
     view.close()
 

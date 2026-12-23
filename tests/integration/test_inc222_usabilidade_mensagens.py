@@ -104,7 +104,7 @@ def test_sale_with_custody_points_to_the_release_screen(db_session):
 def test_sale_error_title_is_plain_language():
     src = (ROOT / "src/coopera/presentation/views/sales_view.py").read_text(encoding="utf-8")
     assert "Erro de Negócio" not in src
-    assert 'domain_error_title(e, "Não foi possível registrar a venda")' in src
+    assert 'refused="Não foi possível registrar a venda"' in src
 
 
 # --- U6: Recebimentos ---------------------------------------------------------------------------

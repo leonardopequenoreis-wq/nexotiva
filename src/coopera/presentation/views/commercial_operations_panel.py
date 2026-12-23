@@ -45,6 +45,7 @@ from coopera.application.dtos import (
 )
 from coopera.application.member_service import MemberService
 from coopera.application.product_service import ProductService
+from coopera.application.save_watch import SaveWatch
 from coopera.application.session_context import SessionContext
 from coopera.domain.device_identity import domain_error_title
 from coopera.domain.exceptions import CooperaDomainError
@@ -61,7 +62,12 @@ from coopera.presentation.components.responsive_layout import (
     make_dialog_scrollable,
     scrollable_page_layout,
 )
-from coopera.presentation.components.screen_feedback import reads_screen
+from coopera.presentation.components.screen_feedback import (
+    NOT_READ,
+    plain_reason,
+    reads_screen,
+    report_failure,
+)
 from coopera.presentation.components.stat_card import StatCard
 from coopera.presentation.components.table_utils import (
     configure_responsive_table,
@@ -242,6 +248,7 @@ class CommercialOperationDialog(QDialog):
             return
         if not dates_are_valid(self, self.date_edit):
             return
+        watch = SaveWatch()
         try:
             qd = self.date_edit.date()
             op_date = date(qd.year(), qd.month(), qd.day())
@@ -301,8 +308,9 @@ class CommercialOperationDialog(QDialog):
             QMessageBox.warning(self, domain_error_title(exc), str(exc))
         except ValueError as exc:
             QMessageBox.warning(self, "Confira os números", str(exc))
-        except Exception as exc:
-            QMessageBox.critical(self, "Erro ao Registrar Operação", str(exc))
+        except Exception:
+            if report_failure(self, watch):
+                self.accept()
 
 
 def _qdate(widget: DateField) -> date:
@@ -418,6 +426,7 @@ class OperationDeliveryFormDialog(QDialog):
     def _on_save(self) -> None:
         if not dates_are_valid(self, self.date_edit):
             return
+        watch = SaveWatch()
         try:
             price_txt = self.price_input.text().strip()
             dto = CommercialOperationDeliveryCreateDTO(
@@ -436,8 +445,9 @@ class OperationDeliveryFormDialog(QDialog):
             QMessageBox.warning(self, domain_error_title(exc), str(exc))
         except ValueError as exc:
             QMessageBox.warning(self, "Valor inválido", str(exc))
-        except Exception as exc:
-            QMessageBox.critical(self, "Erro ao Registrar Entrega", str(exc))
+        except Exception:
+            if report_failure(self, watch):
+                self.accept()
 
 
 class ConfirmDeliveryPriceDialog(QDialog):
@@ -481,6 +491,7 @@ class ConfirmDeliveryPriceDialog(QDialog):
         install_responsive_dialog_fit(self, preferred_width=420, min_width=360, min_height=200)
 
     def _on_save(self) -> None:
+        watch = SaveWatch()
         try:
             self.updated_delivery = self.service.confirm_operation_delivery_price(
                 self.delivery.id, parse_decimal(self.price_input.text().strip())
@@ -490,8 +501,9 @@ class ConfirmDeliveryPriceDialog(QDialog):
             QMessageBox.warning(self, domain_error_title(exc), str(exc))
         except ValueError as exc:
             QMessageBox.warning(self, "Valor inválido", str(exc))
-        except Exception as exc:
-            QMessageBox.critical(self, "Erro ao Confirmar Preço", str(exc))
+        except Exception:
+            if report_failure(self, watch):
+                self.accept()
 
 
 class OperationDeliveriesDialog(QDialog):
@@ -960,7 +972,7 @@ class CommercialOperationsPanel(QWidget):
             products = self.product_service.list_products(include_inactive=False)
             buyers = self.buyer_service.list_buyers(include_inactive=False)
         except Exception as exc:
-            QMessageBox.critical(self, "Erro", f"Não foi possível carregar cadastros auxiliares:\n{exc}")
+            QMessageBox.critical(self, "Erro", f"Não foi possível carregar os cadastros. {plain_reason(exc, NOT_READ)}")
             return
         if not members:
             QMessageBox.information(

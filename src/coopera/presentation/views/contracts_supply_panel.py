@@ -44,6 +44,7 @@ from coopera.application.dtos import (
 from coopera.application.member_service import MemberService
 from coopera.application.product_service import ProductService
 from coopera.application.sale_service import SaleService
+from coopera.application.save_watch import SaveWatch
 from coopera.application.session_context import SessionContext
 from coopera.domain.device_identity import domain_error_title
 from coopera.domain.exceptions import CooperaDomainError
@@ -56,7 +57,7 @@ from coopera.presentation.components.responsive_layout import (
     make_dialog_scrollable,
     scrollable_page_layout,
 )
-from coopera.presentation.components.screen_feedback import reads_screen
+from coopera.presentation.components.screen_feedback import reads_screen, report_failure
 from coopera.presentation.components.searchable_combo import (
     configure_searchable_combo,
     resolve_combo_data,
@@ -151,6 +152,7 @@ class LinkSaleItemDialog(QDialog):
         sale_item_id = self.sale_combo.currentData()
         if not sale_item_id:
             return
+        watch = SaveWatch()
         try:
             self.created_link = self.fulfillment_service.link_sale_item(
                 command_id=self._command_id,
@@ -161,8 +163,9 @@ class LinkSaleItemDialog(QDialog):
         except CooperaDomainError as exc:
             self._command_id = f"ui-link-{uuid4()}"
             QMessageBox.warning(self, domain_error_title(exc), str(exc))
-        except Exception as exc:
-            QMessageBox.critical(self, "Erro ao Vincular Venda", str(exc))
+        except Exception:
+            if report_failure(self, watch):
+                self.accept()
 
 
 class NewContractDialog(QDialog):
@@ -295,6 +298,7 @@ class NewContractDialog(QDialog):
             return
         qs, qe = self.dt_start.date(), self.dt_end.date()
 
+        watch = SaveWatch()
         try:
             self.created_contract = self.contract_service.create_contract(
                 CommercialContractCreateDTO(
@@ -316,8 +320,9 @@ class NewContractDialog(QDialog):
             self.accept()
         except CooperaDomainError as exc:
             QMessageBox.warning(self, domain_error_title(exc), str(exc))
-        except Exception as exc:
-            QMessageBox.critical(self, "Erro ao Salvar Contrato", str(exc))
+        except Exception:
+            if report_failure(self, watch):
+                self.accept()
 
 
 class ManualContractDeliveryDialog(QDialog):
@@ -397,13 +402,15 @@ class ManualContractDeliveryDialog(QDialog):
         except ValueError as exc:
             QMessageBox.warning(self, "Atenção", f"{exc}\n\nInforme uma quantidade válida (ex.: 20,0).")
             return
+        watch = SaveWatch()
         try:
             self.updated_contract = self.contract_service.record_item_delivery(self.item.id, qty)
             self.accept()
         except CooperaDomainError as exc:
             QMessageBox.warning(self, domain_error_title(exc), str(exc))
-        except Exception as exc:
-            QMessageBox.critical(self, "Erro ao Registrar Entrega", str(exc))
+        except Exception:
+            if report_failure(self, watch):
+                self.accept()
 
 
 class NewMemberCommitmentDialog(QDialog):
@@ -507,6 +514,7 @@ class NewMemberCommitmentDialog(QDialog):
             return
         qd = self.dt_exp.date()
 
+        watch = SaveWatch()
         try:
             self.created_commitment = self.contract_service.create_member_commitment(
                 MemberSupplyCommitmentCreateDTO(
@@ -521,8 +529,9 @@ class NewMemberCommitmentDialog(QDialog):
             self.accept()
         except CooperaDomainError as exc:
             QMessageBox.warning(self, domain_error_title(exc), str(exc))
-        except Exception as exc:
-            QMessageBox.critical(self, "Erro ao Salvar Oferta", str(exc))
+        except Exception:
+            if report_failure(self, watch):
+                self.accept()
 
 
 class ContractsSupplyPanel(QWidget):

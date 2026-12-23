@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 from coopera.application.document_service import COMMON_DOC_TYPES, DocumentService
 from coopera.application.dtos import OperationalDocumentCreateDTO, OperationalDocumentDTO
 from coopera.application.member_service import MemberService
+from coopera.application.save_watch import SaveWatch
 from coopera.application.session_context import SessionContext
 from coopera.domain.device_identity import domain_error_title
 from coopera.domain.exceptions import CooperaDomainError
@@ -37,7 +38,7 @@ from coopera.presentation.components.responsive_layout import (
     keep_rows_visible,
     scrollable_page_layout,
 )
-from coopera.presentation.components.screen_feedback import reads_screen
+from coopera.presentation.components.screen_feedback import reads_screen, report_failure
 from coopera.presentation.components.searchable_combo import (
     configure_searchable_combo,
     resolve_combo_data,
@@ -341,6 +342,7 @@ class DocumentsPanel(QWidget):
                 return
             qexp = dt_exp.date()
             expires_on = date(qexp.year(), qexp.month(), qexp.day()) if chk_exp.isChecked() else None
+            watch = SaveWatch()
             try:
                 self.document_service.create_document(
                     OperationalDocumentCreateDTO(
@@ -356,8 +358,9 @@ class DocumentsPanel(QWidget):
             except CooperaDomainError as exc:
                 QMessageBox.warning(dlg, domain_error_title(exc), str(exc))
                 return
-            except Exception as exc:
-                QMessageBox.critical(dlg, "Erro ao Salvar", f"Falha inesperada ao registrar documento:\n{exc}")
+            except Exception:
+                if report_failure(dlg, watch):
+                    dlg.accept()
                 return
             dlg.accept()
             self.refresh()
@@ -369,13 +372,14 @@ class DocumentsPanel(QWidget):
         doc = self._selected_doc()
         if doc is None:
             return
+        watch = SaveWatch()
         try:
             self.document_service.update_status(doc.id, new_status)
             self.refresh()
         except CooperaDomainError as exc:
             QMessageBox.warning(self, domain_error_title(exc), str(exc))
-        except Exception as exc:
-            QMessageBox.critical(self, "Erro ao Atualizar", f"Falha inesperada ao atualizar documento:\n{exc}")
+        except Exception:
+            report_failure(self, watch)
 
     def _on_delete(self) -> None:
         doc = self._selected_doc()
@@ -390,10 +394,11 @@ class DocumentsPanel(QWidget):
         )
         if reply != QMessageBox.StandardButton.Yes:
             return
+        watch = SaveWatch()
         try:
             self.document_service.delete_document(doc.id, reason="Remoção solicitada na tela de documentos")
             self.refresh()
         except CooperaDomainError as exc:
             QMessageBox.warning(self, domain_error_title(exc), str(exc))
-        except Exception as exc:
-            QMessageBox.critical(self, "Erro ao Remover", f"Falha inesperada ao remover documento:\n{exc}")
+        except Exception:
+            report_failure(self, watch)
