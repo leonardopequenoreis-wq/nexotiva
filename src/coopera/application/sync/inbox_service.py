@@ -4,9 +4,10 @@
 """Serviço de ingestão, custódia idempotente, detecção de equívoco e ACK (Protocolo COOPERA v0.9)."""
 
 import uuid
+from collections.abc import Mapping
 from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from coopera.application.session_context import SessionContext
@@ -39,6 +40,14 @@ from coopera.infrastructure.database.models import (
 )
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
 from coopera.infrastructure.sync.generation_guard import require_operational_generation
+
+NOT_APPLIED_AT_HUB = "NOT_APPLIED_AT_HUB"
+SUPERSEDED_AT_HUB = "SUPERSEDED_AT_HUB"
+DECIDED_AT_HUB_CODES = (NOT_APPLIED_AT_HUB, SUPERSEDED_AT_HUB)
+_AT_HUB_REASONS = {
+    NOT_APPLIED_AT_HUB: "A estação principal recusou ou descartou este lançamento, que também não entra aqui.",
+    SUPERSEDED_AT_HUB: "Uma versão mais nova deste registro, já decidida na estação principal, substitui esta.",
+}
 
 
 class SyncInboxService:
@@ -94,7 +103,10 @@ class SyncInboxService:
                 SyncInboxEventModel.sync_generation_id == origin_state.sync_generation_id,
                 SyncInboxEventModel.origin_device_id == origin_state.origin_device_id,
                 SyncInboxEventModel.sequence > current,
-                SyncInboxEventModel.status != SyncInboxStatus.REJECTED.value,
+                or_(
+                    SyncInboxEventModel.status != SyncInboxStatus.REJECTED.value,
+                    SyncInboxEventModel.rejection_code.in_(DECIDED_AT_HUB_CODES),
+                ),
             )
             .order_by(SyncInboxEventModel.sequence.asc())
         )
@@ -111,8 +123,16 @@ class SyncInboxService:
         batch: SyncBatchV1,
         *,
         responder_device_id: str | None = None,
+        not_applied: frozenset[str] = frozenset(),
+        refused: frozenset[str] = frozenset(),
+        joined: Mapping[str, str] | None = None,
     ) -> SyncAckV1:
-        """Valida e custodia atomicamente um SyncBatchV1, retornando SyncAckV1 com fronteira contígua."""
+        """Valida e custodia atomicamente um SyncBatchV1, retornando SyncAckV1 com fronteira contígua.
+
+        ``not_applied``: eventos repassados que a Sede não aplicou; ficam guardados, sem entrar (R19).
+        ``refused``: os que, entre esses, a Sede recusou ou descartou (os outros foram substituídos).
+        ``joined``: com qual lançamento a Sede juntou uma versão igual, por ``event_id``.
+        """
         SessionContext.require_permission(Permission.SYNC_EXECUTE)
         coordinator = LocalSyncMutationCoordinator(self.session)
         coordinator.acquire_begin_immediate()
@@ -200,6 +220,8 @@ class SyncInboxService:
                     break
 
                 payload_str = jcs_canonical_bytes(ev.payload).decode("utf-8")
+                skipped = ev.event_id in not_applied
+                skip_code = NOT_APPLIED_AT_HUB if ev.event_id in refused else SUPERSEDED_AT_HUB
                 inbox_row = SyncInboxEventModel(
                     inbox_event_id=str(uuid.uuid4()),
                     event_id=ev.event_id,
@@ -218,13 +240,13 @@ class SyncInboxService:
                     event_fingerprint=ev.event_fingerprint,
                     resolution_metadata_json=ev.resolution_metadata_json,
                     event_created_at_utc=ev.created_at_utc,
-                    status=SyncInboxStatus.RECEIVED.value,
+                    status=(SyncInboxStatus.REJECTED if skipped else SyncInboxStatus.RECEIVED).value,
                     received_at_utc=now,
                     applied_at_utc=None,
                     conflict_id=None,
-                    resolution_event_id=None,
-                    rejection_code=None,
-                    rejection_reason=None,
+                    resolution_event_id=(joined or {}).get(ev.event_id),
+                    rejection_code=skip_code if skipped else None,
+                    rejection_reason=_AT_HUB_REASONS[skip_code] if skipped else None,
                 )
                 self.session.add(inbox_row)
                 batch_event_ids.add(ev.event_id)
@@ -271,6 +293,15 @@ class SyncInboxService:
             origin_state.custody_contiguous_sequence = max(origin_state.custody_contiguous_sequence, new_custody)
             origin_state.highest_seen_sequence = max(max_seen, origin_state.custody_contiguous_sequence)
             origin_state.updated_at_utc = now
+            skipped_ids = [event_id for event_id in accepted_ids if event_id in not_applied]
+            if skipped_ids:
+                log_sync_write(
+                    self.session,
+                    action=AuditAction.UPDATE,
+                    entity_name="SyncOriginState",
+                    entity_id=batch.origin_device_id,
+                    details={"event": "not_applied_at_hub", "batch_id": batch.batch_id, "event_ids": skipped_ids},
+                )
 
             self.session.commit()
 
@@ -328,15 +359,20 @@ class SyncInboxService:
                     f"Checkpoint ausente para ({peer_id}, {active_gen}, {ack.origin_device_id})."
                 )
 
-            if ack.acknowledged_custody_sequence > cp.last_sent_sequence:
+            acknowledged = ack.acknowledged_custody_sequence
+            if ack.origin_device_id != config.sync.device_id:
+                # Repasse: depois de restaurar a Sede, o posto pode já ter mais do que ela enviou de novo.
+                # O que passar do enviado vai outra vez e é reconhecido como repetido.
+                acknowledged = min(acknowledged, cp.last_sent_sequence)
+            if acknowledged > cp.last_sent_sequence:
                 raise SyncCausalError(
-                    f"ACK inválido: acknowledged_custody_sequence ({ack.acknowledged_custody_sequence}) "
+                    f"ACK inválido: acknowledged_custody_sequence ({acknowledged}) "
                     f"excede last_sent_sequence ({cp.last_sent_sequence})."
                 )
 
             previous_ack = cp.last_acknowledged_custody_sequence
             cp.last_acknowledged_custody_sequence = max(
-                cp.last_acknowledged_custody_sequence, ack.acknowledged_custody_sequence
+                cp.last_acknowledged_custody_sequence, acknowledged
             )
             cp.updated_at_utc = datetime.now(UTC)
             # A-N08 (Inc 186): o avanço da confirmação recebida vai para a trilha, na mesma transação.

@@ -58,10 +58,10 @@ ROTATION_COLUMNS = (*COMMON_COLUMNS, "Devolvido por", *SUPPORT_COLUMNS, "Identid
 HIDDEN_FIELDS = {
     "id", "version", "created_at", "updated_at", "deleted_at", "proposal_command_id", "proposal_digest",
     "decision_command_id", "decision_base_version", "reverse_command_id", "reversal_base_version",
-    "reference_id", "financial_transaction_id", "previous_receipt_id",
+    "reference_id", "financial_transaction_id", "previous_receipt_id", "receiving_id",
 }
 SUMMARY_FIELDS = ("name", "description", "product_name", "member_name")
-MONEY_FIELDS = {"amount", "total_amount", "unit_price", "subtotal", "total_value", "unit_cost", "total_cost"}
+MONEY_FIELDS = {"amount", "total_amount", "paid_amount", "unit_price", "subtotal", "total_value", "unit_cost", "total_cost"}
 QUANTITY_FIELDS = {"quantity", "gross_quantity", "tare_quantity", "net_quantity", "accepted_quantity"}
 FIELD_LABELS = {
     "name": "Nome", "internal_code": "Código interno", "cpf": "CPF", "phone": "Telefone", "address": "Endereço",
@@ -90,7 +90,7 @@ FIELD_LABELS = {
     "transaction_type": "Tipo de lançamento", "category_id": "Categoria", "payment_method": "Forma de pagamento",
     "movement_type": "Tipo de movimento", "unit_cost": "Custo unitário", "total_cost": "Custo total",
     "reference_type": "Referência", "movement_date": "Data do movimento", "batch_or_lot": "Lote",
-    "responsible_user": "Responsável",
+    "responsible_user": "Responsável", "custody_regime": "De quem é o produto",
 }
 # Identificadores de outros cadastros mostrados pelo nome, quando esta base conhece o cadastro.
 REFERENCE_MODELS = {
@@ -154,7 +154,7 @@ def _reference_text(field: str, value: Any, resolve: Callable[[str, Any], str | 
     return UNKNOWN_REFERENCE_TEXT.get(field, "{value}").format(value=value)
 
 
-def _value_text(field: str, value: Any, resolve: Callable[[str, Any], str | None],
+def field_value_text(field: str, value: Any, resolve: Callable[[str, Any], str | None],
                 entity_type: str | None = None, recorded: Any = None) -> str:
     if isinstance(value, bool):
         return "Sim" if value else "Não"
@@ -204,7 +204,7 @@ def describe_payload(
         if field in HIDDEN_FIELDS or field in merged or value is None or value == "":
             continue
         recorded = payload.get(RECORDED_NAMES[field]) if field in RECORDED_NAMES else None
-        parts.append(f"{FIELD_LABELS.get(field, field)}: {_value_text(field, value, resolve, entity_type, recorded)}")
+        parts.append(f"{FIELD_LABELS.get(field, field)}: {field_value_text(field, value, resolve, entity_type, recorded)}")
     return summary, "; ".join(parts)
 
 

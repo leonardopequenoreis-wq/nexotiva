@@ -183,9 +183,10 @@ A aba **Documentos & Pendências** guarda documentos da cooperativa e marca os v
 
 Só é usada quando há mais de um computador, as **estações**. As estações trocam arquivos `.coopera-data` por pendrive. Os passos de ativação estão no [Roteiro de atualização](atualizacao.md), etapa 6. No uso diário:
 
-- **Exportar Pacote** grava as novidades desta estação num arquivo.
-- **Importar Pacote** lê o arquivo de outra estação.
-- **Conflitos em aberto** lista o que duas estações mudaram ao mesmo tempo. Escolha **Manter Estado Local** ou **Aceitar Estado Remoto**.
+- **Exportar Pacote** grava as novidades desta estação num arquivo. Na estação principal (a Sede), o arquivo leva também o que ela recebeu das outras estações. Se nem tudo couber, a tela diz quantos lançamentos faltam: importe o comprovante da outra estação e exporte de novo.
+- **Importar Pacote** lê o arquivo de outra estação e grava um comprovante, para devolver a ela.
+- Para um lançamento de um posto chegar a outro, o caminho é sempre pela Sede: o posto exporta, a Sede importa e depois exporta para o outro posto.
+- **Conflitos em aberto** lista o que duas estações mudaram ao mesmo tempo. Escolha **Manter Estado Local** ou **Aceitar Estado Remoto**. Resolva de preferência na Sede, antes de exportar: a decisão dela vale para todas, e o conflito aberto num posto se fecha sozinho quando o próximo pacote da Sede é importado. Se um posto decidir diferente da Sede sobre as mesmas mudanças, vale a da Sede. Se o posto mudar o registro depois disso, a Sede é perguntada de novo. Quando um dos lados excluiu o registro, a tela mostra **REGISTRO EXCLUÍDO**: escolher esse lado apaga o registro.
 
 ### Cópias de Segurança
 

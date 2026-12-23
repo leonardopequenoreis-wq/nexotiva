@@ -7,6 +7,7 @@ import hashlib
 import json
 import sqlite3
 import uuid
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from decimal import ROUND_HALF_UP, Decimal, DecimalException
@@ -15,6 +16,7 @@ from typing import Any
 from sqlalchemy import Boolean, Date, DateTime, Integer, Numeric, select
 from sqlalchemy.exc import IntegrityError, OperationalError, StatementError
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import flag_modified
 
 from coopera.application.code_labels import ATTESTATION_ORIGIN_LABELS
 from coopera.application.receiving_contracts import receiving_text, receiving_uuid
@@ -26,7 +28,12 @@ from coopera.application.sync.contracts import (
     _parse_utc_iso,
     jcs_canonical_bytes,
 )
-from coopera.application.sync.local_mutation_coordinator import LocalSyncMutationCoordinator
+from coopera.application.sync.entity_history import EntityHistory, Relation
+from coopera.application.sync.inbox_service import DECIDED_AT_HUB_CODES
+from coopera.application.sync.local_mutation_coordinator import (
+    LocalSyncMutationCoordinator,
+    include_resolutions_in_frontier,
+)
 from coopera.application.sync.projections import (
     FORBIDDEN_SYNC_ENTITIES,
     INVENTORY_HISTORY_FIELDS,
@@ -58,6 +65,8 @@ from coopera.domain.value_objects import (
     SyncInboxStatus,
     SyncOperation,
     SyncOriginStreamStatus,
+    SyncPeerRole,
+    SyncPeerStatus,
     SyncResolutionStrategy,
 )
 from coopera.infrastructure.database.models import (
@@ -66,9 +75,11 @@ from coopera.infrastructure.database.models import (
     SyncConflictModel,
     SyncDatasetMetadataModel,
     SyncEntityHeadModel,
+    SyncEventModel,
     SyncGenerationModel,
     SyncInboxEventModel,
     SyncOriginStateModel,
+    SyncPeerModel,
 )
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
 from coopera.infrastructure.repositories.sync_repo import SyncEventRepository
@@ -546,6 +557,10 @@ def _coerce_column_value(col: Any, value: Any) -> Any:
     return value
 
 
+# Conflito fechado sem pergunta: chegou uma versão que já inclui os dois lados.
+CLOSED_BY_LATER_VERSION = "LATER_VERSION"
+
+
 class SyncReconciliationService:
     """Aplica eventos custodiados em ordem causal, registra divergências e resolve conflitos."""
 
@@ -575,6 +590,7 @@ class SyncReconciliationService:
         device_id: str,
         now: datetime,
         resolution: bool = False,
+        strict_payment: bool = True,
     ) -> Any:
         """Materializa (insert ou update) a projeção canônica diretamente na tabela ORM da entidade."""
         model_cls = ENTITY_MODEL_MAP.get(entity_type)
@@ -598,7 +614,12 @@ class SyncReconciliationService:
         if is_new:
             self._check_ledger_links(entity_type, projected)
         if entity_type == "Sale":
-            validate_sale_payment(projected, instance)
+            # A versão que já inclui a daqui pode trazer mais de uma parcela; o retrato é conferido igual.
+            validate_sale_payment(projected, instance if strict_payment else None)
+            if instance is not None and not strict_payment and projected.get("paid_amount") is not None and (
+                _parse_finite_decimal(projected.get("total_amount"), "total_amount") != instance.total_amount
+            ):
+                raise ValidationError("O total da venda mudou durante a baixa.")
         if entity_type == "Receiving" and instance is not None:
             previous = project_sync_payload(entity_type, extract_entity_dict(instance))
             _validate_receiving_transition(previous, projected, resolution=resolution)
@@ -615,7 +636,9 @@ class SyncReconciliationService:
         # Campos técnicos locais de SyncMixin
         if hasattr(instance, "device_id") and (is_new or not getattr(instance, "device_id", None)):
             instance.device_id = device_id
-        if hasattr(instance, "sync_status"):
+        # R34: "SYNCED" quer dizer "veio de outra estação". A mudança recebida não troca o dono do registro;
+        # senão, a venda feita aqui não podia mais ser cancelada em estação nenhuma.
+        if is_new and hasattr(instance, "sync_status"):
             instance.sync_status = "SYNCED"
         if is_new and hasattr(instance, "created_at") and getattr(instance, "created_at", None) is None:
             instance.created_at = now
@@ -624,6 +647,9 @@ class SyncReconciliationService:
 
         if is_new:
             self.session.add(instance)
+        elif "updated_at" in projected:
+            # A decisão que mantém o valor daqui traz a mesma hora; sem isto, o banco gravaria a de agora.
+            flag_modified(instance, "updated_at")
         self.session.flush()
         return instance
 
@@ -654,6 +680,128 @@ class SyncReconciliationService:
             return "{}"
         projected = project_sync_payload(entity_type, extract_entity_dict(inst))
         return jcs_canonical_bytes(projected).decode("utf-8")
+
+    def _hub_device_id(self) -> str:
+        """Identidade da estação principal: a do par ``HUB``, ou esta, quando nenhum par é a Sede."""
+        hub = self.session.scalar(select(SyncPeerModel.peer_id).where(
+            SyncPeerModel.role == SyncPeerRole.HUB.value, SyncPeerModel.status != SyncPeerStatus.REVOKED.value,
+        ).limit(1))
+        return hub or config.sync.device_id
+
+    def _entity_history(self, head: SyncEntityHeadModel, hub_id: str, extra: Iterable[Any] = ()) -> EntityHistory:
+        events: list[Any] = []
+        for model in (SyncEventModel, SyncInboxEventModel):
+            events += self.session.scalars(select(model).where(
+                model.sync_generation_id == head.sync_generation_id,
+                model.entity_type == head.entity_type,
+                model.entity_id == head.entity_id,
+            ))
+        return EntityHistory(
+            [*events, *extra], hub_id=hub_id, current=(head.entity_version, head.state_hash),
+            current_payload=json.loads(self._current_entity_canonical_payload_json(head.entity_type, head.entity_id)),
+        )
+
+    def _later_version_covering(self, row: SyncInboxEventModel, history: EntityHistory) -> str | None:
+        """Lançamento já recebido, ainda por aplicar, que torna ``row`` desnecessário.
+
+        É a decisão que já juntou os dois lados, ou a última de uma série de mudanças: a pessoa decide
+        uma vez sobre a versão final, e não uma vez por mudança.
+        """
+        waiting = self.session.scalars(
+            select(SyncInboxEventModel)
+            .join(SyncOriginStateModel, (SyncOriginStateModel.sync_generation_id == SyncInboxEventModel.sync_generation_id)
+                  & (SyncOriginStateModel.origin_device_id == SyncInboxEventModel.origin_device_id))
+            .where(
+                SyncInboxEventModel.sync_generation_id == row.sync_generation_id,
+                SyncInboxEventModel.entity_type == row.entity_type,
+                SyncInboxEventModel.entity_id == row.entity_id,
+                SyncInboxEventModel.event_id != row.event_id,
+                SyncInboxEventModel.sequence <= SyncOriginStateModel.custody_contiguous_sequence,
+                SyncOriginStateModel.status == SyncOriginStreamStatus.ACTIVE.value,
+                SyncInboxEventModel.status.in_((
+                    SyncInboxStatus.RECEIVED.value, SyncInboxStatus.PENDING_DEPENDENCY.value,
+                    SyncInboxStatus.CONFLICT.value,
+                )),
+            )
+            .order_by(SyncInboxEventModel.new_version.desc(), SyncInboxEventModel.event_id)
+        ).all()
+        mine = history.revision(row)
+        for later in waiting:
+            if history.replaces(history.revision(later), mine) and self._can_enter(later):
+                return later.event_id
+        return None
+
+    def _can_enter(self, row: SyncInboxEventModel) -> bool:
+        """Se a versão recebida seria aceita aqui. Experimenta e desfaz.
+
+        Sem isto, uma mudança boa sumia junto com a seguinte, recusada por um código repetido.
+        """
+        trial = self.session.begin_nested()
+        try:
+            self._apply_payload_to_orm(
+                entity_type=row.entity_type, entity_id=row.entity_id, payload=json.loads(row.payload_json),
+                device_id=row.origin_device_id, now=datetime.now(UTC), resolution=True, strict_payment=False,
+            )
+            return True
+        except IntegrityError as exc:
+            return "foreign key constraint failed" in str(exc).lower()  # só falta chegar o registro citado
+        except (ValidationError, DecimalException, ValueError, TypeError, StatementError):
+            return False
+        finally:
+            trial.rollback()
+
+    def _close_conflict(self, row: SyncInboxEventModel, event_id: str, now: datetime) -> None:
+        """Fecha o conflito aberto por ``row`` que uma versão posterior já resolveu, com auditoria."""
+        conflict = self.session.get(SyncConflictModel, row.conflict_id) if row.conflict_id else None
+        if conflict is None or conflict.status != SyncConflictStatus.OPEN.value:
+            return
+        conflict.status = SyncConflictStatus.RESOLVED.value
+        conflict.resolved_by_event_id = event_id
+        conflict.resolved_at_utc = now
+        conflict.resolution_strategy = CLOSED_BY_LATER_VERSION
+        signed_in = SessionContext.is_authenticated()
+        AuditRepository(self.session).log(
+            action=AuditAction.UPDATE,
+            entity_name="SyncConflict",
+            entity_id=conflict.conflict_id,
+            user=SessionContext.get_current_username() if signed_in else "SYSTEM",
+            user_id=SessionContext.get_current_user_id() if signed_in else None,
+            details={
+                "source": "sync_conflict_closed_by_later_version",
+                "entity_type": conflict.entity_type,
+                "entity_id": conflict.entity_id,
+                "resolved_by_event_id": event_id,
+            },
+            session=self.session,
+        )
+
+    def _refresh_local_side(self, conflict: SyncConflictModel, head: SyncEntityHeadModel) -> None:
+        """Lado local do conflito igual ao registro de agora: ele pode ter sido alterado depois da abertura."""
+        if (conflict.predecessor_l_entity_version, conflict.predecessor_l_state_hash) == (
+            head.entity_version, head.state_hash
+        ):
+            return
+        conflict.predecessor_l_kind = head.revision_kind
+        conflict.predecessor_l_origin_device_id = head.origin_device_id
+        conflict.predecessor_l_event_id = head.event_id
+        conflict.predecessor_l_sequence = head.sequence
+        conflict.predecessor_l_entity_version = head.entity_version
+        conflict.predecessor_l_state_hash = head.state_hash
+        conflict.predecessor_l_payload_json = self._current_entity_canonical_payload_json(
+            head.entity_type, head.entity_id
+        )
+
+    def _skips_refused(self, row: SyncInboxEventModel, history: EntityHistory) -> bool:
+        """Se, entre a versão atual e ``row``, há mudança que esta estação recusou por conta própria."""
+        skipped = history.skips(history.revision(row))
+        refused = self.session.scalars(select(SyncInboxEventModel).where(
+            SyncInboxEventModel.sync_generation_id == row.sync_generation_id,
+            SyncInboxEventModel.entity_type == row.entity_type,
+            SyncInboxEventModel.entity_id == row.entity_id,
+            SyncInboxEventModel.status == SyncInboxStatus.REJECTED.value,
+            SyncInboxEventModel.rejection_code.not_in(DECIDED_AT_HUB_CODES),
+        ))
+        return any(history.revision(item) in skipped for item in refused)
 
     def _advance_applied_watermark(self, origin_state: SyncOriginStateModel) -> int:
         current = origin_state.last_applied_contiguous_sequence
@@ -707,6 +855,8 @@ class SyncReconciliationService:
             conflict_count = 0
             rejected_count = 0
 
+            hub_id = self._hub_device_id()
+
             stmt = (
                 select(SyncInboxEventModel)
                 .where(
@@ -733,10 +883,8 @@ class SyncReconciliationService:
                     expected_seq += 1
                     continue
 
-                if row.status == SyncInboxStatus.CONFLICT.value:
-                    break
-
                 if row.status not in (
+                    SyncInboxStatus.CONFLICT.value,  # reavaliado: o que faltava pode ter chegado
                     SyncInboxStatus.RECEIVED.value,
                     SyncInboxStatus.PENDING_DEPENDENCY.value,
                 ):
@@ -777,27 +925,9 @@ class SyncReconciliationService:
                 payload = json.loads(row.payload_json)
                 is_create = row.operation == SyncOperation.CREATE.value
 
-                # Convergência já alcançada (idempotência de estado exata ou resolução cruzada convergente)
-                is_convergent_resolution = False
-                if (
-                    head is not None
-                    and head.entity_version == row.new_version
-                    and row.operation == SyncOperation.RESOLUTION_UPDATE.value
-                ):
-                    local_payload_dict = json.loads(
-                        self._current_entity_canonical_payload_json(row.entity_type, row.entity_id)
-                    )
-                    local_biz = {k: v for k, v in local_payload_dict.items() if k != "updated_at"}
-                    remote_biz = {
-                        k: v
-                        for k, v in project_sync_payload(row.entity_type, payload).items()
-                        if k != "updated_at"
-                    }
-                    is_convergent_resolution = local_biz == remote_biz
-
-                if head is not None and head.entity_version == row.new_version and (
-                    head.state_hash == row.new_state_hash or is_convergent_resolution
-                ):
+                # O mesmo estado já está aqui
+                if head is not None and (head.entity_version, head.state_hash) == (row.new_version, row.new_state_hash):
+                    self._close_conflict(row, row.event_id, now)
                     row.status = SyncInboxStatus.APPLIED.value
                     row.applied_at_utc = now
                     origin_state.last_applied_contiguous_sequence = row.sequence
@@ -813,6 +943,33 @@ class SyncReconciliationService:
                     and head.entity_version == row.base_version
                     and head.state_hash == row.base_state_hash
                 )
+
+                # A versão recebida não vem logo depois da atual: o histórico diz se uma já inclui a outra.
+                strict_payment = True
+                if not can_fast_forward and head is not None:
+                    history = self._entity_history(head, hub_id)
+                    relation = history.compare(history.revision(row))
+                    covered_by = None
+                    if relation is Relation.COVERED:
+                        covered_by = head.event_id or row.event_id
+                    if relation is Relation.CONCURRENT or history.same_content(history.revision(row), history.current):
+                        # Antes de juntar versões iguais, vê se este lado já seguiu adiante.
+                        covered_by = self._later_version_covering(row, history) or covered_by
+                    if covered_by is not None:
+                        self._close_conflict(row, covered_by, now)
+                        row.status = SyncInboxStatus.SUPERSEDED.value
+                        # A junção que a outra estação já informou no pacote não se perde.
+                        row.resolution_event_id = row.resolution_event_id or covered_by
+                        origin_state.last_applied_contiguous_sequence = row.sequence
+                        self.session.flush()
+                        applied_count += 1
+                        expected_seq += 1
+                        continue
+                    if relation is Relation.ADVANCES:
+                        can_fast_forward = True
+                        if history.same_content(history.revision(row), history.current):
+                            row.resolution_event_id = row.resolution_event_id or head.event_id
+                        strict_payment = self._skips_refused(row, history)
 
                 if can_fast_forward:
                     operator = (
@@ -834,6 +991,7 @@ class SyncReconciliationService:
                                 device_id=row.origin_device_id,
                                 now=now,
                                 resolution=row.operation == SyncOperation.RESOLUTION_UPDATE.value,
+                                strict_payment=strict_payment,
                             )
                             # Guardado, tem de reproduzir a impressão enviada; senão desfaz e recusa.
                             require_canonical_storage(row.entity_type, applied, payload, row.new_state_hash)
@@ -852,6 +1010,7 @@ class SyncReconciliationService:
                             break
 
                         # Violação permanente de domínio/esquema: quarentena durável sem travar eventos seguintes
+                        self._close_conflict(row, row.event_id, now)
                         row.status = SyncInboxStatus.REJECTED.value
                         row.rejection_code = (
                             "NON_CANONICAL_PAYLOAD"
@@ -908,6 +1067,7 @@ class SyncReconciliationService:
                         head.state_hash = row.new_state_hash
                         head.updated_at_utc = now
 
+                    self._close_conflict(row, row.event_id, now)
                     row.status = SyncInboxStatus.APPLIED.value
                     row.applied_at_utc = now
                     origin_state.last_applied_contiguous_sequence = row.sequence
@@ -943,6 +1103,22 @@ class SyncReconciliationService:
                 # Caso 2: Dependência ausente para UPDATE/DELETE (entidade ainda não chegou)
                 if head is None:
                     row.status = SyncInboxStatus.PENDING_DEPENDENCY.value
+                    break
+
+                if (
+                    row.status != SyncInboxStatus.CONFLICT.value
+                    and hub_id != config.sync.device_id
+                    and row.base_version > head.entity_version
+                    and not history.knows((row.base_version, row.base_state_hash))
+                ):
+                    # A mudança em que esta se baseou ainda vem em outro pacote da Sede: não é conflito.
+                    row.status = SyncInboxStatus.PENDING_DEPENDENCY.value
+                    break
+
+                if row.status == SyncInboxStatus.CONFLICT.value:
+                    conflict = self.session.get(SyncConflictModel, row.conflict_id)
+                    if conflict is not None and conflict.status == SyncConflictStatus.OPEN.value:
+                        self._refresh_local_side(conflict, head)
                     break
 
                 # Caso 3: Divergência concorrente -> registra conflito par-a-par (sem sobrescrever local)
@@ -1013,7 +1189,9 @@ class SyncReconciliationService:
                 )
                 .where(
                     SyncInboxEventModel.sync_generation_id == gen_id,
-                    SyncInboxEventModel.status == SyncInboxStatus.PENDING_DEPENDENCY.value,
+                    SyncInboxEventModel.status.in_(
+                        (SyncInboxStatus.PENDING_DEPENDENCY.value, SyncInboxStatus.CONFLICT.value)
+                    ),
                     SyncOriginStateModel.status == SyncOriginStreamStatus.ACTIVE.value,
                 )
                 .distinct()
@@ -1299,6 +1477,7 @@ class SyncReconciliationService:
                     f"Cabeçote causal ausente para {conflict.entity_type}/{conflict.entity_id} na resolução."
                 )
 
+            self._refresh_local_side(conflict, head)
             if conflict.entity_type == "Sale":
                 local = json.loads(conflict.predecessor_l_payload_json)
                 remote = json.loads(conflict.predecessor_r_payload_json)
@@ -1344,14 +1523,21 @@ class SyncReconciliationService:
             chosen_raw["version"] = resulting_version
 
             # Materializa estado vencedor na tabela de negócio e recalcula projeção/hash canônicos
-            inst = self._apply_payload_to_orm(
-                entity_type=conflict.entity_type,
-                entity_id=conflict.entity_id,
-                payload=chosen_raw,
-                device_id=dev_id,
-                now=now,
-                resolution=True,
-            )
+            try:
+                inst = self._apply_payload_to_orm(
+                    entity_type=conflict.entity_type,
+                    entity_id=conflict.entity_id,
+                    payload=chosen_raw,
+                    device_id=dev_id,
+                    now=now,
+                    resolution=True,
+                )
+            except IntegrityError as exc:
+                raise ValidationError(
+                    "Esta versão não pode entrar aqui: outro registro já usa o mesmo código, ou falta um "
+                    "registro que ela cita. Nada foi alterado. Mantenha o estado local ou corrija o outro "
+                    "registro antes de decidir."
+                ) from exc
             canonical_payload = project_sync_payload(conflict.entity_type, extract_entity_dict(inst))
             resulting_state_hash = hashlib.sha256(jcs_canonical_bytes(canonical_payload)).hexdigest()
 
@@ -1424,6 +1610,15 @@ class SyncReconciliationService:
                 affected_origins.add(row.origin_device_id)
 
             self.session.flush()
+            own_state = self.session.execute(
+                select(SyncOriginStateModel).where(
+                    SyncOriginStateModel.sync_generation_id == gen_id,
+                    SyncOriginStateModel.origin_device_id == dev_id,
+                )
+            ).scalar_one_or_none()
+            if own_state is not None:
+                include_resolutions_in_frontier(self.session, own_state, res_event.sequence)
+                own_state.updated_at_utc = now
             for orig in affected_origins:
                 origin_state = self.session.execute(
                     select(SyncOriginStateModel).where(

@@ -5,7 +5,8 @@ import hashlib
 import json
 import unicodedata
 import uuid
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from enum import Enum
@@ -700,3 +701,59 @@ class SyncAckV1:
         )
 
 
+@dataclass(frozen=True)
+class SyncRelayV1:
+    """Vários lotes num só pacote: os da Sede e os que ela recebeu das outras estações (R19).
+
+    ``not_applied`` traz os eventos repassados que a Sede não aplicou (recusados, descartados ou
+    perdidos na solução de um conflito). Quem recebe guarda a numeração deles, sem aplicar; senão, o
+    lado descartado de um conflito voltaria como conflito novo em cada estação. ``refused`` são os
+    recusados ou descartados pela Sede, entre esses: quem recebe é avisado deles.
+
+    ``joined`` diz com qual outro lançamento a Sede juntou, sem perguntar, uma versão igual. Sem isto,
+    a mudança feita depois sobre uma delas seria conflito só nas estações que não viram a junção.
+    """
+
+    batches: tuple[SyncBatchV1, ...]
+    not_applied: frozenset[str] = frozenset()
+    refused: frozenset[str] = frozenset()
+    joined: Mapping[str, str] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if not self.batches:
+            raise ValidationError("O pacote precisa ter ao menos um lote.")
+        if len({(b.sync_generation_id, b.sender_device_id) for b in self.batches}) != 1:
+            raise ValidationError("Os lotes do pacote precisam ser do mesmo remetente e da mesma geração.")
+        if len({b.origin_device_id for b in self.batches}) != len(self.batches):
+            raise ValidationError("O pacote repete a mesma estação de origem.")
+        relayed = {ev.event_id for b in self.batches if b.origin_device_id != b.sender_device_id for ev in b.events}
+        if not self.not_applied <= relayed:
+            raise ValidationError("O pacote cita como não aplicado um lançamento que não foi repassado.")
+        if not self.refused <= self.not_applied:
+            raise ValidationError("O pacote cita como recusado um lançamento que a estação principal aplicou.")
+        if not self.joined.keys() <= {ev.event_id for b in self.batches for ev in b.events}:
+            raise ValidationError("O pacote cita como igual a outro um lançamento que não veio nele.")
+
+    @property
+    def events_count(self) -> int:
+        return sum(b.events_count for b in self.batches)
+
+    def canonical_bytes(self) -> bytes:
+        return jcs_canonical_bytes({
+            "batches": [b.to_dict() for b in self.batches],
+            "not_applied": sorted(self.not_applied),
+            "refused": sorted(self.refused),
+            "joined": dict(self.joined),
+        })
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> "SyncRelayV1":
+        batches, skipped, refused, joined = (d.get(k) for k in ("batches", "not_applied", "refused", "joined"))
+        if not all(isinstance(item, list) for item in (batches, skipped, refused)) or not isinstance(joined, dict):
+            raise ValidationError("Pacote de repasse sem os campos 'batches', 'not_applied', 'refused' e 'joined'.")
+        return cls(
+            tuple(SyncBatchV1.from_dict(b) for b in batches),
+            frozenset(str(e) for e in skipped),
+            frozenset(str(e) for e in refused),
+            {str(one): str(other) for one, other in joined.items()},
+        )

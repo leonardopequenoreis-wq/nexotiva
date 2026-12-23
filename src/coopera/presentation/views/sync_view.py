@@ -40,6 +40,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from coopera.application.code_labels import sync_field_label
 from coopera.application.session_context import SessionContext
 from coopera.application.sync.management_service import (
     GenerationRotationResultDTO,
@@ -58,6 +59,15 @@ from coopera.application.sync.management_service import (
     SyncManagementService,
     SyncPeerSummaryDTO,
     SyncPendingEventDTO,
+)
+from coopera.application.sync.readable_report import (
+    CALENDAR_DATETIME_FIELDS,
+    FIELD_LABELS,
+    HIDDEN_FIELDS,
+    MONEY_FIELDS,
+    QUANTITY_FIELDS,
+    REFERENCE_FIELDS,
+    field_value_text,
 )
 from coopera.application.sync.recovery_quarantine import sequence_ranges
 from coopera.application.sync.refusal_messages import (
@@ -110,10 +120,25 @@ ENTITY_LABELS = {
     "FinancialCategory": "Categoria financeira",
     "FinancialTransaction": "Lançamento financeiro",
     "InventoryMovement": "Movimentação de estoque",
+    "ProductionOrigin": "Origem da produção",
+    "Receiving": "Recebimento",
 }
 
 # Rótulos femininos de ENTITY_LABELS (concordância de "recusada" na coluna "Por que espera")
-FEMININE_ENTITIES = frozenset({"Sale", "FinancialCategory", "InventoryMovement"})
+FEMININE_ENTITIES = frozenset({
+    "Sale", "SalePayment", "SalePaymentReview", "FinancialCategory", "InventoryMovement", "ProductionOrigin",
+})
+
+
+def _entity_text(entity_type: str | None) -> str:
+    """Nome do tipo de registro. O que não está na lista só pode ter vindo de uma versão mais nova."""
+    return ENTITY_LABELS.get(entity_type or "", "Registro de uma versão mais nova")
+
+
+def _station_text(names: Mapping[str, str], device_id: str) -> str:
+    """Nome da estação. A que não é par desta (veio pela Sede) aparece com o começo da identidade."""
+    return names.get(device_id) or f"Outra estação ({device_id[:8]})"
+
 
 PENDING_EXPLANATION_PLACEHOLDER = "Selecione uma alteração na tabela para ver por que ela espera e o que fazer."
 
@@ -143,9 +168,10 @@ _TECHNICAL_PAYLOAD_KEYS = frozenset({
     "sync_generation_id",
     "event_id",
     "is_deleted",
-})
+}) | HIDDEN_FIELDS
 
 _CONFLICT_FIELD_LABELS = {
+    **FIELD_LABELS,
     "name": "Nome",
     "full_name": "Nome completo",
     "community": "Comunidade",
@@ -180,10 +206,6 @@ _CONFLICT_FIELD_LABELS = {
     "movement_type": "Tipo de movimentação",
     "harvest_date": "Data da coleta",
     "reason": "Motivo",
-    "member_id": "Cooperado (ID)",
-    "product_id": "Produto (ID)",
-    "buyer_id": "Comprador (ID)",
-    "sale_id": "Venda (ID)",
 }
 
 _VALUE_LABELS = {
@@ -243,20 +265,27 @@ def _parse_payload_dict(raw: str) -> dict | None:
     return parsed if isinstance(parsed, dict) else None
 
 
-def _extract_payload_summary(local_raw: str, remote_raw: str, entity_id: str) -> str:
+def _extract_payload_summary(
+    local_raw: str, remote_raw: str, entity_id: str, names: Mapping[str, str] | None = None
+) -> str:
     """Identificação amigável do registro em conflito para exibição principal."""
     for raw in (local_raw, remote_raw):
         data = _parse_payload_dict(raw)
         if not data:
             continue
-        for key in ("name", "full_name", "description", "internal_code"):
+        for key in ("name", "full_name", "description", "member_name", "internal_code"):
             val = data.get(key)
             if isinstance(val, str) and val.strip():
                 return f"{val.strip()} ({entity_id[:8]})"
+        for key in ("sale_id", "buyer_id", "member_id", "product_id"):
+            if name := (names or {}).get(str(data.get(key))):
+                return f"{name} ({entity_id[:8]})"
     return entity_id[:8]
 
 
-def _format_ptbr_field_value(key: str, value: object) -> str:
+def _format_ptbr_field_value(
+    key: str, value: object, entity_type: str | None = None, names: Mapping[str, str] | None = None
+) -> str:
     if value is None or value == "":
         return "Não informado"
     if isinstance(value, bool):
@@ -269,6 +298,11 @@ def _format_ptbr_field_value(key: str, value: object) -> str:
             digits = re.sub(r"\D", "", text)
             if len(digits) == 11:
                 return format_cpf(digits)
+        if (coded := sync_field_label(entity_type, key, text)) is not None:
+            return coded
+        if key in CALENDAR_DATETIME_FIELDS | MONEY_FIELDS | QUANTITY_FIELDS | REFERENCE_FIELDS:
+            # Dinheiro, quantidade, data da venda e cadastro citado: como nas outras telas (R39).
+            return field_value_text(key, text, lambda _field, cited: (names or {}).get(str(cited)))
         if text in _VALUE_LABELS:
             return _VALUE_LABELS[text]
         if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
@@ -282,7 +316,10 @@ def _format_ptbr_field_value(key: str, value: object) -> str:
     return str(value)
 
 
-def _format_conflict_side_ptbr(local_raw: str, remote_raw: str, *, side: str) -> str:
+def _format_conflict_side_ptbr(
+    local_raw: str, remote_raw: str, *, side: str, entity_type: str | None = None,
+    names: Mapping[str, str] | None = None,
+) -> str:
     """Formata um lado do conflito em português legível, ocultando campos técnicos."""
     local_data = _parse_payload_dict(local_raw)
     remote_data = _parse_payload_dict(remote_raw)
@@ -304,10 +341,13 @@ def _format_conflict_side_ptbr(local_raw: str, remote_raw: str, *, side: str) ->
     # Prioriza os campos que divergem entre local e remoto no topo
     differing: list[str] = []
     same: list[str] = []
+    if other is not None and bool(current.get("deleted_at")) != bool(other.get("deleted_at")):
+        # Escolher o lado excluído apaga o registro aqui: tem de aparecer antes de tudo.
+        differing.append(f"• REGISTRO {'EXCLUÍDO' if current.get('deleted_at') else 'NÃO EXCLUÍDO'} neste lado  [diferente]")
     for key in visible_keys:
         label = _CONFLICT_FIELD_LABELS.get(key, key.replace("_", " ").capitalize())
         cur_val = current.get(key)
-        rendered = _format_ptbr_field_value(key, cur_val)
+        rendered = _format_ptbr_field_value(key, cur_val, entity_type, names)
         is_diff = other is not None and other.get(key) != cur_val
         if is_diff:
             differing.append(f"• {label}: {rendered}  [diferente]")
@@ -1156,15 +1196,15 @@ class SyncView(QWidget):
         for row_idx, conf in enumerate(self._conflicts):
             timestamp = _format_local_datetime(conf.detected_at_utc)
             origin_label = (
-                names.get(conf.remote_origin_device_id, conf.remote_origin_device_id)
+                _station_text(names, conf.remote_origin_device_id)
                 if conf.remote_origin_device_id
                 else "—"
             )
             record_label = _extract_payload_summary(
-                conf.local_payload_pretty, conf.remote_payload_pretty, conf.entity_id
+                conf.local_payload_pretty, conf.remote_payload_pretty, conf.entity_id, conf.names
             )
             values = (
-                ENTITY_LABELS.get(conf.entity_type, conf.entity_type),
+                _entity_text(conf.entity_type),
                 record_label,
                 f"v{conf.local_version}",
                 f"v{conf.remote_version}",
@@ -1201,9 +1241,9 @@ class SyncView(QWidget):
         for row_idx, pend in enumerate(self._pending_events):
             values = (
                 pend.event_id,
-                names.get(pend.origin_device_id, pend.origin_device_id),
+                _station_text(names, pend.origin_device_id),
                 str(pend.sequence),
-                ENTITY_LABELS.get(pend.entity_type, pend.entity_type),
+                _entity_text(pend.entity_type),
                 pend.entity_id,
                 OPERATION_LABELS.get(pend.operation, pend.operation),
                 self.pending_reason_short(pend),
@@ -1231,7 +1271,7 @@ class SyncView(QWidget):
             return "Versão mais nova: atualize esta estação"
         if not pend.waiting_on_entity_type:
             return "Registro ainda não chegou"
-        label = ENTITY_LABELS.get(pend.waiting_on_entity_type, pend.waiting_on_entity_type)
+        label = _entity_text(pend.waiting_on_entity_type)
         refused = "recusada" if pend.waiting_on_entity_type in FEMININE_ENTITIES else "recusado"
         why = "formato diferente" if pend.waiting_on_rejection_code == "NON_CANONICAL_PAYLOAD" else "dado inválido"
         return f"{label} {refused} ({why})"
@@ -1250,7 +1290,7 @@ class SyncView(QWidget):
         Registro que não chegou: costuma se resolver sozinho quando o pacote dele for importado.
         """
         names = device_names or {}
-        origin = names.get(pend.origin_device_id, pend.origin_device_id)
+        origin = _station_text(names, pend.origin_device_id)
         if pend.needs_update:
             lines = [
                 (f"«{origin}» enviou um tipo de registro que esta estação ainda não conhece: ela está numa "
@@ -1261,7 +1301,7 @@ class SyncView(QWidget):
                 "se perderia e o que veio depois entraria sem ele."),
             ]
         elif pend.waiting_on_entity_type:
-            label = ENTITY_LABELS.get(pend.waiting_on_entity_type, pend.waiting_on_entity_type)
+            label = _entity_text(pend.waiting_on_entity_type)
             short_id = (pend.waiting_on_entity_id or "")[:8]
             why = (
                 "veio num formato diferente do que o Nexotiva guarda"
@@ -1306,11 +1346,7 @@ class SyncView(QWidget):
     def _plain_pending_detail(reason: str) -> str:
         """Traduz nomes internos de entidades e campos no detalhe exibido ao operador."""
         replacements = (
-            ("'SaleItem'", "Item de venda"),
-            ("'Sale'", "Venda"),
-            ("'Member'", "Cooperado"),
-            ("'Product'", "Produto"),
-            ("'Buyer'", "Comprador"),
+            *((f"'{name}'", label) for name, label in ENTITY_LABELS.items()),
             ("'Production'", "Produção"),
             ("'Transaction'", "Lançamento financeiro"),
             ("sale_date", "data da venda"),
@@ -1523,8 +1559,8 @@ class SyncView(QWidget):
 
         if confirm:
             names = self._device_names()
-            origin = names.get(pend.origin_device_id, pend.origin_device_id)
-            entity_label = ENTITY_LABELS.get(pend.entity_type, pend.entity_type)
+            origin = _station_text(names, pend.origin_device_id)
+            entity_label = _entity_text(pend.entity_type)
             reply = QMessageBox.question(
                 self,
                 "Confirmar Descarte de Pendência",
@@ -1560,7 +1596,7 @@ class SyncView(QWidget):
 
     def _reject_all_waiting_on(self, pend: SyncPendingEventDTO, reason: str, *, confirm: bool) -> bool:
         """Um pedido para todas as pendências que esperam o registro recusado que ``pend`` espera."""
-        label = ENTITY_LABELS.get(pend.waiting_on_entity_type or "", pend.waiting_on_entity_type or "")
+        label = _entity_text(pend.waiting_on_entity_type)
         record = f"{label} ({(pend.waiting_on_entity_id or '')[:8]})"
         if confirm:
             reply = QMessageBox.question(
@@ -1590,7 +1626,7 @@ class SyncView(QWidget):
         if confirm:
             count = len(discarded)
             kinds = ", ".join(
-                f"{ENTITY_LABELS.get(d.entity_type, d.entity_type)} ({d.entity_id[:8]})" for d in discarded
+                f"{_entity_text(d.entity_type)} ({d.entity_id[:8]})" for d in discarded
             )
             text = (
                 f"{count} {plural(count, 'pendência descartada', 'pendências descartadas')}: {kinds}. "
@@ -1606,8 +1642,8 @@ class SyncView(QWidget):
         if pend is None:
             return
         names = self._device_names()
-        origin = names.get(pend.origin_device_id, pend.origin_device_id)
-        entity_label = ENTITY_LABELS.get(pend.entity_type, pend.entity_type)
+        origin = _station_text(names, pend.origin_device_id)
+        entity_label = _entity_text(pend.entity_type)
         reason = self._prompt_required_text(
             "Motivo do Descarte da Pendência",
             f"{self.explain_pending(pend, names)}\n\n"
@@ -1643,10 +1679,16 @@ class SyncView(QWidget):
             self.txt_conflict_technical.clear()
         else:
             self.txt_local_payload.setPlainText(
-                _format_conflict_side_ptbr(conf.local_payload_pretty, conf.remote_payload_pretty, side="local")
+                _format_conflict_side_ptbr(
+                    conf.local_payload_pretty, conf.remote_payload_pretty, side="local",
+                    entity_type=conf.entity_type, names=conf.names,
+                )
             )
             self.txt_remote_payload.setPlainText(
-                _format_conflict_side_ptbr(conf.local_payload_pretty, conf.remote_payload_pretty, side="remote")
+                _format_conflict_side_ptbr(
+                    conf.local_payload_pretty, conf.remote_payload_pretty, side="remote",
+                    entity_type=conf.entity_type, names=conf.names,
+                )
             )
             self.txt_conflict_technical.setPlainText(
                 _format_conflict_technical(conf, self._device_names())
@@ -2025,6 +2067,35 @@ class SyncView(QWidget):
                 self._failure_text(exc, "ativar a sincronização"),
             )
 
+    @staticmethod
+    def _refused_at_hub_note(refused: tuple[tuple[str, str], ...]) -> str:
+        """O que a Sede não aceitou de outras estações: sem isto, a falta só aparecia na auditoria."""
+        if not refused:
+            return ""
+        shown = [_entity_text(kind) + (f" «{summary}»" if summary else "") for kind, summary in refused[:5]]
+        rest = len(refused) - len(shown)
+        more = f" e mais {rest}" if rest else ""
+        total = len(refused)
+        return (
+            f"\n\nAviso: a Sede não aceitou {total} {plural(total, 'lançamento', 'lançamentos')} de outras estações, "
+            f"{plural(total, 'que também não entrou', 'que também não entraram')} aqui: {', '.join(shown)}{more}. "
+            "Confira com a Sede se é preciso lançar de novo."
+        )
+
+    @staticmethod
+    def _export_notes(relayed: int, remaining: int) -> str:
+        """O que veio de outras estações e o que ficou de fora do pacote (R19 e R20)."""
+        notes = ""
+        if relayed:
+            notes += f"\n{relayed} {plural(relayed, 'veio de outra estação', 'vieram de outras estações')}."
+        if remaining:
+            left = plural(remaining, "Falta 1 lançamento", f"Faltam {remaining} lançamentos")
+            notes += (
+                f"\n\n{left}, que não {plural(remaining, 'coube', 'couberam')} neste pacote. Importe aqui o comprovante "
+                "da outra estação e exporte de novo; antes disso, um novo pacote repete os mesmos lançamentos."
+            )
+        return notes
+
     def _on_export_package(self) -> None:
         peer_id = self.combo_peers.currentData()
         if not peer_id:
@@ -2060,7 +2131,8 @@ class SyncView(QWidget):
                 "Pacote Exportado",
                 f"Pacote autenticado salvo com sucesso.\n\n"
                 f"{file_location_text(res.package_path)}\n\n"
-                f"{res.events_count} {plural(res.events_count, 'lançamento incluído', 'lançamentos incluídos')}.",
+                f"{res.events_count} {plural(res.events_count, 'lançamento incluído', 'lançamentos incluídos')}."
+                f"{self._export_notes(res.relayed_count, res.remaining_count)}",
             )
         except Exception as exc:
             logger.warning("Exportação de pacote recusada: %s", exc)
@@ -2708,11 +2780,19 @@ class SyncView(QWidget):
                 if res.pending_origins_deferred
                 else ""
             )
+            refused_note = (
+                f"\nAviso: {res.refused_origins} "
+                f"{plural(res.refused_origins, 'estação está suspensa', 'estações estão suspensas')} aqui, e os "
+                f"lançamentos {plural(res.refused_origins, 'dela', 'delas')} não entraram. Avise o responsável técnico."
+                if res.refused_origins
+                else ""
+            )
+            refused_note += self._refused_at_hub_note(res.refused_at_hub)
             import_summary = (
                 f"Resultado da importação: lote processado com sucesso.\n"
                 f"Eventos recebidos: {res.events_count}\n"
                 f"Aplicados automaticamente: {res.applied_count}\n"
-                f"Conflitos abertos: {res.conflict_count}{quarantine_note}{deferred_note}"
+                f"Conflitos abertos: {res.conflict_count}{quarantine_note}{deferred_note}{refused_note}"
             )
             ack_error = getattr(res, "ack_error", None)
             if res.ack_path:
@@ -2761,8 +2841,16 @@ class SyncView(QWidget):
             QMessageBox.information(
                 self,
                 "Comprovante importado",
-                f"Recebimento confirmado por «{peer_name}» até o lançamento nº {res.events_count}.\n\n"
-                "Este comprovante registra apenas o que já chegou lá. "
+                f"Recebimento confirmado por «{peer_name}»"
+                + (f" até o lançamento nº {res.events_count}" if res.events_count else "")
+                + ".\n\n"
+                + (
+                    f"Ainda há {res.remaining_count} {plural(res.remaining_count, 'lançamento', 'lançamentos')} "
+                    "para enviar: exporte outro pacote.\n\n"
+                    if res.remaining_count
+                    else ""
+                )
+                +                 "Este comprovante registra apenas o que já chegou lá. "
                 "Lançamentos mais recentes, conflitos em aberto ou dados de outras estações "
                 "ainda podem exigir novas trocas de arquivos.",
             )
@@ -2817,9 +2905,9 @@ class SyncView(QWidget):
 
         if confirm:
             label = "Manter Estado Local" if strategy == SyncResolutionStrategy.KEEP_LOCAL else "Aceitar Estado Remoto"
-            entity_label = ENTITY_LABELS.get(conf.entity_type, conf.entity_type)
+            entity_label = _entity_text(conf.entity_type)
             record_summary = _extract_payload_summary(
-                conf.local_payload_pretty, conf.remote_payload_pretty, conf.entity_id
+                conf.local_payload_pretty, conf.remote_payload_pretty, conf.entity_id, conf.names
             )
             reply = QMessageBox.question(
                 self,

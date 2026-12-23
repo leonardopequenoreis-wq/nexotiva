@@ -12,7 +12,8 @@ from sqlalchemy.orm import Session
 
 from coopera.application.session_context import SessionContext
 from coopera.application.sync.audit_trail import log_sync_write
-from coopera.application.sync.contracts import SyncBatchV1, SyncEventV1
+from coopera.application.sync.contracts import SyncBatchV1, SyncEventV1, SyncRelayV1
+from coopera.application.sync.entity_history import state_content
 from coopera.application.sync.local_mutation_coordinator import LocalSyncMutationCoordinator
 from coopera.config import config
 from coopera.domain.exceptions import SyncCausalError, ValidationError
@@ -20,17 +21,50 @@ from coopera.domain.value_objects import (
     AuditAction,
     Permission,
     SyncGenerationStatus,
+    SyncInboxStatus,
     SyncOperation,
+    SyncPeerRole,
     SyncPeerStatus,
 )
 from coopera.infrastructure.database.models import (
     SyncDatasetMetadataModel,
     SyncEventModel,
     SyncGenerationModel,
+    SyncInboxEventModel,
+    SyncOriginStateModel,
     SyncPeerModel,
     SyncPeerStreamCheckpointModel,
 )
 from coopera.infrastructure.sync.generation_guard import require_operational_generation
+
+
+def inbox_to_event_v1(row: SyncInboxEventModel) -> SyncEventV1:
+    """Reconstrói o evento recebido exatamente como foi autenticado na origem."""
+    created = (
+        row.event_created_at_utc.replace(tzinfo=UTC)
+        if row.event_created_at_utc.tzinfo is None
+        else row.event_created_at_utc.astimezone(UTC)
+    )
+    event = SyncEventV1(
+        event_id=row.event_id,
+        protocol_version=row.protocol_version,
+        sync_generation_id=row.sync_generation_id,
+        origin_device_id=row.origin_device_id,
+        sequence=row.sequence,
+        entity_type=row.entity_type,
+        entity_id=row.entity_id,
+        operation=SyncOperation(row.operation),
+        base_version=row.base_version,
+        new_version=row.new_version,
+        base_state_hash=row.base_state_hash,
+        new_state_hash=row.new_state_hash,
+        payload=json.loads(row.payload_json),
+        event_fingerprint=row.event_fingerprint,
+        created_at_utc=created,
+        resolution_metadata_json=row.resolution_metadata_json,
+    )
+    event.verify_integrity()  # falha fechada: não devolve cópia corrompida
+    return event
 
 
 class SyncBatchExportService:
@@ -97,11 +131,20 @@ class SyncBatchExportService:
         origin_device_id: str,
         since_sequence: int,
         limit: int,
+        relayed: bool = False,
     ) -> list[SyncEventV1]:
         if since_sequence < 0:
             raise ValidationError(f"since_sequence não pode ser negativo: {since_sequence}")
         if limit < 1:
             raise ValidationError(f"limit deve ser >= 1: {limit}")
+        if relayed:
+            rows = self.session.scalars(
+                select(SyncInboxEventModel)
+                .where(*self._decided_inbox(sync_generation_id, origin_device_id, since_sequence))
+                .order_by(SyncInboxEventModel.sequence)
+                .limit(limit)
+            )
+            return [inbox_to_event_v1(row) for row in rows]
 
         stmt = (
             select(SyncEventModel)
@@ -116,6 +159,93 @@ class SyncBatchExportService:
         )
         models = self.session.execute(stmt).scalars().all()
         return [self._model_to_event_v1(m) for m in models]
+
+    def _decided_inbox(self, gen_id: str, origin: str, since: int):
+        """Filtro dos eventos de outra estação que esta já decidiu, depois de ``since``.
+
+        O que aguarda dependência ou decisão de conflito não é repassado: a ordem da Sede é a que vale.
+        """
+        decided = select(SyncOriginStateModel.last_applied_contiguous_sequence).where(
+            SyncOriginStateModel.sync_generation_id == gen_id, SyncOriginStateModel.origin_device_id == origin
+        ).scalar_subquery()
+        return (
+            SyncInboxEventModel.protocol_version == 1,
+            SyncInboxEventModel.sync_generation_id == gen_id,
+            SyncInboxEventModel.origin_device_id == origin,
+            SyncInboxEventModel.sequence > since,
+            SyncInboxEventModel.sequence <= decided,
+        )
+
+    def relayed_origins(self, peer_id: str) -> list[str]:
+        """Outras estações cujos lançamentos esta repassa a ``peer_id``. Só a Sede repassa (R19, D5)."""
+        gen_id = self._require_active_generation_id()
+        peer = self.session.get(SyncPeerModel, peer_id)
+        if peer is None or peer.role != SyncPeerRole.SPOKE.value:
+            return []
+        from coopera.application.sync.device_recovery_service import DeviceRecoveryService
+
+        local = DeviceRecoveryService(self.session).resolve_validated_device_id()
+        return list(self.session.scalars(
+            select(SyncOriginStateModel.origin_device_id).where(
+                SyncOriginStateModel.sync_generation_id == gen_id,
+                SyncOriginStateModel.origin_device_id.not_in((local, peer_id)),
+            ).order_by(SyncOriginStateModel.origin_device_id)
+        ))
+
+    def export_relay_for_peer(self, *, peer_id: str, limit: int) -> tuple[SyncRelayV1, int]:
+        """Os lançamentos desta estação e os repassados, até ``limit``, e quantos ficaram para depois."""
+        own = self.export_batch_for_peer(peer_id=peer_id, limit=limit)
+        batches, room = [own] if own.events_count else [], limit - own.events_count
+        not_applied: dict[str, str] = {}
+        origins = self.relayed_origins(peer_id)
+        for origin in origins:
+            if room < 1:
+                break
+            if not self.count_pending_events_for_peer(peer_id=peer_id, origin_device_id=origin):
+                continue
+            batch = self.export_batch_for_peer(peer_id=peer_id, origin_device_id=origin, limit=room)
+            room -= batch.events_count
+            batches.append(batch)
+            not_applied.update({row.event_id: row.status for row in self.session.scalars(select(SyncInboxEventModel).where(
+                *self._decided_inbox(batch.sync_generation_id, origin, batch.first_sequence - 1),
+                SyncInboxEventModel.sequence <= batch.last_sequence,
+                SyncInboxEventModel.status != SyncInboxStatus.APPLIED.value,
+            ))})
+        refused = frozenset(item for item, status in not_applied.items() if status == SyncInboxStatus.REJECTED.value)
+        batches = batches or [own]
+        relay = SyncRelayV1(tuple(batches), frozenset(not_applied), refused, self._joined(batches, peer_id))
+        pending = sum(
+            self.count_pending_events_for_peer(peer_id=peer_id, origin_device_id=origin) for origin in [None, *origins]
+        )
+        return relay, pending - relay.events_count
+
+    def _joined(self, batches: list[SyncBatchV1], peer_id: str) -> dict[str, str]:
+        """Com qual lançamento cada um do pacote foi juntado aqui; o do próprio destinatário tem a vez."""
+        sent = {event.event_id for batch in batches for event in batch.events}
+        rows = [row for row in self.session.execute(select(
+            SyncInboxEventModel.event_id, SyncInboxEventModel.resolution_event_id,
+            SyncInboxEventModel.origin_device_id, SyncInboxEventModel.payload_json,
+        ).where(
+            SyncInboxEventModel.sync_generation_id == batches[0].sync_generation_id,
+            SyncInboxEventModel.resolution_event_id.is_not(None),
+        )) if row.event_id in sent or (row.origin_device_id == peer_id and row.resolution_event_id in sent)]
+        others = {row.resolution_event_id for row in rows}
+        payloads = {
+            event_id: payload for model in (SyncEventModel, SyncInboxEventModel)
+            for event_id, payload in self.session.execute(
+                select(model.event_id, model.payload_json).where(model.event_id.in_(others)))
+        }
+        # O mesmo campo guarda também a versão diferente que substituiu esta: essa não é junção.
+        rows = [
+            row for row in rows if row.resolution_event_id in payloads
+            and state_content(json.loads(row.payload_json)) == state_content(json.loads(payloads[row.resolution_event_id]))
+        ]
+        joined = {row.event_id: row.resolution_event_id for row in rows if row.event_id in sent}
+        joined.update({
+            row.resolution_event_id: row.event_id for row in rows
+            if row.origin_device_id == peer_id and row.resolution_event_id in sent
+        })
+        return joined
 
     def export_batch_from_sequence(
         self,
@@ -188,6 +318,11 @@ class SyncBatchExportService:
         ).scalar_one_or_none()
         effective_since = checkpoint.last_acknowledged_custody_sequence if checkpoint is not None else 0
 
+        if origin != local_device_id:
+            return self.session.scalar(
+                select(func.count()).select_from(SyncInboxEventModel).where(
+                    *self._decided_inbox(gen_id, origin, effective_since))
+            ) or 0
         count = self.session.execute(
             select(func.count(SyncEventModel.event_id)).where(
                 SyncEventModel.protocol_version == 1,
@@ -247,6 +382,7 @@ class SyncBatchExportService:
                 origin_device_id=origin,
                 since_sequence=effective_since,
                 limit=limit,
+                relayed=origin != local_device_id,
             )
 
             first_seq = events[0].sequence if events else effective_since
