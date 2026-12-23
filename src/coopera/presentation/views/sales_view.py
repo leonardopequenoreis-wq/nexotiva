@@ -269,7 +269,7 @@ class SalesView(QWidget):
             border_color="#0B5FA5",
         )
         self.card_active_buyers = StatCard(
-            title="CLIENTES ATIVOS",
+            title="CLIENTES ATIVOS NO CADASTRO",
             value="0",
             icon="members",
             border_color="#D97706",

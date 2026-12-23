@@ -187,7 +187,7 @@ def test_sale_receivables_section_lists_coop_sales(db_session, warnings):
 def test_receivable_card_warns_it_excludes_sales(db_session, warnings):
     svcs, _m, product, _payable = _world()
     panel = _panel(svcs)
-    assert panel.card_receivable.sub_label.text() == "No horizonte"
+    assert panel.card_receivable.sub_label.text() == "No horizonte, sem os filtros"
 
     svcs.inventory_service.register_movement(InventoryMovementCreateDTO(
         product_id=product.id, movement_type=MovementType.ENTRY_INVENTORY_ADJUSTMENT,
@@ -198,7 +198,7 @@ def test_receivable_card_warns_it_excludes_sales(db_session, warnings):
         SaleItemCreateDTO(product_id=product.id, quantity=Q("100.000"), unit="kg", unit_price=Q("12.00")),
     ]))
     panel.refresh()
-    assert panel.card_receivable.sub_label.text() == "Só títulos — vendas na seção abaixo"
+    assert panel.card_receivable.sub_label.text() == "Só títulos, sem os filtros — vendas na seção abaixo"
     assert "R$ 1.200,00" in panel.card_receivable.sub_label.toolTip()
     assert panel.card_receivable.raw_value == "R$ 0,00"  # o valor do card continua só de títulos
 

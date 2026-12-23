@@ -34,6 +34,7 @@ from coopera.presentation.components.searchable_combo import (
     resolve_combo_data,
 )
 from coopera.presentation.styles.palette import palette
+from coopera.utils.formatting import NO_CATEGORY_LABEL
 from coopera.utils.validators import parse_decimal
 
 
@@ -253,7 +254,7 @@ class TransactionDialog(QDialog):
         for c in filtered:
             self.category_combo.addItem(c.name, c.id)
         if not filtered:
-            self.category_combo.addItem("Geral", None)
+            self.category_combo.addItem(NO_CATEGORY_LABEL, None)
 
     def _resolve_selected_member(self) -> tuple[bool, str | None]:
         """Retorna (valido, member_id) conforme o item/texto atual do combo pesquisável."""

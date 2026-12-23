@@ -18,6 +18,7 @@ from coopera.application.dtos import (
     ReceivableAlertDTO,
 )
 from coopera.application.finance_service import FinanceService
+from coopera.application.inventory_service import InventoryService
 from coopera.application.member_service import MemberService
 from coopera.application.session_context import SessionContext
 from coopera.domain.entities import sale_calendar_date
@@ -50,7 +51,6 @@ from coopera.infrastructure.repositories.production_repo import ProductionReposi
 from coopera.infrastructure.repositories.sale_repo import SaleRepository
 from coopera.utils.formatting import format_currency, plural
 
-LOW_STOCK_THRESHOLD = Decimal("10.000")
 OVERDUE_DAYS_THRESHOLD = 30
 
 
@@ -76,6 +76,9 @@ class DashboardService:
         self.buyer_repo = buyer_repo or BuyerRepository(session=self.member_repo.session)
         self.member_service = MemberService(member_repo=self.member_repo)
         self.finance_service = FinanceService(finance_repo=self.finance_repo, member_repo=self.member_repo)
+        self.inventory_service = InventoryService(
+            inventory_repo=self.inventory_repo, product_repo=self.product_repo
+        )
 
     def get_metrics(self, reference_date: date | None = None) -> DashboardMetricsDTO:
         """Obtém métricas consolidadas estritamente baseadas em dados reais do banco SQLite."""
@@ -126,29 +129,20 @@ class DashboardService:
             else Decimal("0.00")
         )
 
-        # Alertas de estoque baixo (somente produtos ativos com histórico movimentado, em O(1) SQL)
+        # Alertas de estoque baixo: a mesma posição e a mesma regra da tela Estoque (is_low_stock)
         low_stock_alerts: list[LowStockAlertDTO] = []
         if SessionContext.has_permission(Permission.INVENTORY_READ):
-            totals = self.inventory_repo.get_entries_and_exits_by_product(match_catalog_unit=True)
-            if totals:
-                active_products = {
-                    p.id: p for p in self.product_repo.list_all(include_inactive=False)
-                }
-                for prod_id, (entries, exits) in totals.items():
-                    prod = active_products.get(prod_id)
-                    if prod is None:
-                        continue
-                    bal = (entries - exits).quantize(Decimal("0.001"))
-                    if bal <= LOW_STOCK_THRESHOLD:
-                        low_stock_alerts.append(
-                            LowStockAlertDTO(
-                                product_id=prod.id,
-                                product_name=prod.name,
-                                balance=bal,
-                                unit=prod.default_unit,
-                            )
-                        )
-                low_stock_alerts.sort(key=lambda a: (a.balance, a.product_name.lower()))
+            low_stock_alerts = [
+                LowStockAlertDTO(
+                    product_id=position.product_id,
+                    product_name=position.product_name,
+                    balance=position.own_balance - position.reserved_balance,
+                    unit=position.product_unit,
+                )
+                for position in self.inventory_service.get_stock_position()
+                if position.is_active and position.is_low_stock
+            ]
+            low_stock_alerts.sort(key=lambda a: (a.balance, a.product_name.lower()))
 
         # Alertas de contas a receber / em atraso (somente com SALES_READ, em O(1) SQL)
         receivable_alerts: list[ReceivableAlertDTO] = []

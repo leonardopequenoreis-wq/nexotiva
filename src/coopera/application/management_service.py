@@ -17,7 +17,7 @@ from coopera.domain.exceptions import ValidationError
 from coopera.domain.value_objects import Permission
 from coopera.infrastructure.database.connection import get_session_factory
 from coopera.infrastructure.repositories.management_repo import ManagementRepository
-from coopera.utils.formatting import distinct_labels
+from coopera.utils.formatting import distinct_labels, format_month
 
 ZERO = Decimal("0.00")
 
@@ -118,7 +118,7 @@ class ManagementService:
         SessionContext.require_permission(Permission.REPORT_EXPORT)
         report = self.analyze(start, end)
         metadata = [
-            ["Período", start.isoformat(), end.isoformat()],
+            ["Período", start, end],
             ["Entradas", report.income],
             ["Saídas", report.expenses],
             ["Fluxo líquido", report.net_cash],
@@ -127,8 +127,8 @@ class ManagementService:
             ["Saídas do período anterior", report.previous_expenses],
             ["Fluxo líquido anterior", report.previous_net_cash],
             ["Variação absoluta do fluxo", report.net_cash - report.previous_net_cash],
-            ["Início anterior", report.previous_start.isoformat()],
-            ["Fim anterior", report.previous_end.isoformat()],
+            ["Início anterior", report.previous_start],
+            ["Fim anterior", report.previous_end],
             ["Diferença comercial a conciliar", report.sales_reconciliation_gap],
         ]
         return ExportService.export_multisheet_xlsx(
@@ -136,7 +136,7 @@ class ManagementService:
                 "Resumo": (["Indicador", "Valor", "Fim"], metadata),
                 "Evolução mensal": (
                     ["Mês", "Entradas", "Saídas", "Fluxo líquido"],
-                    [[p.month, p.income, p.expenses, p.income - p.expenses] for p in report.months],
+                    [[format_month(p.month), p.income, p.expenses, p.income - p.expenses] for p in report.months],
                 ),
                 "Despesas por categoria": (
                     ["Categoria", "Valor"],
@@ -149,7 +149,14 @@ class ManagementService:
                 "Lançamentos": (
                     ["ID", "Data", "Descrição", "Categoria", "Tipo", "Valor"],
                     [
-                        [r.id, r.day.isoformat(), r.description, r.category, r.kind, r.amount]
+                        [
+                            r.id,
+                            r.day,
+                            r.description,
+                            r.category,
+                            "Entrada" if r.kind == "ENTRADA" else "Saída",
+                            r.amount,
+                        ]
                         for r in report.entries
                     ],
                 ),

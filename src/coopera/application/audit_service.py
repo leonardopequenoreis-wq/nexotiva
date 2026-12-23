@@ -28,7 +28,7 @@ from coopera.domain.entities import AuditLog
 from coopera.domain.exceptions import ValidationError
 from coopera.domain.value_objects import Permission
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
-from coopera.utils.atomic_io import safe_create_temp_file
+from coopera.utils.atomic_io import replace_export_file, safe_create_temp_file
 
 MAX_AUDIT_EXPORT_ROWS = 10_000
 
@@ -200,7 +200,7 @@ class AuditService:
                         sanitize_for_formula_injection(log.details_json or ""),
                     ]
                     writer.writerow(row)
-            os.replace(tmp_name, path)
+            replace_export_file(tmp_name, path)
         except Exception:
             try:
                 os.unlink(tmp_name)

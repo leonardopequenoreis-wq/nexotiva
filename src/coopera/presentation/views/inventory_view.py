@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (
 from coopera.application import code_labels
 from coopera.application.buyer_service import BuyerService
 from coopera.application.custody_authorization_service import CustodyAuthorizationService
-from coopera.application.dtos import InventoryMovementDTO, StockBalanceDTO
+from coopera.application.dtos import LOW_STOCK_THRESHOLD, InventoryMovementDTO, StockBalanceDTO
 from coopera.application.inventory_service import InventoryService
 from coopera.application.member_service import MemberService
 from coopera.application.price_fixation_service import PriceFixationService
@@ -50,6 +50,7 @@ from coopera.presentation.components.screen_feedback import (
 from coopera.presentation.components.stat_card import StatCard
 from coopera.presentation.components.table_utils import (
     SortableTableItem,
+    code_sort_key,
     configure_responsive_table,
     finalize_table_display,
 )
@@ -65,7 +66,7 @@ from coopera.utils.formatting import plural
 def balance_color(balance: Decimal) -> str:
     """Cor do saldo: verde com estoque, cinza quando zerado, vermelho só se negativo (Inc 150).
 
-    Zero não é erro (produto do catálogo ainda sem entrada); o cartão "Estoque zerado ou crítico"
+    Zero não é erro (produto do catálogo ainda sem entrada); o cartão "Estoque baixo ou zerado"
     continua contando os zerados.
     """
     if balance < Decimal("0.000"):
@@ -146,7 +147,7 @@ class InventoryView(QWidget):
             border_color="#15803D",
         )
         self.card_low_stock = StatCard(
-            title="ESTOQUE ZERADO OU CRÍTICO",
+            title="ESTOQUE BAIXO OU ZERADO",
             value="0",
             icon="audit",
             border_color="#B91C1C",
@@ -160,8 +161,9 @@ class InventoryView(QWidget):
         )
         self.card_low_stock.setToolTip(
             as_wrapped_tooltip(
-                "Produtos sem quantidade própria livre para vender: zerados, só em custódia ou "
-                "com tudo reservado."
+                f"Produtos com até {LOW_STOCK_THRESHOLD:.0f} (kg, lata, saca...) livres "
+                "para vender: quase acabando, zerados, só em custódia ou com tudo reservado. "
+                "Produto que nunca teve entrada não conta."
             )
         )
         cards_layout.addWidget(self.card_total_items, 0, 0)
@@ -213,6 +215,7 @@ class InventoryView(QWidget):
         self.table_balances.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table_balances.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self.table_balances.setSortingEnabled(True)
+        self.table_balances.sortByColumn(0, Qt.SortOrder.AscendingOrder)
         self.table_balances.verticalHeader().setVisible(False)
         keep_rows_visible(self.table_balances, 4)
         b_layout.addWidget(self.table_balances)
@@ -259,7 +262,7 @@ class InventoryView(QWidget):
         configure_responsive_table(
             self.table_kardex,
             {0: 125, 1: 155, 2: 150, 3: 110, 4: 135, 5: 165},
-            fit_content_cols=(0, 3),
+            fit_content_cols=(0, 2, 3, 4),
             stretch_col=5,
         )
         self.table_kardex.setAlternatingRowColors(True)
@@ -270,7 +273,7 @@ class InventoryView(QWidget):
         self.table_kardex.verticalHeader().setVisible(False)
         keep_rows_visible(self.table_kardex, 4)
         k_layout.addWidget(self.table_kardex)
-        self.btn_regularize = QPushButton("Informar unidade de registro legado")
+        self.btn_regularize = QPushButton("Informar a unidade do registro selecionado")
         self.btn_regularize.clicked.connect(self._regularize_selected)
         k_layout.addWidget(self.btn_regularize)
         self.empty_kardex = QLabel("Nenhuma movimentação de estoque registrada.")
@@ -376,7 +379,6 @@ class InventoryView(QWidget):
         no_profile = "Seu perfil de acesso não permite alterar o estoque."
         set_action_state(self.btn_new_adjustment, can_write, no_profile)
         set_action_state(self.btn_physical_count, can_write, no_profile)
-        self.btn_regularize.setVisible(SessionContext.has_permission(Permission.USER_MANAGE))
         self._refresh_legacy_notice()
         # 1. Posição de Saldos
         stock_positions = self.inventory_service.get_stock_position()
@@ -392,7 +394,7 @@ class InventoryView(QWidget):
         # U5 (Inc 225): conta o que pode ser vendido agora (próprio menos reservado), o mesmo
         # saldo que a Nova Venda usa. Produto só em custódia ou todo reservado não entra.
         in_stock_p = sum(1 for s in stock_positions if s.available_balance > Decimal("0.000"))
-        low_stock_p = total_p - in_stock_p
+        low_stock_p = sum(1 for s in stock_positions if s.is_low_stock)
 
         self.card_total_items.set_value(str(total_p))
         self.card_in_stock.set_value(str(in_stock_p))
@@ -416,7 +418,7 @@ class InventoryView(QWidget):
                 prod = products_by_id.get(pos.product_id)
                 code = prod.code if prod and prod.code else "-"
 
-                self.table_balances.setItem(row, 0, QTableWidgetItem(code))
+                self.table_balances.setItem(row, 0, SortableTableItem(code, code_sort_key(prod.code if prod else None)))
                 name = pos.product_name if pos.is_active else f"{pos.product_name} (Inativo)"
                 self.table_balances.setItem(row, 1, QTableWidgetItem(name))
 
@@ -468,6 +470,7 @@ class InventoryView(QWidget):
         self.lbl_legacy_units.setText(self.legacy_units_text(total, len(pending)) if pending else "")
         self.lbl_legacy_units.setVisible(bool(pending))
         self.btn_legacy_units.setVisible(bool(pending))
+        self.btn_regularize.setVisible(bool(pending))
 
     def _open_legacy_units(self) -> None:
         if not SessionContext.has_permission(Permission.USER_MANAGE):
@@ -514,7 +517,7 @@ class InventoryView(QWidget):
                 self.table_kardex.setItem(row, 1, QTableWidgetItem(m.product_name))
                 self.table_kardex.setItem(row, 2, QTableWidgetItem(m.movement_type_label))
 
-                qty_item = SortableTableItem(m.formatted_quantity, -m.quantity if m.is_exit else m.quantity)
+                qty_item = SortableTableItem(m.signed_quantity_text, -m.quantity if m.is_exit else m.quantity)
                 qty_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 if m.is_exit:
                     qty_item.setForeground(QColor("#DC2626"))
@@ -527,7 +530,7 @@ class InventoryView(QWidget):
                     if m.reference_type else "—"
                 )
                 self.table_kardex.setItem(row, 4, QTableWidgetItem(ref_str))
-                self.table_kardex.setItem(row, 5, QTableWidgetItem(m.notes or "-"))
+                self.table_kardex.setItem(row, 5, QTableWidgetItem(m.notes_text or "-"))
         finally:
             self.table_kardex.setSortingEnabled(True)
             self.table_kardex.setUpdatesEnabled(True)

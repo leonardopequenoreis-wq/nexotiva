@@ -52,7 +52,7 @@ Planejamento evolutivo para o desenvolvimento progressivo do software, garantind
 ### [x] VERSÃO 0.5 — Relatórios Gerenciais e Exportações (Concluído)
 * [x] Emissão de relatórios formais em formato **PDF** (A4) via motor nativo PySide6 para prestação de contas em assembleias gerais.
 * [x] Tipos de relatórios: Demonstrativo Financeiro, Produção e Entregas por Cooperado e Boletim de Indicadores Econômicos & Viabilidade.
-* [x] Exportação de dados operacionais e de produção em **CSV** (pt-BR com `;` e BOM) e **XLSX** nativo com cabeçalhos institucionais via `openpyxl`.
+* [x] Exportação de dados financeiros, de produção e de indicadores em **XLSX** nativo com cabeçalhos institucionais via `openpyxl`; **CSV** (pt-BR com `;` e BOM) para a base de pesquisa pseudonimizada.
 * [x] Extrator de base de dados pseudonimizada (`PseudonymizationService`) para análises socioeconômicas em conformidade com a LGPD.
 * [x] Tela gráfica **`ReportsView`** integrada na navegação principal do sistema.
 * [x] Suíte de testes com 111 testes automatizados aprovados com 100% de sucesso.

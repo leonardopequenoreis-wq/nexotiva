@@ -16,7 +16,7 @@ from PySide6.QtWidgets import QApplication
 from coopera.application.ports.pdf_renderer import PdfRendererProtocol
 from coopera.config import config
 from coopera.presentation.components.brand_logo import get_brand_asset_path
-from coopera.utils.atomic_io import safe_create_temp_file
+from coopera.utils.atomic_io import replace_export_file, safe_create_temp_file
 
 _TITLE_RE = re.compile(r"<title>(.*?)</title>", re.IGNORECASE | re.DOTALL)
 
@@ -116,7 +116,7 @@ class PySidePdfRenderer(PdfRendererProtocol):
 
             doc.print_(writer)
             del writer
-            os.replace(tmp_name, path)
+            replace_export_file(tmp_name, path)
         except Exception:
             try:
                 os.unlink(tmp_name)

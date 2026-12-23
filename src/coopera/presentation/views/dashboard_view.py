@@ -308,7 +308,9 @@ class DashboardView(QWidget):
         alert_lines: list[str] = []
         if metrics.low_stock_alerts:
             n_low = len(metrics.low_stock_alerts)
-            prod_noun = plural(n_low, "produto com saldo crítico", "produtos com saldo crítico")
+            prod_noun = plural(
+                n_low, "produto com pouco ou nada para vender", "produtos com pouco ou nada para vender"
+            )
             preview = "; ".join(
                 f"{a.product_name}: {a.formatted_balance}" for a in metrics.low_stock_alerts[:3]
             )
