@@ -5,10 +5,10 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import UTC, date, datetime, time
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from coopera.domain.value_objects import TitleOriginType, TitleStatus, TitleType
@@ -61,8 +61,10 @@ class TitleRepository(BaseRepository):
         origin_type: TitleOriginType | None = None,
         origin_id: str | None = None,
         overdue_as_of: date | None = None,
+        closed_since: date | None = None,
         session: Session | None = None,
     ) -> list[FinancialTitleModel]:
+        """``closed_since`` deixa de fora só o que já está encerrado e parado desde antes desse dia."""
         sess = self._get_session(session)
         stmt = select(FinancialTitleModel).where(FinancialTitleModel.deleted_at.is_(None))
         if title_type is not None:
@@ -83,6 +85,15 @@ class TitleRepository(BaseRepository):
                 FinancialTitleModel.status.in_(
                     [TitleStatus.OPEN.value, TitleStatus.PARTIALLY_SETTLED.value]
                 ),
+            )
+        if closed_since is not None:
+            start = datetime.combine(closed_since, time.min).astimezone(UTC)
+            stmt = stmt.where(
+                or_(
+                    FinancialTitleModel.status.not_in([TitleStatus.SETTLED.value, TitleStatus.CANCELLED.value]),
+                    FinancialTitleModel.due_date >= closed_since,
+                    FinancialTitleModel.updated_at >= start,
+                )
             )
         stmt = stmt.order_by(FinancialTitleModel.due_date.asc(), FinancialTitleModel.installment_number.asc())
         return list(sess.execute(stmt).scalars().all())

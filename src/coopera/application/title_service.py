@@ -511,7 +511,9 @@ class TitleService:
         origin_type: TitleOriginType | None = None,
         origin_id: str | None = None,
         overdue_as_of: date | None = None,
+        closed_since: date | None = None,
     ) -> list[FinancialTitleDTO]:
+        """Lista os títulos. ``closed_since`` omite os encerrados de antes desse dia; os em aberto vêm sempre."""
         SessionContext.require_permission(Permission.FINANCE_READ)
         with self._create_session() as s:
             rows = self.title_repo.list_titles(
@@ -522,6 +524,7 @@ class TitleService:
                 origin_type=origin_type,
                 origin_id=origin_id,
                 overdue_as_of=overdue_as_of,
+                closed_since=closed_since,
                 session=s,
             )
             hidden = hidden_private_title_ids(s)

@@ -4,6 +4,9 @@
 """CPF por inteiro só para quem trabalha com o cadastro (decisão do responsável pelo produto, 23/12/2026)."""
 
 import re
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 from coopera.application.session_context import SessionContext
 from coopera.domain.value_objects import Permission
@@ -17,8 +20,25 @@ _TYPED_CPF = re.compile(
 )
 
 
+_checked: ContextVar[bool | None] = ContextVar("coopera_cpf_checked", default=None)
+
+
 def can_read_cpf() -> bool:
-    return SessionContext.has_permission(Permission.CPF_READ)
+    checked = _checked.get()
+    return SessionContext.has_permission(Permission.CPF_READ) if checked is None else checked
+
+
+@contextmanager
+def one_cpf_check() -> Iterator[None]:
+    """Para listagens: confere a permissão uma vez, no começo, e não uma vez por pessoa.
+
+    Cada conferência relê o operador no banco. O resultado vale só enquanto a listagem roda.
+    """
+    token = _checked.set(SessionContext.has_permission(Permission.CPF_READ))
+    try:
+        yield
+    finally:
+        _checked.reset(token)
 
 
 def visible_text(text: str | None) -> str | None:

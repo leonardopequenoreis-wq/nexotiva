@@ -107,6 +107,7 @@ from coopera.presentation.main_window import MainWindow  # noqa: E402
 from coopera.presentation.views.commercial_operations_panel import (  # noqa: E402
     OperationDeliveriesDialog,
 )
+from tests.open_tabs import open_every_tab
 
 D = Decimal
 
@@ -891,6 +892,7 @@ def test_j11_caminho_feliz_consulta_navegacao_15_etapas_e_resolucoes(db_session,
         window.sidebar.buttons["inventory"].click()
         app.processEvents()
         iv = window.view_inventory
+        open_every_tab(iv)
         assert not iv.btn_new_adjustment.isEnabled()
         assert not iv.btn_physical_count.isEnabled()
         assert iv.table_balances.rowCount() >= 3
@@ -901,8 +903,10 @@ def test_j11_caminho_feliz_consulta_navegacao_15_etapas_e_resolucoes(db_session,
         window.sidebar.buttons["sales"].click()
         app.processEvents()
         sv = window.view_sales
+        open_every_tab(sv)
         assert not sv.btn_new_sale.isEnabled()
         assert not sv.btn_buyers.isEnabled()
+        sv.period_combo.setCurrentIndex(1)  # uma das vendas do mundo de teste é de 35 dias atrás
         assert sv.table.rowCount() == 4
         sv.table.selectRow(0)
         assert not sv.btn_register_payment.isEnabled()
@@ -919,6 +923,7 @@ def test_j11_caminho_feliz_consulta_navegacao_15_etapas_e_resolucoes(db_session,
         window.sidebar.buttons["finance"].click()
         app.processEvents()
         fv = window.view_finance
+        open_every_tab(fv)
         assert not fv.btn_new_tx.isEnabled()
         assert fv.table.rowCount() >= 2
         assert fv.titles_panel is not None and not fv.titles_panel.btn_new_title.isEnabled()
@@ -1089,12 +1094,14 @@ def test_j11_caminho_feliz_tecnico_financeiro_gestor_e_admin(db_session, tmp_pat
         window.sidebar.buttons["finance"].click()
         app.processEvents()
         assert window.view_finance.btn_new_tx.isEnabled()
+        open_every_tab(window.view_finance)
         assert window.view_finance.titles_panel.btn_new_title.isEnabled()
         assert window.view_finance.bank_reconciliation_panel.btn_import.isEnabled()
 
         window.sidebar.buttons["sales"].click()
         app.processEvents()
         assert window.view_sales.btn_new_sale.isEnabled()
+        open_every_tab(window.view_sales)
         assert window.view_sales.commercial_panel.include_private_check.isHidden()
 
         window.sidebar.buttons["members"].click()
@@ -1118,6 +1125,7 @@ def test_j11_caminho_feliz_tecnico_financeiro_gestor_e_admin(db_session, tmp_pat
 
         window.sidebar.buttons["sales"].click()
         app.processEvents()
+        open_every_tab(window.view_sales)
         cp = window.view_sales.commercial_panel
         assert not cp.include_private_check.isHidden()
         cp.include_private_check.setChecked(True)
@@ -1524,6 +1532,7 @@ def test_j11_trocas_sessao_8_sequencias_fluxo_real_login_logout(db_session, tmp_
                 assert "audit" not in _visible_sidebar_keys(window)
                 assert "backup" not in _visible_sidebar_keys(window)
                 window.sidebar.buttons["sales"].click()
+                open_every_tab(window.view_sales)
                 assert window.view_sales.commercial_panel.include_private_check.isHidden()
                 assert window.view_sales.commercial_panel.include_private_check.isChecked() is False
             elif dst_role == UserRole.CONSULTA:
@@ -1612,12 +1621,14 @@ def test_j11_02_tecnico_aba_reservas_estoque_nao_deve_falhar_por_sales_read(db_s
         window.set_authenticated_operator(adm)
         window.sidebar.buttons["inventory"].click()
         app.processEvents()
+        open_every_tab(window.view_inventory)
         assert window.view_inventory.reservations_panel.table.rowCount() == 1
 
         tec_u, _, tec_pwd = data["creds"][UserRole.TECNICO]
         _switch_operator_via_real_logout_and_login(monkeypatch, window, tec_u, tec_pwd)
         window.sidebar.buttons["inventory"].click()
         app.processEvents()
+        open_every_tab(window.view_inventory)
 
         panel = window.view_inventory.reservations_panel
         status_text = panel.status_bar.text()
@@ -1827,6 +1838,7 @@ def test_j11_06_acoes_desabilitadas_devem_ter_set_action_state_e_accessible_name
         # InventoryView + CustodyAuthorizationsPanel
         window.sidebar.buttons["inventory"].click()
         app.processEvents()
+        open_every_tab(window.view_inventory)
         for name, btn in (
             ("InventoryView.btn_new_adjustment", window.view_inventory.btn_new_adjustment),
             ("InventoryView.btn_physical_count", window.view_inventory.btn_physical_count),
@@ -1840,12 +1852,14 @@ def test_j11_06_acoes_desabilitadas_devem_ter_set_action_state_e_accessible_name
         # CommercialOperationsPanel + ContributionPolicyPanel
         window.sidebar.buttons["sales"].click()
         app.processEvents()
+        open_every_tab(window.view_sales)
         if not window.view_sales.commercial_panel.btn_new_op.isEnabled():
             if not window.view_sales.commercial_panel.btn_new_op.toolTip().strip():
                 missing_tips.append("CommercialOperationsPanel.btn_new_op")
 
         window.sidebar.buttons["finance"].click()
         app.processEvents()
+        open_every_tab(window.view_finance)
         for name, btn in (
             ("ContributionPanel.btn_new_policy", window.view_finance.contribution_panel.btn_new_policy),
             ("ContributionPanel.btn_close_policy", window.view_finance.contribution_panel.btn_close_policy),
@@ -2032,6 +2046,7 @@ def test_j11_09_users_view_e_paineis_devem_limpar_dados_e_usar_warning_em_recusa
         window.set_authenticated_operator(adm)
         window.sidebar.buttons["users"].click()
         window.sidebar.buttons["finance"].click()
+        open_every_tab(window.view_finance)
         window.sidebar.buttons["sales"].click()
         window.view_sales.commercial_panel.include_private_check.setChecked(True)
         app.processEvents()

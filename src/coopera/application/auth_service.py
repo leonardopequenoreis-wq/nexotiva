@@ -4,6 +4,7 @@
 """Serviço de aplicação para autenticação, controle de sessão e bootstrap seguro."""
 
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 
@@ -27,6 +28,7 @@ class AuthService:
 
     MAX_FAILED_ATTEMPTS = 5
     LOCKOUT_DURATION_SECONDS = 60.0
+    FAILURE_DELAY_SECONDS = 1.0
 
     def __init__(
         self,
@@ -175,8 +177,14 @@ class AuthService:
             f"Aguarde {max(1, int(seconds))} segundos."
         )
 
-    def login(self, username: str, password: str) -> UserDTO:
-        """Autentica com verificação uniforme e janela de falhas persistida."""
+    def login(
+        self, username: str, password: str, *, wait: Callable[[float], None] | None = None
+    ) -> UserDTO:
+        """Autentica com verificação uniforme e janela de falhas persistida.
+
+        Depois de várias falhas há uma espera antes da conferência. ``wait`` diz como esperar esses
+        segundos sem travar a janela; sem ele, a própria chamada para.
+        """
         clean_user = username.strip().lower()
         username_key = sha256(clean_user.encode("utf-8")).hexdigest()
         duration = timedelta(seconds=self.LOCKOUT_DURATION_SECONDS)
@@ -186,7 +194,7 @@ class AuthService:
                 username_key, datetime.now(UTC) - duration
             )
             if 3 <= len(recent) < self.MAX_FAILED_ATTEMPTS:
-                time.sleep(1.0)
+                (wait or time.sleep)(self.FAILURE_DELAY_SECONDS)
 
             self.user_repo.begin_write()
             now = datetime.now(UTC)

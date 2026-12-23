@@ -70,6 +70,7 @@ def test_ux_v1_sales_table_fits_980x620_without_horizontal_scroll(test_engine):
     view = SalesView(svcs.sale_service, svcs.buyer_service, svcs.product_service)
     view.resize(736, 548)  # área útil em 980x620 com sidebar aberta
     view.show()
+    view.period_combo.choose_silently(all_history=True)  # as vendas do teste têm data fixa ou antiga
     view.refresh()
     QApplication.processEvents()
 

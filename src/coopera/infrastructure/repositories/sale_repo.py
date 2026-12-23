@@ -619,29 +619,43 @@ class SaleRepository(BaseRepository):
         model = sess.execute(stmt).scalar_one_or_none()
         return self._to_domain(model) if model else None
 
-    def list_all(self, include_cancelled: bool = False, session: Session | None = None) -> list[Sale]:
-        """Lista todas as vendas registradas, excluindo canceladas por padrão."""
+    def list_all(
+        self, include_cancelled: bool = False, session: Session | None = None, *, since: date | None = None
+    ) -> list[Sale]:
+        """Lista as vendas (de ``since`` em diante, se informado), excluindo canceladas por padrão."""
         sess = self._get_session(session)
         stmt = select(SaleModel).where(SaleModel.deleted_at.is_(None))
+        if since is not None:
+            stmt = stmt.where(SaleModel.sale_date >= self._to_start_datetime(since))
         if not include_cancelled:
             stmt = stmt.where(SaleModel.status != SaleStatus.CANCELLED.value)
         stmt = stmt.order_by(SaleModel.sale_date.desc())
         models = sess.execute(stmt).scalars().all()
         return self._to_domain_list(sess, models)
 
-    def list_by_buyer(self, buyer_id: str, session: Session | None = None) -> list[Sale]:
-        """Lista todas as vendas de um comprador específico."""
+    def list_by_buyer(
+        self, buyer_id: str, session: Session | None = None, *, since: date | None = None
+    ) -> list[Sale]:
+        """Lista as vendas de um comprador específico (de ``since`` em diante, se informado)."""
         sess = self._get_session(session)
-        stmt = (
-            select(SaleModel)
-            .where(
-                SaleModel.buyer_id == buyer_id,
-                SaleModel.deleted_at.is_(None),
-            )
-            .order_by(SaleModel.sale_date.desc())
-        )
+        stmt = select(SaleModel).where(SaleModel.buyer_id == buyer_id, SaleModel.deleted_at.is_(None))
+        if since is not None:
+            stmt = stmt.where(SaleModel.sale_date >= self._to_start_datetime(since))
+        stmt = stmt.order_by(SaleModel.sale_date.desc())
         models = sess.execute(stmt).scalars().all()
         return self._to_domain_list(sess, models)
+
+    def list_before(
+        self, before: date, buyer_id: str | None = None, session: Session | None = None
+    ) -> list[Sale]:
+        """Vendas (canceladas inclusive) anteriores a ``before``."""
+        sess = self._get_session(session)
+        stmt = select(SaleModel).where(
+            SaleModel.deleted_at.is_(None), SaleModel.sale_date < self._to_start_datetime(before)
+        )
+        if buyer_id is not None:
+            stmt = stmt.where(SaleModel.buyer_id == buyer_id)
+        return self._to_domain_list(sess, sess.scalars(stmt).all())
 
     @staticmethod
     def _to_start_datetime(value: date | datetime) -> datetime:

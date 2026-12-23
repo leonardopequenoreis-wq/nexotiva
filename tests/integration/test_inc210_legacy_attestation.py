@@ -201,6 +201,7 @@ def test_payments_dialog_offers_attestation_only_to_managers(test_engine):
         _make_legacy(s, sale.id)
 
     view = SalesView(sv.sale_service, sv.buyer_service, sv.product_service)
+    view.period_combo.choose_silently(all_history=True)  # as vendas do teste têm data fixa ou antiga
     view.refresh()
     view.table.selectRow(0)
     QApplication.processEvents()

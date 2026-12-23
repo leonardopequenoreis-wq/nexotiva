@@ -51,6 +51,7 @@ from coopera.presentation.views import (
     users_view,
 )
 from tests.integration import test_refused_commands_leave_no_trace as scenario
+from tests.open_tabs import open_every_tab
 
 w = scenario.w
 D = Decimal
@@ -220,6 +221,7 @@ def _payment_dialog(ui, amount):
 
 def test_receiving_a_sale_payment_is_never_saved_twice(ui):
     view = ui.window.view_sales
+    ui.window.view_sales.period_combo.choose_silently(all_history=True)  # as vendas do teste têm data fixa ou antiga
     ui.window._on_navigate("sales")
     view.table.selectRow(next(i for i, s in enumerate(view.current_sales) if s.id == ui.w.sale.id))
     seen = _payment_dialog(ui, "15,00")
@@ -290,6 +292,9 @@ def test_a_screen_that_cannot_read_shows_a_notice_and_no_number(ui, key, caplog)
     ui.w.s.product_service.product_repo.session.rollback()
     ui.window._on_navigate(key)
     view = ui.window.stack.currentWidget()
+    has_tabs = getattr(view, "tabs", None) is not None
+    if has_tabs:
+        open_every_tab(view)
     right = _cards(view)
     assert _banner(view) == []
     ui.fault.reads = True
@@ -302,6 +307,8 @@ def test_a_screen_that_cannot_read_shows_a_notice_and_no_number(ui, key, caplog)
     assert any(r.exc_info for r in caplog.records)
     # Voltou a ler: o aviso sai e os números voltam, com os mesmos textos de antes.
     ui.window._on_navigate(key)
+    if has_tabs:
+        open_every_tab(view)
     assert _banner(view) == [] and _cards(view) == right
 
 
@@ -369,13 +376,17 @@ def test_registering_a_delivery_that_was_not_saved_says_so(ui):
 
 
 def test_contracts_refresh_after_registering_a_delivery(ui, monkeypatch):
+    ui.window.view_sales.period_combo.choose_silently(all_history=True)  # as vendas do teste têm data fixa ou antiga
     ui.window._on_navigate("sales")
     view = ui.window.view_sales
     calls = []
-    monkeypatch.setattr(view.contracts_panel, "refresh", lambda: calls.append(True))
+    view.tabs.setCurrentWidget(view.contracts_panel)  # já lida antes da entrega
+    view.tabs.setCurrentIndex(0)
+    monkeypatch.setitem(view._lazy._loaders, view.contracts_panel, lambda: calls.append(True))
     monkeypatch.setattr(QDialog, "exec", lambda _d: QDialog.DialogCode.Accepted)
     view.table.selectRow(next(i for i, s in enumerate(view.current_sales) if s.id == ui.w.sale.id))
     view.open_deliveries_dialog()
+    view.tabs.setCurrentWidget(view.contracts_panel)
     assert calls
 
 

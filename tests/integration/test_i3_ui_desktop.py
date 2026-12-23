@@ -37,6 +37,7 @@ from coopera.presentation.dialogs.sale_deliveries_dialog import (
 from coopera.presentation.main_window import MainWindow
 from coopera.presentation.views.custody_authorizations_panel import CustodyAuthorizationDialog
 from coopera.presentation.views.stock_reservations_panel import StockReservationDialog
+from tests.open_tabs import open_every_tab
 
 
 def _ensure_qapp() -> QApplication:
@@ -222,6 +223,7 @@ def test_i3_desktop_ui_custody_reservations_and_deliveries(db_session, monkeypat
     app.processEvents()
     window.sidebar.buttons["inventory"].click()
     app.processEvents()
+    open_every_tab(window.view_inventory)
     assert window.view_inventory.custody_panel.btn_new_auth.isEnabled() is False
     assert window.view_inventory.reservations_panel.btn_new_res.isEnabled() is False
 

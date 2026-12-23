@@ -6,9 +6,10 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from typing import Any
 
-from PySide6.QtCore import Qt, QThread
-from PySide6.QtWidgets import QProgressDialog
+from PySide6.QtCore import QEventLoop, Qt, QThread
+from PySide6.QtWidgets import QApplication, QProgressDialog, QWidget
 
 from coopera.application.dtos import UserDTO
 from coopera.application.session_context import SessionContext
@@ -39,18 +40,49 @@ class NonClosableProgressDialog(QProgressDialog):
 
 
 class ReportWorker(QThread):
-    """Executa a geração de um relatório em nome do operador que a pediu e guarda o erro, se houver."""
+    """Executa a tarefa em nome do operador que a pediu e guarda o resultado ou o erro."""
 
     def __init__(self, action: Callable[[], object], user: UserDTO) -> None:
         super().__init__()
         self._action = action
         self._user = user
+        self.result: object = None
         self.error: Exception | None = None
 
     def run(self) -> None:
         # A sessão do operador vale por thread: sem isto o serviço recusaria a leitura.
         try:
             with SessionContext.scope_user(self._user):
-                self._action()
+                self.result = self._action()
         except Exception as exc:
             self.error = exc
+
+
+def run_in_background(parent: QWidget, title: str, message: str, action: Callable[[], object]) -> Any:
+    """Roda ``action`` fora da thread da tela, com aviso de andamento, e devolve o resultado ou repassa o erro.
+
+    A chamada só retorna no fim, mas a janela continua respondendo: em tarefas longas o Windows
+    mostrava "Não está respondendo" e a pessoa podia fechar o programa.
+    """
+    worker = ReportWorker(action, SessionContext.get_current_user())
+    progress = NonClosableProgressDialog(message, None, 0, 0, parent)
+    progress.setWindowTitle(title)
+    progress.setWindowModality(Qt.WindowModality.WindowModal)
+    progress.setCancelButton(None)
+    progress.setMinimumDuration(0)
+    waiting = QEventLoop()
+    worker.finished.connect(waiting.quit)
+    QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+    try:
+        progress.show()
+        worker.start()
+        waiting.exec()
+    finally:
+        worker.wait()
+        progress.allow_close = True
+        progress.close()
+        progress.deleteLater()
+        QApplication.restoreOverrideCursor()
+    if worker.error is not None:
+        raise worker.error
+    return worker.result

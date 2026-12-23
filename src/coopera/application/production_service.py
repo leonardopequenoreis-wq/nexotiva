@@ -13,7 +13,7 @@ from coopera.application.dtos import (
     ProductionRecordDTO,
     ProductionSummaryDTO,
 )
-from coopera.application.member_privacy import visible_cpf
+from coopera.application.member_privacy import one_cpf_check, visible_cpf
 from coopera.application.session_context import SessionContext
 from coopera.domain.entities import Member, Product, ProductionRecord
 from coopera.domain.exceptions import EntityNotFoundError, ValidationError
@@ -259,6 +259,7 @@ class ProductionService:
             raise
         return self._to_dto(saved)
 
+    @one_cpf_check()
     def list_records(
         self,
         start_date: date | None = None,

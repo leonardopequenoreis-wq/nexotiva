@@ -9,7 +9,7 @@ from sqlalchemy.exc import IntegrityError
 
 from coopera.application.corrections import changed_fields, snapshot
 from coopera.application.dtos import MemberCreateDTO, MemberDTO, MemberUpdateDTO
-from coopera.application.member_privacy import can_read_cpf, visible_cpf
+from coopera.application.member_privacy import can_read_cpf, one_cpf_check, visible_cpf
 from coopera.application.session_context import SessionContext
 from coopera.application.sync.local_mutation_coordinator import LocalSyncMutationCoordinator
 from coopera.domain.entities import Member
@@ -280,18 +280,21 @@ class MemberService:
         member = self.member_repo.get_by_id(member_id)
         return self._to_dto(member) if member else None
 
+    @one_cpf_check()
     def list_members(self, include_inactive: bool = True) -> list[MemberDTO]:
         """Lista todos os cooperados cadastrados."""
         SessionContext.require_permission(Permission.MEMBER_READ)
         members = self.member_repo.list_all(include_inactive=include_inactive)
         return [self._to_dto(m) for m in members]
 
+    @one_cpf_check()
     def list_recent_members(self, limit: int = 5) -> list[MemberDTO]:
         """Lista apenas os cooperados mais recentes via LIMIT no SQL."""
         SessionContext.require_permission(Permission.MEMBER_READ)
         members = self.member_repo.list_recent(limit=limit)
         return [self._to_dto(m) for m in members]
 
+    @one_cpf_check()
     def search_members(self, query: str, active_only: bool = False) -> list[MemberDTO]:
         """Pesquisa cooperados com filtro textual."""
         SessionContext.require_permission(Permission.MEMBER_READ)

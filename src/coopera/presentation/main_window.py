@@ -23,6 +23,7 @@ from coopera.application.session_context import SessionContext
 from coopera.config import config
 from coopera.domain.exceptions import CooperaDomainError, UnauthenticatedError
 from coopera.domain.value_objects import ROLE_PERMISSIONS, Permission
+from coopera.presentation.components.background_task import run_in_background
 from coopera.presentation.components.brand_logo import load_brand_icon
 from coopera.presentation.components.header import Header
 from coopera.presentation.components.responsive_layout import install_responsive_window_fit
@@ -730,7 +731,12 @@ class MainWindow(QMainWindow):
         if not SessionContext.has_permission(Permission.BACKUP_CREATE):
             return
         try:
-            meta = self.backup_service.create_auto_backup_if_stale()
+            meta = run_in_background(
+                self,
+                "Cópia de segurança",
+                "Fazendo a cópia de segurança. Aguarde...",
+                self.backup_service.create_auto_backup_if_stale,
+            )
             if meta is None:
                 QMessageBox.information(
                     self,

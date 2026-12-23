@@ -145,6 +145,9 @@ def show_unread(view: QWidget, message: str = NOT_READ) -> None:
     clear = getattr(view, "clear_unread", None)
     if callable(clear):
         clear()
+    lazy_tabs = getattr(view, "_lazy", None)
+    if lazy_tabs is not None:
+        lazy_tabs.emptied()
     for card in view.findChildren(StatCard):
         card.mark_unread()
     for table in view.findChildren(QTableWidget):

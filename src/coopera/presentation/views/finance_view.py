@@ -4,6 +4,7 @@
 """Visão completa do módulo Financeiro (Entradas, Saídas e Saldos)."""
 
 import calendar
+from collections.abc import Callable
 from datetime import date
 
 from PySide6.QtCore import Qt
@@ -37,6 +38,7 @@ from coopera.domain.exceptions import CooperaDomainError
 from coopera.domain.value_objects import Permission, TransactionType
 from coopera.presentation.components.action_state import set_action_state
 from coopera.presentation.components.correction import ask_annul_reason
+from coopera.presentation.components.lazy_tabs import LazyTabs
 from coopera.presentation.components.responsive_layout import (
     install_responsive_dialog_fit,
     keep_rows_visible,
@@ -199,6 +201,8 @@ class FinanceView(QWidget):
         self.contribution_panel: ContributionPolicyPanel | None = None
         self.bank_reconciliation_panel: BankReconciliationPanel | None = None
         self.tabs: QTabWidget | None = None
+        self.cash_tab: QWidget | None = None
+        self._lazy: LazyTabs | None = None
         self.current_transactions: list[TransactionDTO] = []
         self._init_ui()
 
@@ -411,10 +415,16 @@ class FinanceView(QWidget):
                 )
                 self.tabs.addTab(self.bank_reconciliation_panel, "Conciliação")
             outer_layout.addWidget(self.tabs)
+            self.cash_tab = cash_tab
+            loaders: dict[QWidget, Callable[[], object]] = {cash_tab: self._on_filter_changed}
+            for panel in (self.titles_panel, self.contribution_panel, self.bank_reconciliation_panel):
+                if panel is not None:
+                    loaders[panel] = panel.refresh
+            self._lazy = LazyTabs(self, self.tabs, loaders)
 
     def _refresh_titles_only(self) -> None:
-        if self.titles_panel is not None:
-            self.titles_panel.refresh()
+        if self._lazy is not None:
+            self._lazy.outdate(self.titles_panel)
 
     def _on_titles_changed(self) -> None:
         """Depois de uma ação em Títulos: recalcula o caixa e a aba Contribuição.
@@ -422,9 +432,8 @@ class FinanceView(QWidget):
         A retenção e o estorno da retenção mudam a situação da contribuição ("Retida"/"Calculada"),
         que precisa aparecer sem o usuário clicar em "Atualizar".
         """
-        self._on_filter_changed()
-        if self.contribution_panel is not None:
-            self.contribution_panel.refresh()
+        if self._lazy is not None:
+            self._lazy.outdate(self.cash_tab, self.contribution_panel)
 
     def _get_current_period(self) -> tuple[date, date]:
         month = self.month_combo.currentData() or 1
@@ -495,6 +504,8 @@ class FinanceView(QWidget):
 
     def reset_session(self) -> None:
         """Limpa filtros, abas internas, tabela e subpainéis ao encerrar ou trocar sessão."""
+        if self._lazy is not None:
+            self._lazy.forget()
         if self.tabs is not None and self.tabs.count() > 0:
             self.tabs.setCurrentIndex(0)
         today = date.today()
@@ -533,14 +544,11 @@ class FinanceView(QWidget):
 
     @reads_screen
     def refresh(self) -> None:
-        """Recarrega os lançamentos do banco SQLite."""
-        self._on_filter_changed()
-        if self.titles_panel is not None:
-            self.titles_panel.refresh()
-        if self.contribution_panel is not None:
-            self.contribution_panel.refresh()
-        if self.bank_reconciliation_panel is not None:
-            self.bank_reconciliation_panel.refresh()
+        """Recarrega a aba à vista; as outras são lidas quando abertas."""
+        if self._lazy is None:
+            self._on_filter_changed()
+        else:
+            self._lazy.refresh()
 
     def _populate_table(self) -> None:
         self.table.setRowCount(0)

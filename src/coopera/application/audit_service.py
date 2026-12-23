@@ -22,7 +22,7 @@ from coopera.application.export_service import (
     _sanitize_spreadsheet_text,
     validate_safe_export_path,
 )
-from coopera.application.member_privacy import visible_text
+from coopera.application.member_privacy import one_cpf_check, visible_text
 from coopera.application.session_context import SessionContext
 from coopera.config import config
 from coopera.domain.entities import AuditLog
@@ -87,6 +87,7 @@ class AuditService:
         if f.start_date is not None and f.end_date is not None and f.start_date > f.end_date:
             raise ValidationError("A data inicial não pode ser posterior à data final.")
 
+    @one_cpf_check()
     def query_logs(self, filter_dto: AuditLogFilterDTO | None = None) -> list[AuditLogDTO]:
         """Consulta eventos da auditoria com autorização e filtros opcionais."""
         SessionContext.require_permission(Permission.AUDIT_READ)
