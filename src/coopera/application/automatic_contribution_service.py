@@ -59,13 +59,16 @@ from coopera.domain.value_objects import (
     SaleDeliveryType,
     SaleStatus,
     SyncStatus,
+    TitleStatus,
 )
 from coopera.infrastructure.database.connection import get_session_factory
 from coopera.infrastructure.database.models import (
+    AuditLogModel,
     CommercialOperationDeliveryModel,
     CommercialOperationModel,
     ContributionAssessmentModel,
     CustodyAuthorizationModel,
+    FinancialTitleModel,
     MemberModel,
     PriceFixationModel,
     SaleDeliveryModel,
@@ -74,7 +77,7 @@ from coopera.infrastructure.database.models import (
     SaleModel,
 )
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
-from coopera.utils.formatting import format_quantity
+from coopera.utils.formatting import format_date, format_quantity
 from coopera.utils.validators import parse_decimal, parse_quantity
 
 ZERO_QTY = Decimal("0.000")
@@ -125,6 +128,99 @@ def _accepted_total(s: Session, sale_item_id: str, *, exclude_delivery_id: str |
     return _q3(s.execute(stmt).scalar_one())
 
 
+def _live_assessments(s: Session, delivery_id: str) -> list[ContributionAssessmentModel]:
+    return list(
+        s.execute(
+            select(ContributionAssessmentModel).where(
+                ContributionAssessmentModel.operation_type == SALE_DELIVERY_OPERATION_TYPE,
+                ContributionAssessmentModel.operation_id == delivery_id,
+                ContributionAssessmentModel.status != ContributionAssessmentStatus.CANCELLED.value,
+                ContributionAssessmentModel.deleted_at.is_(None),
+            )
+        ).scalars()
+    )
+
+
+def _assessment_command_id(s: Session, delivery_id: str, origin_id: str) -> str:
+    """Identificador da apuração; aceite refeito depois de desfeito ganha outro, e a cancelada fica guardada."""
+    command_id, attempt = derived_command_id("sale-delivery-origin", delivery_id, origin_id), 1
+    while s.execute(
+        select(ContributionAssessmentModel.id).where(
+            ContributionAssessmentModel.command_id == command_id,
+            ContributionAssessmentModel.status == ContributionAssessmentStatus.CANCELLED.value,
+        )
+    ).first():
+        attempt += 1
+        command_id = derived_command_id("sale-delivery-origin", delivery_id, origin_id, str(attempt))
+    return command_id
+
+
+def cancel_sale_delivery_assessments(
+    s: Session, delivery: SaleDeliveryModel, *, audit_repo: AuditRepository, operator_name: str | None, operator_id: str | None
+) -> None:
+    """Cancela a contribuição de um aceite desfeito; recusa se ela já foi cobrada ou retida.
+
+    A origem é repartida na ordem dos aceites (``assess_sale_delivery_acceptance``). Por isso só o último
+    aceite do item se desfaz: refazer um do meio cobraria duas vezes da mesma origem.
+    """
+
+    def when(row: SaleDeliveryModel) -> tuple:
+        # O último registro da entrega na trilha é o do aceite que vale. ``updated_at`` não serve: o destino da
+        # recusa também o muda.
+        logged = s.execute(
+            select(func.max(AuditLogModel.timestamp)).where(
+                AuditLogModel.entity_name == "SaleDelivery", AuditLogModel.entity_id == row.id
+            )
+        ).scalar_one_or_none()
+        return logged or row.updated_at, row.id
+
+    if _origins(s, delivery.sale_item_id):
+        later = [
+            row
+            for row in s.execute(
+                select(SaleDeliveryModel).where(
+                    SaleDeliveryModel.sale_item_id == delivery.sale_item_id,
+                    SaleDeliveryModel.id != delivery.id,
+                    SaleDeliveryModel.accepted_quantity > 0,
+                    SaleDeliveryModel.deleted_at.is_(None),
+                )
+            ).scalars()
+            if when(row) > when(delivery)
+        ]
+        if later:
+            last = max(later, key=when)
+            raise ValidationError(
+                "A contribuição segue a ordem dos aceites. Desfaça primeiro o aceite mais recente deste item: a "
+                f"entrega de {format_quantity(_q3(last.quantity), last.unit)} em {format_date(last.delivery_date)}."
+            )
+    for row in _live_assessments(s, delivery.id):
+        if row.status == ContributionAssessmentStatus.RETAINED.value:
+            raise ValidationError(
+                "A contribuição desta entrega já foi retida no acerto com o cooperado. Use \"Estornar Retenção\" em "
+                "Títulos antes de desfazer o aceite."
+            )
+        title = s.get(FinancialTitleModel, row.title_id) if row.title_id else None
+        if title is not None and title.status != TitleStatus.CANCELLED.value:
+            raise ValidationError(
+                "A contribuição desta entrega já foi cobrada do cooperado. Em Títulos, estorne o que ele já pagou e "
+                "cancele a cobrança antes de desfazer o aceite."
+            )
+        previous = row.status
+        row.status = ContributionAssessmentStatus.CANCELLED.value
+        row.updated_at = utc_now()
+        row.version += 1
+        audit_repo.log(
+            action=AuditAction.UPDATE,
+            entity_name="ContributionAssessment",
+            entity_id=row.id,
+            user=operator_name,
+            user_id=operator_id,
+            details={"previous_status": previous, "status": row.status, "modality": row.modality,
+                     "sale_delivery_id": delivery.id},
+            session=s,
+        )
+
+
 def assess_sale_delivery_acceptance(
     s: Session,
     *,
@@ -166,7 +262,7 @@ def assess_sale_delivery_acceptance(
             audit_repo=audit_repo,
             operator_name=operator_name,
             operator_id=operator_id,
-            command_id=derived_command_id("sale-delivery-origin", delivery_id, origin.id),
+            command_id=_assessment_command_id(s, delivery_id, origin.id),
             modality=CommercialModality.COOP_LED,
             operation_type=SALE_DELIVERY_OPERATION_TYPE,
             operation_id=delivery_id,

@@ -18,6 +18,7 @@ from sqlalchemy import and_, select
 from sqlalchemy.orm import Session
 
 from coopera.application.dtos import OperationalDocumentCreateDTO, OperationalDocumentDTO
+from coopera.application.member_privacy import visible_text
 from coopera.application.session_context import SessionContext
 from coopera.application.sync.local_mutation_coordinator import LocalSyncMutationCoordinator
 from coopera.domain.entities import utc_now
@@ -161,13 +162,13 @@ class DocumentService:
             entity_id=row.entity_id,
             entity_label=cls._resolve_entity_label(session, row.entity_type, row.entity_id),
             doc_type=row.doc_type,
-            title=row.title,
-            reference_code=row.reference_code,
+            title=visible_text(row.title) or "",
+            reference_code=visible_text(row.reference_code),
             status=row.status,
             issue_date=row.issue_date,
             expires_on=row.expires_on,
-            file_reference=row.file_reference,
-            notes=row.notes,
+            file_reference=visible_text(row.file_reference),
+            notes=visible_text(row.notes),
             recorded_by=row.recorded_by,
             is_expired=is_expired,
             is_expiring_soon=is_expiring_soon,

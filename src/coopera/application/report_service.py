@@ -14,10 +14,11 @@ from decimal import Decimal
 from pathlib import Path
 
 from coopera.application import code_labels
-from coopera.application.dtos import classify_economic_status
+from coopera.application.dtos import cash_type_label, classify_economic_status, refunds_note
 from coopera.application.economic_indicators_service import EconomicIndicatorsService
 from coopera.application.export_service import ExportService, validate_safe_export_path
 from coopera.application.member_account_service import MemberAccountService
+from coopera.application.member_privacy import visible_cpf
 from coopera.application.ports.pdf_renderer import PdfRendererProtocol
 from coopera.application.pseudonymization_service import PseudonymizationService, community_key
 from coopera.application.receiving_service import ReceivingService
@@ -38,6 +39,7 @@ from coopera.infrastructure.repositories.production_repo import ProductionReposi
 from coopera.infrastructure.repositories.sale_repo import SaleRepository
 from coopera.utils.formatting import (
     NO_CATEGORY_LABEL,
+    format_cpf,
     format_currency,
     format_date,
     format_local_datetime,
@@ -223,7 +225,7 @@ class ReportService:
             m.id: format_member_display(
                 m.name,
                 m.internal_code,
-                m.cpf,
+                visible_cpf(m.cpf),
                 m.community,
                 is_homonym=name_counts.get((m.name or "").strip().lower(), 0) > 1,
             )
@@ -328,15 +330,11 @@ class ReportService:
             else "Período: Histórico Consolidado"
         )
 
-        total_income = sum(
-            (t.amount for t in transactions if t.transaction_type == TransactionType.ENTRADA),
-            Decimal("0.00"),
-        )
-        total_expense = sum(
-            (t.amount for t in transactions if t.transaction_type == TransactionType.SAIDA),
-            Decimal("0.00"),
-        )
-        balance = total_income - total_expense
+        totals = self._finance_repo.summarize(transactions)
+        total_income, total_expense, balance = totals.income, totals.expenses, totals.balance
+        refund_ids = self._finance_repo.reversal_ids()
+        note = refunds_note(totals.refunds_in, totals.refunds_out)
+        refunds_html = f'<div style="font-size: 8pt; margin-top: 3px;">{note}</div>' if note else ""
 
         if balance > Decimal("0.00"):
             bal_bg, bal_border, bal_title_color, bal_val_color = "#DCFCE7", "#15803D", "#166534", "#14532D"
@@ -361,6 +359,7 @@ class ReportService:
                 <td width="34%" style="background-color: {bal_bg}; border-left: 4px solid {bal_border}; padding: 10px;">
                     <div style="font-size: 8pt; color: {bal_title_color}; font-weight: bold;">SALDO OPERACIONAL</div>
                     <div style="font-size: 13pt; color: {bal_val_color}; font-weight: bold; margin-top: 4px;">{format_currency(balance)}</div>
+                    {refunds_html}
                 </td>
             </tr>
         </table>
@@ -374,7 +373,7 @@ class ReportService:
             cat_name = html.escape(str(categories.get(tx.category_id, NO_CATEGORY_LABEL)), quote=True)
             mem_name = html.escape(str(members.get(tx.member_id, "—") if tx.member_id else "—"), quote=True)
             safe_description = html.escape(str(tx.description or ""), quote=True)
-            type_str = "Entrada" if tx.transaction_type == TransactionType.ENTRADA else "Saída"
+            type_str = cash_type_label(tx.transaction_type, tx.id in refund_ids)
             type_color = "#15803D" if tx.transaction_type == TransactionType.ENTRADA else "#B91C1C"
 
             rows_html += f"""
@@ -434,7 +433,7 @@ class ReportService:
             else:
                 m = self._member_repo.get_by_id(member_id)
                 if m:
-                    member_name = format_member_display(m.name, m.internal_code, m.cpf, m.community)
+                    member_name = format_member_display(m.name, m.internal_code, visible_cpf(m.cpf), m.community)
 
         title = "Relatório de Colheitas por Cooperado"
         sub = f"Produtor: {member_name} • " if member_name else "Todos os Cooperados • "
@@ -844,13 +843,7 @@ class ReportService:
         )
         header = self._get_coop_header_html("Extrato Individual do Cooperado", period_label)
 
-        cpf_digits = "".join(ch for ch in (member.cpf or "") if ch.isdigit())
-        if len(cpf_digits) == 11:
-            cpf_display = f"{cpf_digits[:3]}.{cpf_digits[3:6]}.{cpf_digits[6:9]}-{cpf_digits[9:]}"
-        elif member.cpf:
-            cpf_display = member.cpf
-        else:
-            cpf_display = "Não informado"
+        cpf_display = format_cpf(visible_cpf(member.cpf)) or "Não informado"
 
         safe_member_name = html.escape(str(member.name), quote=True)
         safe_code = html.escape(str(member.internal_code or "—"), quote=True)
@@ -932,13 +925,15 @@ class ReportService:
         )
         member_txs = [t for t in all_txs if t.member_id == member.id]
         unlinked_count = sum(1 for t in all_txs if t.member_id is None)
-        total_outflows = sum(
-            (t.amount for t in member_txs if t.transaction_type == TransactionType.SAIDA),
-            Decimal("0.00"),
+        member_cash = self._finance_repo.summarize(member_txs)
+        total_outflows, total_inflows = member_cash.expenses, member_cash.income
+        refund_ids = self._finance_repo.reversal_ids()
+        note_style = '<div style="font-size: 7.5pt; margin-top: 3px;">'
+        paid_back = (  # o repasse estornado voltou ao caixa: o cooperado não ficou com ele
+            f"{note_style}Estornado: {format_currency(member_cash.refunds_in)}</div>" if member_cash.refunds_in else ""
         )
-        total_inflows = sum(
-            (t.amount for t in member_txs if t.transaction_type == TransactionType.ENTRADA),
-            Decimal("0.00"),
+        given_back = (
+            f"{note_style}Estornado: {format_currency(member_cash.refunds_out)}</div>" if member_cash.refunds_out else ""
         )
 
         summary_html = f"""
@@ -956,10 +951,12 @@ class ReportService:
                 <td width="25%" valign="top" style="background-color: #FEF2F2; border-left: 4px solid #B91C1C; padding: 8px;">
                     <div style="font-size: 7.5pt; color: #991B1B; font-weight: bold;">REPASSES / SAÍDAS</div>
                     <div style="font-size: 11.5pt; color: #7F1D1D; font-weight: bold; margin-top: 4px;">{format_currency(total_outflows)}</div>
+                    {paid_back}
                 </td>
                 <td width="25%" valign="top" style="background-color: #EFF6FF; border-left: 4px solid #1D4ED8; padding: 8px;">
                     <div style="font-size: 7.5pt; color: #1E40AF; font-weight: bold;">ENTRADAS VINCULADAS</div>
                     <div style="font-size: 11.5pt; color: #1E3A8A; font-weight: bold; margin-top: 4px;">{format_currency(total_inflows)}</div>
+                    {given_back}
                 </td>
             </tr>
         </table>
@@ -1012,7 +1009,9 @@ class ReportService:
         fin_rows_html = ""
         for t in member_txs:
             is_in = t.transaction_type == TransactionType.ENTRADA
-            type_label = "Entrada" if is_in else "Saída / Repasse"
+            type_label = (
+                cash_type_label(t.transaction_type, True) if t.id in refund_ids else "Entrada" if is_in else "Saída / Repasse"
+            )
             color = "#15803D" if is_in else "#B91C1C"
             cat_name = html.escape(str(categories.get(t.category_id, NO_CATEGORY_LABEL)), quote=True)
             desc = html.escape(str(t.description), quote=True)
@@ -1337,11 +1336,13 @@ class ReportService:
         categories = {c.id: c.name for c in self._finance_repo.list_categories()}
         members = self._build_member_display_map()
 
+        totals = self._finance_repo.summarize(txs)
+        refund_ids = self._finance_repo.reversal_ids()
         headers = ["Data", "Tipo", "Categoria", "Descrição", "Cooperado", "Valor (R$)"]
         rows = [
             [
                 t.transaction_date,
-                "Entrada" if t.transaction_type == TransactionType.ENTRADA else "Saída",
+                cash_type_label(t.transaction_type, t.id in refund_ids),
                 categories.get(t.category_id, NO_CATEGORY_LABEL),
                 t.description,
                 members.get(t.member_id, "") if t.member_id else "",
@@ -1349,20 +1350,19 @@ class ReportService:
             ]
             for t in txs
         ]
-        total_income = sum(
-            (t.amount for t in txs if t.transaction_type == TransactionType.ENTRADA),
-            Decimal("0.00"),
-        )
-        total_expense = sum(
-            (t.amount for t in txs if t.transaction_type == TransactionType.SAIDA),
-            Decimal("0.00"),
-        )
-        balance = total_income - total_expense
         summary_rows = [
-            ["", "Resumo", "", "Total de Entradas", "", total_income],
-            ["", "Resumo", "", "Total de Saídas", "", total_expense],
-            ["", "Resumo", "", "Saldo Operacional", "", balance],
+            ["", "Resumo", "", "Total de Entradas", "", totals.income],
+            ["", "Resumo", "", "Total de Saídas", "", totals.expenses],
+            ["", "Resumo", "", "Saldo Operacional", "", totals.balance],
         ]
+        refund_rows = [
+            ["", "Resumo", "", label, "", amount]
+            for label, amount in (
+                ("Estornos que entraram", totals.refunds_in), ("Estornos que saíram", totals.refunds_out)
+            )
+            if amount
+        ]
+        summary_rows[2:2] = refund_rows
         return ExportService.export_to_xlsx(
             "Financeiro",
             headers,
@@ -1607,6 +1607,7 @@ class ReportService:
                 <td width="25%" valign="top" style="background-color: #FEF2F2; border-left: 4px solid #B91C1C; padding: 8px;">
                     <div style="font-size: 7.5pt; color: #991B1B; font-weight: bold;">DESPESAS OPERACIONAIS</div>
                     <div style="font-size: 11.5pt; color: #7F1D1D; font-weight: bold; margin-top: 4px;">{format_currency(report.total_operational_expenses)}</div>
+                    <div style="font-size: 7.5pt; margin-top: 3px;">{html.escape(report.refunds_note)}</div>
                 </td>
             </tr>
         </table>

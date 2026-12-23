@@ -58,6 +58,8 @@ class _Delivery:
     kilos: Decimal
     accepted: Decimal | None = None
     undestined: Decimal = ZERO
+    settled: Decimal = ZERO  # recusado que já voltou ou se perdeu; não se desfaz com o aceite
+    returned_after: bool = False
 
 
 @dataclass
@@ -67,6 +69,7 @@ class _Sale:
     kilos: Decimal
     with_buyer: Decimal
     active: bool = True
+    has_return: bool = False
     deliveries: list[_Delivery] = field(default_factory=list)
 
     @property
@@ -214,6 +217,9 @@ class _Model:
         if done is not None:
             sale.with_buyer -= kilos
             self.own += kilos
+            sale.has_return = True
+            for delivery in sale.deliveries:
+                delivery.returned_after = True
 
     def deliver_again(self):
         # A parte recusada pode ser reposta mesmo antes de ter destino.
@@ -237,7 +243,7 @@ class _Model:
     @staticmethod
     def _accepted(sale, delivery, accepted):
         delivery.accepted = accepted
-        delivery.undestined = delivery.kilos - accepted
+        delivery.undestined = delivery.kilos - delivery.settled - accepted
         sale.with_buyer -= delivery.undestined
 
     def accept(self):
@@ -245,14 +251,29 @@ class _Model:
         if sale is None:
             return
         delivery = sale.waiting[0]
-        accepted = self.kilos(delivery.kilos)
-        self.history.append(f"aceite de {accepted} em {delivery.kilos}")
+        limit = delivery.kilos - delivery.settled
+        accepted = self.rng.choice([limit, self.kilos(delivery.kilos)])
+        self.history.append(f"aceite de {accepted} em {delivery.kilos}, {delivery.settled} já com destino")
         done = self.attempt(
-            accepted <= delivery.kilos,
+            accepted == limit or (accepted < limit and not delivery.returned_after),
             lambda: self.svcs.sale_delivery_service.register_acceptance(delivery.id, accepted),
         )
         if done is not None:
             self._accepted(sale, delivery, accepted)
+
+    def undo(self):
+        sale = self.pick(x for x in self.sales if x.active and len(x.waiting) < len(x.deliveries))
+        if sale is None:
+            return
+        delivery = self.pick(d for d in sale.deliveries if d.accepted is not None)
+        self.history.append(f"desfazer aceite de {delivery.accepted} em {delivery.kilos}; sem destino {delivery.undestined}")
+        done = self.attempt(
+            not (delivery.undestined and sale.has_return),
+            lambda: self.svcs.sale_delivery_service.undo_acceptance(delivery.id, reason="Ensaio"),
+        )
+        if done is not None:
+            sale.with_buyer += delivery.undestined
+            delivery.accepted, delivery.undestined = None, ZERO
 
     def destine(self):
         sale = self.pick(x for x in self.sales if x.active and x.undestined > 0)
@@ -271,6 +292,7 @@ class _Model:
         )
         if done is not None:
             delivery.undestined -= kilos
+            delivery.settled += kilos
             if where is RejectionDestination.RETURNED_TO_STOCK:
                 self.own += kilos
 
@@ -327,7 +349,7 @@ class _Model:
 
 
 OPERATIONS = {
-    "deliver": 5, "release": 6, "sell": 5, "give_back": 4, "deliver_again": 5, "accept": 4, "destine": 4,
+    "deliver": 5, "release": 6, "sell": 5, "give_back": 4, "deliver_again": 5, "accept": 5, "destine": 4, "undo": 3,
     "cancel": 2, "reverse": 2, "revoke": 2, "lose": 1, "count": 1,
 }
 

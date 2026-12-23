@@ -118,7 +118,7 @@ def promised_by_product(session: Session, *, linked: bool = True) -> dict[tuple[
     """Σ do que foi vendido para entregar em partes e ainda não saiu, por produto e unidade.
 
     Fórmula, por item, a mesma do pendente da janela Entregas: vendido − entregue + devolvido. Com aceite
-    registrado, só o aceito conta como entregue.
+    registrado, só o aceito conta como entregue; sem ele, vale ``left_with_buyer``.
     Venda que baixou o estoque ao ser criada não deve nada. ``linked=False`` deixa de fora a venda vinculada a
     contrato, que já aparece no que falta cumprir dele. Venda de outra estação também fica de fora: as entregas
     dela não chegam aqui.
@@ -128,13 +128,25 @@ def promised_by_product(session: Session, *, linked: bool = True) -> dict[tuple[
         InventoryMovementModel.reference_id.is_not(None),
         InventoryMovementModel.deleted_at.is_(None),
     )
+    destined = (
+        select(func.coalesce(func.sum(DeliveryRejectionDestinationModel.quantity), 0))
+        .where(
+            DeliveryRejectionDestinationModel.source_type == REJECTION_SOURCE_SALE_DELIVERY,
+            DeliveryRejectionDestinationModel.source_id == SaleDeliveryModel.id,
+            DeliveryRejectionDestinationModel.deleted_at.is_(None),
+        )
+        .correlate(SaleDeliveryModel)
+        .scalar_subquery()
+    )
     delivered = (
         select(
             func.coalesce(
                 func.sum(
                     case(
                         (SaleDeliveryModel.delivery_type == SaleDeliveryType.RETURN.value, -SaleDeliveryModel.quantity),
-                        else_=func.coalesce(SaleDeliveryModel.accepted_quantity, SaleDeliveryModel.quantity),
+                        else_=func.coalesce(
+                            SaleDeliveryModel.accepted_quantity, SaleDeliveryModel.quantity - destined
+                        ),
                     )
                 ),
                 0,
@@ -186,6 +198,17 @@ def destined_for_delivery(session: Session, delivery_id: str) -> Decimal:
     return _q(total)
 
 
+def left_with_buyer(session: Session, delivery: SaleDeliveryModel) -> Decimal:
+    """Quanto da entrega conta como entregue: o aceito; sem aceite, tudo menos o que já teve destino.
+
+    Uma entrega sem aceite só tem destino registrado quando o aceite dela foi desfeito: a parte recusada já
+    voltou ao estoque ou se perdeu, e isso não se desfaz junto.
+    """
+    if delivery.accepted_quantity is not None:
+        return _q(delivery.accepted_quantity)
+    return _q(delivery.quantity) - destined_for_delivery(session, delivery.id)
+
+
 def on_the_way_for_contract_item(session: Session, contract_item_id: str) -> Decimal:
     """Σ do que já saiu do armazém em vendas vinculadas e o comprador ainda não aceitou nem recusou.
 
@@ -214,7 +237,7 @@ def on_the_way_for_contract_item(session: Session, contract_item_id: str) -> Dec
             if row.delivery_type == SaleDeliveryType.RETURN.value:
                 waiting -= _q(row.quantity)
             else:  # o recusado sai da conta de uma vez: ou voltou ao estoque, ou se perdeu
-                waiting += _q(row.quantity) - _q(row.accepted_quantity or 0) - _q(row.rejected_quantity or 0)
+                waiting += left_with_buyer(session, row) if row.accepted_quantity is None else ZERO_QTY
         total += max(ZERO_QTY, waiting)
     return total
 
@@ -282,6 +305,56 @@ def apply_acceptance_to_contract(
             "sale_delivery_id": delivery_id,
             "accepted_quantity": str(accepted),
             "new_fulfilled_quantity": str(new_fulfilled),
+            "contract_status": contract.status,
+        },
+        session=session,
+    )
+
+
+def undo_acceptance_on_contract(
+    session: Session,
+    *,
+    sale_item_id: str,
+    accepted: Decimal,
+    delivery_id: str,
+    audit_repo: AuditRepository,
+    operator_name: str | None,
+    operator_id: str | None,
+) -> None:
+    """Devolve ao contrato o que o aceite desfeito tinha cumprido (o inverso de ``apply_acceptance_to_contract``)."""
+    link = active_link_for_sale_item(session, sale_item_id)
+    if accepted <= ZERO_QTY or link is None:
+        return
+    item = session.get(CommercialContractItemModel, link.contract_item_id)
+    contract = session.get(CommercialContractModel, item.contract_id) if item is not None else None
+    if item is None or item.deleted_at is not None or contract is None or contract.deleted_at is not None:
+        raise EntityNotFoundError("Contrato vinculado à venda não encontrado.")
+    left = _q(item.delivered_quantity) - accepted
+    if left < ZERO_QTY:
+        raise ValidationError(
+            f"O contrato mostra só {format_quantity(_q(item.delivered_quantity), item.unit)} cumpridos, menos do que "
+            f"este aceite ({format_quantity(accepted, item.unit)}). Confira o cumprimento do contrato antes."
+        )
+    now = utc_now()
+    item.delivered_quantity = left
+    item.updated_at = now
+    item.version += 1
+    if contract.status == ContractStatus.FULFILLED.value and left < _q(item.committed_quantity):
+        contract.status = ContractStatus.ACTIVE.value
+        contract.updated_at = now
+        contract.version += 1
+    audit_repo.log(
+        action=AuditAction.UPDATE,
+        entity_name="CommercialContractItem",
+        entity_id=item.id,
+        user=operator_name,
+        user_id=operator_id,
+        details={
+            "contract_id": contract.id,
+            "origin": "undone_acceptance",
+            "sale_delivery_id": delivery_id,
+            "accepted_quantity": str(accepted),
+            "new_fulfilled_quantity": str(left),
             "contract_status": contract.status,
         },
         session=session,

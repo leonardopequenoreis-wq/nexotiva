@@ -3,14 +3,16 @@
 
 """Repositório de lançamentos e categorias financeiras."""
 
+import hashlib
 import re
+import uuid
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import func, select
+from sqlalchemy import func, literal, select, union_all
 from sqlalchemy.orm import Session
 
-from coopera.domain.calculations import calculate_balance, sum_expenses, sum_income
+from coopera.domain.calculations import CashTotals, summarize_cash
 from coopera.domain.entities import FinancialCategory, FinancialTransaction, ensure_utc
 from coopera.domain.exceptions import SyncHeadMismatchError
 from coopera.domain.value_objects import (
@@ -32,7 +34,53 @@ from coopera.infrastructure.database.models import (
 )
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
 from coopera.infrastructure.repositories.base_repo import BaseRepository
+from coopera.infrastructure.repositories.sale_repo import duplicate_reversal_compensation_id
 
+
+def settlement_reversal_transaction_id(original_id: str) -> str:
+    """Identificador do lançamento que estorna a baixa de um título, derivado do lançamento da baixa.
+
+    A baixa do título fica na estação que a registrou, mas os dois lançamentos viajam. Pelo identificador, a
+    outra estação reconhece o estorno sem coluna nova (como em ``duplicate_reversal_compensation_id``).
+    """
+    digest = hashlib.sha256(f"nexotiva:estorno-de-baixa:{original_id}".encode()).digest()
+    return str(uuid.UUID(bytes=digest[:16], version=4))
+
+
+def reversal_transaction_ids(session: Session) -> frozenset[str]:
+    """Lançamentos do caixa que só desfazem outro: estorno de baixa, de recebimento e a sua compensação.
+
+    O estorno de baixa feito antes de 23/12/2026 tem identificador sorteado: só a estação que o registrou o
+    reconhece, pela baixa do título.
+    """
+    settlement, sale_reversal = FinancialTitleSettlementModel, SalePaymentReversalModel
+    rows = session.execute(  # uma consulta só: as telas do caixa chamam isto a cada leitura
+        union_all(
+            select(literal("caixa"), FinancialTransactionModel.id, FinancialTransactionModel.id),
+            select(literal("título"), settlement.id, settlement.financial_transaction_id).where(
+                settlement.is_reversal.is_(True),
+                settlement.financial_transaction_id.is_not(None),
+                settlement.deleted_at.is_(None),
+            ),
+            select(literal("venda"), sale_reversal.id, sale_reversal.financial_transaction_id).where(
+                sale_reversal.financial_transaction_id.is_not(None), sale_reversal.deleted_at.is_(None)
+            ),
+        )
+    )
+    everything, found = set(), set()
+    for source, row_id, tx_id in rows:
+        if source == "caixa":
+            everything.add(tx_id)
+            continue
+        found.add(tx_id)
+        if source == "venda":
+            found.add(duplicate_reversal_compensation_id(row_id))
+    found |= everything & {settlement_reversal_transaction_id(tx_id) for tx_id in everything}
+    return frozenset(found)
+
+
+SETTLEMENT_PREFIX, SETTLEMENT_REVERSAL_PREFIX = "Baixa de título: ", "Estorno de baixa: "
+TITLE_ENTRY_PREFIXES = (SETTLEMENT_PREFIX, SETTLEMENT_REVERSAL_PREFIX)
 _SALE_IN_NOTES = re.compile(r"\bvenda #?[0-9a-f]{8}", re.IGNORECASE)
 
 
@@ -352,12 +400,16 @@ class FinanceRepository(BaseRepository):
             ).scalar_one_or_none()
             if found is not None:
                 return origin
-        # Entradas sem ligação direta: compensação de estorno e pagamento de venda anterior ao livro de
-        # baixas citam a venda na observação.
-        notes = self.session.execute(
-            select(FinancialTransactionModel.notes).where(FinancialTransactionModel.id == tx_id)
-        ).scalar_one_or_none()
-        return "SALE" if _SALE_IN_NOTES.search(notes or "") else None
+        # Sem ligação direta: compensação de estorno e pagamento de venda anterior ao livro de baixas citam a
+        # venda na observação. A baixa de título não viaja: na outra estação, só a descrição conta de onde veio.
+        notes, description = self.session.execute(
+            select(FinancialTransactionModel.notes, FinancialTransactionModel.description).where(
+                FinancialTransactionModel.id == tx_id
+            )
+        ).one_or_none() or (None, None)
+        if _SALE_IN_NOTES.search(notes or ""):
+            return "SALE"
+        return "TITLE" if (description or "").startswith(TITLE_ENTRY_PREFIXES) else None
 
     def list_transactions(
         self,
@@ -393,18 +445,15 @@ class FinanceRepository(BaseRepository):
         models = self.session.execute(stmt).scalars().all()
         return [self._to_domain_transaction(m) for m in models]
 
-    def get_period_totals(self, start_date: date, end_date: date) -> tuple[Decimal, Decimal, Decimal]:
-        """Retorna (receitas, despesas, saldo) calculados exatamente com Decimal para o período."""
-        txs = self.list_transactions(start_date=start_date, end_date=end_date)
-        income = sum_income(txs)
-        expenses = sum_expenses(txs)
-        balance = calculate_balance(income, expenses)
-        return income, expenses, balance
+    def get_period_totals(self, start_date: date, end_date: date) -> CashTotals:
+        """Totais do período, com os estornos à parte."""
+        return self.summarize(self.list_transactions(start_date=start_date, end_date=end_date))
 
-    def get_monthly_totals(self, year: int, month: int) -> tuple[Decimal, Decimal, Decimal]:
-        """Retorna (receitas, despesas, saldo) do mês específico."""
-        import calendar
-        _, last_day = calendar.monthrange(year, month)
-        start_date = date(year, month, 1)
-        end_date = date(year, month, last_day)
-        return self.get_period_totals(start_date, end_date)
+    def summarize(self, transactions: list[FinancialTransaction]) -> CashTotals:
+        """Totais de uma lista de lançamentos: a mesma conta na tela, no PDF e na planilha."""
+        refunds = self.reversal_ids()
+        return summarize_cash((t.transaction_type, t.amount, t.id in refunds) for t in transactions)
+
+    def reversal_ids(self) -> frozenset[str]:
+        """Lançamentos que são estorno (``reversal_transaction_ids``)."""
+        return reversal_transaction_ids(self.session)

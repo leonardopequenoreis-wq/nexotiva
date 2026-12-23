@@ -82,7 +82,7 @@ class _Model:
         self.svcs.finance_service.ensure_default_categories()
         self.products = [self.coop.product(name) for name in ("Castanha", "Açaí", "Farinha")]
         self.sales, self.titles = {}, {}
-        self.cash = []  # (data, tipo, valor) do que nasceu de venda ou título
+        self.cash = []  # (data, tipo, valor, é estorno?) do que nasceu de venda ou título
         self.loose = {}  # lançamentos avulsos, que podem ser corrigidos e anulados
         self.done = Counter()
 
@@ -107,8 +107,17 @@ class _Model:
         return result
 
     def moved(self, kind, start=date.min, end=date.max):
-        entries = [*self.cash, *self.loose.values()]
+        """Tudo o que se moveu no caixa, com os estornos."""
+        entries = [*(row[:3] for row in self.cash), *self.loose.values()]
         return sum((v for day, k, v in entries if k == kind and start <= day <= end), ZERO)
+
+    def undone(self, kind, start, end):
+        return sum((v for day, k, v, refund in self.cash if refund and k == kind and start <= day <= end), ZERO)
+
+    def cash_totals(self, start, end):
+        """(entradas, saídas, saldo): o estorno conta só no saldo."""
+        moved_in, moved_out = self.moved(IN, start, end), self.moved(OUT, start, end)
+        return moved_in - self.undone(IN, start, end), moved_out - self.undone(OUT, start, end), moved_in - moved_out
 
     def sold(self, start, end):
         return sum((s.total for s in self.sales.values() if not s.cancelled and start <= s.day <= end), ZERO)
@@ -118,16 +127,16 @@ class _Model:
         ref = self.random.choice([*DATES, TODAY, TODAY])
         for day in {ref, TODAY}:
             start, end = _month(day)
-            income, expenses = self.moved(IN, start, end), self.moved(OUT, start, end)
+            income, expenses, balance = self.cash_totals(start, end)
             s = self.svcs.finance_service.get_monthly_summary(day.year, day.month)
             month = f"{day:%m/%Y}"
             self.same(f"resumo de {month}", (s.total_income, s.total_expenses, s.net_balance),
-                      (income, expenses, income - expenses))
+                      (income, expenses, balance))
             self.same(f"vendas de {month}", self.svcs.sale_service.get_monthly_total(day.year, day.month),
                       self.sold(start, end))
             r = self.svcs.management_service.analyze(start, end)
-            self.same(f"análise gerencial de {month}", (r.income, r.expenses, r.sales),
-                      (income, expenses, self.sold(start, end)))
+            self.same(f"análise gerencial de {month}", (r.income, r.expenses, r.net_cash, r.sales),
+                      (income, expenses, balance, self.sold(start, end)))
         self.check_dashboard(ref)
         self.check_titles()
         for sale_id in self.random.sample(list(self.sales), min(4, len(self.sales))):
@@ -154,11 +163,11 @@ class _Model:
     def check_dashboard(self, ref):
         start, end = _month(ref)
         m = self.svcs.dashboard_service.get_metrics(ref)
-        income, expenses = self.moved(IN, start, end), self.moved(OUT, start, end)
+        income, expenses, balance = self.cash_totals(start, end)
         self.same(
             f"painel em {ref:%d/%m/%Y}",
             (m.current_month_income, m.current_month_expenses, m.current_month_balance, m.current_month_sales),
-            (income, expenses, income - expenses, self.sold(start, end)),
+            (income, expenses, balance, self.sold(start, end)),
         )
         unpaid = {i: s for i, s in self.sales.items() if not s.cancelled and s.left > 0}
         self.same("painel, vendas em aberto", {a.sale_id: a.total_amount for a in m.receivable_alerts},
@@ -223,12 +232,12 @@ class _Model:
     def pay(self, debt, key, amount, day, in_cash):
         debt.payments[key] = (amount, day, in_cash)
         if in_cash:
-            self.cash.append((day, IN if debt.income else OUT, amount))
+            self.cash.append((day, IN if debt.income else OUT, amount, False))
 
     def undo(self, debt, key, day):
         amount, _, in_cash = debt.payments.pop(key)
         if in_cash:
-            self.cash.append((day, OUT if debt.income else IN, amount))
+            self.cash.append((day, OUT if debt.income else IN, amount, True))
 
     def sell(self):
         lines = [

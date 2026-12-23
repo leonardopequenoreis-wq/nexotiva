@@ -53,12 +53,17 @@ from coopera.domain.value_objects import (
     StockReservationStatus,
 )
 from coopera.presentation.components.action_state import set_action_state
+from coopera.presentation.components.correction import ask_reason
 from coopera.presentation.components.date_field import DateField, dates_are_valid
 from coopera.presentation.components.responsive_layout import (
     install_responsive_dialog_fit,
     make_dialog_scrollable,
 )
-from coopera.presentation.components.screen_feedback import report_failure
+from coopera.presentation.components.screen_feedback import (
+    refresh_after_save,
+    report_failure,
+    try_save,
+)
 from coopera.presentation.components.table_utils import (
     configure_responsive_table,
     finalize_table_display,
@@ -735,6 +740,13 @@ class SaleDeliveriesDialog(QDialog):
         self.btn_acceptance.clicked.connect(self._open_acceptance_dialog)
         action_bar.addWidget(self.btn_acceptance)
 
+        self.btn_undo_acceptance = QPushButton("Desfazer Aceite")
+        self.btn_undo_acceptance.setObjectName("secondaryBtn")
+        self.btn_undo_acceptance.setAccessibleName("Desfazer o aceite da entrega selecionada")
+        self.btn_undo_acceptance.setEnabled(False)
+        self.btn_undo_acceptance.clicked.connect(self._undo_acceptance)
+        action_bar.addWidget(self.btn_undo_acceptance)
+
         self.btn_destination = QPushButton("Destino da Recusa")
         self.btn_destination.setObjectName("secondaryBtn")
         self.btn_destination.setAccessibleName("Registrar destino da quantidade recusada na entrega selecionada")
@@ -924,6 +936,13 @@ class SaleDeliveriesDialog(QDialog):
             else:
                 dest_reason = ""
 
+        if not SessionContext.has_permission(Permission.SYNC_RESOLVE_CONFLICT):
+            undo_reason = "Só Gestor ou Administrador desfaz um aceite."
+        elif ev is None:
+            undo_reason = "Selecione uma entrega na tabela de histórico."
+        else:
+            undo_reason = "" if is_delivery and ev.accepted_quantity is not None else "Não há aceite para desfazer."
+        set_action_state(self.btn_undo_acceptance, not undo_reason, undo_reason)
         set_action_state(self.btn_acceptance, not acc_reason, acc_reason)
         set_action_state(self.btn_destination, not dest_reason, dest_reason)
 
@@ -942,6 +961,24 @@ class SaleDeliveriesDialog(QDialog):
             return
         if DeliveryAcceptanceDialog(self.delivery_service, ev, parent=self).exec() == QDialog.DialogCode.Accepted:
             self.refresh()
+
+    def _undo_acceptance(self) -> None:
+        ev = self.selected_event()
+        if ev is None or not SessionContext.has_permission(Permission.SYNC_RESOLVE_CONFLICT):
+            return
+        reason = ask_reason(
+            self,
+            "Desfazer Aceite",
+            f"Entrega de {_qty(ev.quantity, ev.unit)} em {ev.delivery_date.strftime('%d/%m/%Y')}, "
+            f"com {_qty(ev.accepted_quantity, ev.unit)} aceitos.\n\n"
+            "O contrato deixa de contar esta entrega, e a contribuição que nasceu dela é cancelada.\n"
+            "O produto continua com o comprador, e o estoque não muda.",
+            action="Desfazer Aceite",
+        )
+        if reason is not None and try_save(
+            self, self.delivery_service.undo_acceptance, ev.id, reason=reason, refused="O aceite não foi desfeito"
+        ):
+            refresh_after_save(self, self.refresh)
 
     def _open_destination_dialog(self) -> None:
         ev = self.selected_event()

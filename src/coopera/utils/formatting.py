@@ -154,6 +154,16 @@ def format_cpf(cpf: str | None) -> str:
     return cpf
 
 
+def mask_cpf(document: str | None) -> str | None:
+    """Esconde as pontas do CPF: ``***.456.789-**``. CNPJ é público e passa inteiro."""
+    digits = clean_document(document)
+    if not digits:
+        return None if document is None else ""
+    if len(digits) == 14:
+        return document
+    return f"***.{digits[3:6]}.{digits[6:9]}-**" if len(digits) == 11 else "***"
+
+
 def format_cnpj(cnpj: str | None) -> str:
     """Formata uma string de 14 dígitos para o padrão 00.000.000/0000-00."""
     if not cnpj:
@@ -226,6 +236,8 @@ def format_member_display(
     if code:
         return f"{clean_name} [{code}]"
     if is_homonym:
+        if cpf and "*" in cpf:  # já escondido: mostrar outros dígitos dele o revelaria
+            return f"{clean_name} [CPF {cpf}]"
         digits = re.sub(r"[^0-9]", "", cpf or "")
         if len(digits) >= 4:
             return f"{clean_name} [CPF •••{digits[-4:]}]"

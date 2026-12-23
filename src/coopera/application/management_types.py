@@ -16,6 +16,7 @@ class LedgerRow:
     category: str
     kind: str
     amount: Decimal
+    is_refund: bool = False
 
 
 @dataclass(frozen=True)
@@ -23,6 +24,11 @@ class MonthPoint:
     month: str
     income: Decimal
     expenses: Decimal
+    refunds: Decimal = Decimal("0.00")  # estornos que entraram menos os que saíram
+
+    @property
+    def net(self) -> Decimal:
+        return self.income - self.expenses + self.refunds
 
 
 @dataclass(frozen=True)
@@ -46,14 +52,16 @@ class ManagementReport:
     expense_categories: tuple[RankedValue, ...]
     sold_products: tuple[RankedValue, ...]
     entries: tuple[LedgerRow, ...]
+    refunds: Decimal = Decimal("0.00")
+    previous_refunds: Decimal = Decimal("0.00")
 
     @property
     def net_cash(self) -> Decimal:
-        return self.income - self.expenses
+        return self.income - self.expenses + self.refunds
 
     @property
     def previous_net_cash(self) -> Decimal:
-        return self.previous_income - self.previous_expenses
+        return self.previous_income - self.previous_expenses + self.previous_refunds
 
     @property
     def sales_reconciliation_gap(self) -> Decimal | None:

@@ -107,11 +107,13 @@ class DashboardService:
             income = monthly_summary.total_income
             expenses = monthly_summary.total_expenses
             balance = monthly_summary.net_balance
+            refunds = monthly_summary.refunds_note
             recent_txs = self.finance_service.list_recent_transactions(limit=5)
         else:
             income = Decimal("0.00")
             expenses = Decimal("0.00")
             balance = Decimal("0.00")
+            refunds = ""
             recent_txs = []
 
         # Contagem de entregas de produção no mês e vendas do mês
@@ -202,6 +204,7 @@ class DashboardService:
             current_month_income=income,
             current_month_expenses=expenses,
             current_month_balance=balance,
+            current_month_refunds_note=refunds,
             recent_transactions=recent_txs,
             recent_members=recent_members,
             current_month_productions_count=prod_count,

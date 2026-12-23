@@ -58,6 +58,7 @@ from coopera.infrastructure.database.models import (
     FinancialTitleSettlementModel,
 )
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
+from coopera.infrastructure.repositories.finance_repo import reversal_transaction_ids
 from coopera.utils.formatting import format_currency, plural
 from coopera.utils.validators import parse_decimal, parse_percent
 
@@ -1069,8 +1070,20 @@ class ContributionService:
                     FinancialTransactionModel.transaction_date <= end_date,
                 )
             ).scalars().all()
+            refund_ids = reversal_transaction_ids(s)
+            undone = s.execute(
+                select(FinancialTransactionModel.id, FinancialTransactionModel.amount).where(
+                    FinancialTransactionModel.deleted_at.is_(None),
+                    FinancialTransactionModel.transaction_type == TransactionType.ENTRADA.value,
+                    FinancialTransactionModel.transaction_date >= start_date,
+                    FinancialTransactionModel.transaction_date <= end_date,
+                )
+            )
+            refunded = sum((Decimal(str(amount)) for tx_id, amount in undone if tx_id in refund_ids), ZERO)
             exp_grouped: dict[str, list[Decimal]] = {}
             for tx in exp_rows:
+                if tx.id in refund_ids:  # devolver um recebimento não é despesa
+                    continue
                 cname = cat_map.get(tx.category_id, "Outras despesas")
                 exp_grouped.setdefault(cname, []).append(
                     Decimal(str(tx.amount)).quantize(Decimal("0.01"))
@@ -1126,6 +1139,11 @@ class ContributionService:
                 by_policy=by_policy,
                 expenses_by_category=expenses_by_cat,
                 total_operational_expenses=total_expenses,
+                refunds_note=(
+                    f"No período, {format_currency(refunded)} em pagamentos foram estornados e voltaram ao caixa."
+                    if refunded
+                    else ""
+                ),
                 transparency_note=(
                     "Nota de transparência: contribuições operacionais têm natureza distinta de "
                     "cota-parte, sobras e receitas comerciais. As despesas listadas representam "

@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from coopera.application.dtos import cash_type_label
 from coopera.application.management_service import ManagementService
 from coopera.application.session_context import SessionContext
 from coopera.domain.exceptions import CooperaDomainError
@@ -99,7 +100,7 @@ class ManagementView(QWidget):
         self.chart.month_selected.connect(self._select_month)
         content.addWidget(self.chart)
         self.months = make_table(
-            "Dados do gráfico e comparação mensal", ["Mês", "Entradas", "Saídas", "Fluxo líquido"]
+            "Dados do gráfico e comparação mensal", ["Mês", "Entradas", "Saídas", "Estornos", "Fluxo líquido"]
         )
         self.months.cellClicked.connect(
             lambda row, column: (
@@ -176,7 +177,8 @@ class ManagementView(QWidget):
         )
         self.summary.setText(
             f"Entradas {format_currency(report.income)} | Saídas {format_currency(report.expenses)} | "
-            f"Fluxo líquido {format_currency(report.net_cash)}{commercial}\n"
+            + (f"Estornos {format_currency(report.refunds)} | " if report.refunds else "")
+            +             f"Fluxo líquido {format_currency(report.net_cash)}{commercial}\n"
             f"Fluxo líquido anterior {format_currency(report.previous_net_cash)} | "
             f"Variação absoluta {format_currency(report.net_cash - report.previous_net_cash)}\n"
             "O fluxo usa lançamentos financeiros. Vendas confirmadas seguem a data comercial."
@@ -195,7 +197,8 @@ class ManagementView(QWidget):
                     format_month(p.month),
                     format_currency(p.income),
                     format_currency(p.expenses),
-                    format_currency(p.income - p.expenses),
+                    format_currency(p.refunds),
+                    format_currency(p.net),
                 ]
                 for p in report.months
             ],
@@ -278,7 +281,7 @@ class ManagementView(QWidget):
                     r.day.strftime("%d/%m/%Y"),
                     r.description,
                     r.category,
-                    "Entrada" if r.kind == "ENTRADA" else "Saída",
+                    cash_type_label(r.kind, r.is_refund),
                     format_currency(r.amount),
                     r.id,
                 ]

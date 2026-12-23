@@ -40,10 +40,9 @@ OPEN: dict[tuple[str, int], str] = {
     ("src/coopera/utils/validators.py", 1): (
         "Rodada 6 (22/12/2026): preço com 3 ou 4 casas, que exige mudar o banco; por enquanto é recusado"
     ),
-    ("src/coopera/application/sale_service.py", 2): (
+    ("src/coopera/application/sale_service.py", 1): (
         "Inc 216 (revisão do PR #17): atestado líquido pode chegar antes das baixas descontadas "
-        "(D5, 21/12/2026: manter até haver várias estações); "
-        "teste real de 23/12/2026: como desfazer um aceite que já conta em contrato ou contribuição"
+        "(D5, 21/12/2026: manter até haver várias estações)"
     ),
     ("src/coopera/infrastructure/repositories/sale_repo.py", 1): (
         "Inc 216 (revisão do PR #14): origem imutável das baixas para apontar duplicidade após adesão "

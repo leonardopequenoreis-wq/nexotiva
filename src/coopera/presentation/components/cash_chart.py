@@ -35,7 +35,7 @@ class CashChart(QWidget):
         else:
             total_in = sum((p.income for p in points), Decimal("0.00"))
             total_out = sum((p.expenses for p in points), Decimal("0.00"))
-            balance = total_in - total_out
+            balance = sum((p.net for p in points), Decimal("0.00"))
             detail = "; ".join(
                 f"{format_month(p.month)}, entradas {format_currency(p.income)}, "
                 f"saídas {format_currency(p.expenses)}"

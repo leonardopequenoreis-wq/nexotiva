@@ -9,6 +9,7 @@ from sqlalchemy.exc import IntegrityError
 
 from coopera.application.corrections import changed_fields, snapshot
 from coopera.application.dtos import MemberCreateDTO, MemberDTO, MemberUpdateDTO
+from coopera.application.member_privacy import can_read_cpf, visible_cpf
 from coopera.application.session_context import SessionContext
 from coopera.application.sync.local_mutation_coordinator import LocalSyncMutationCoordinator
 from coopera.domain.entities import Member
@@ -62,7 +63,7 @@ class MemberService:
             id=entity.id,
             name=entity.name,
             internal_code=entity.internal_code,
-            cpf=entity.cpf,
+            cpf=visible_cpf(entity.cpf),
             phone=entity.phone,
             address=entity.address,
             community=entity.community,
@@ -279,7 +280,7 @@ class MemberService:
     def search_members(self, query: str, active_only: bool = False) -> list[MemberDTO]:
         """Pesquisa cooperados com filtro textual."""
         SessionContext.require_permission(Permission.MEMBER_READ)
-        members = self.member_repo.search(query, active_only=active_only)
+        members = self.member_repo.search(query, active_only=active_only, partial_cpf=can_read_cpf())
         return [self._to_dto(m) for m in members]
 
     def list_communities(self) -> list[str]:

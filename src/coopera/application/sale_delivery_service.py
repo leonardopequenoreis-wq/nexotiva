@@ -18,12 +18,17 @@ from uuid import uuid4
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from coopera.application.automatic_contribution_service import assess_sale_delivery_acceptance
+from coopera.application.automatic_contribution_service import (
+    assess_sale_delivery_acceptance,
+    cancel_sale_delivery_assessments,
+)
 from coopera.application.contract_fulfillment_service import (
     REJECTION_SOURCE_SALE_DELIVERY,
     active_link_for_sale_item,
     apply_acceptance_to_contract,
     destined_for_delivery,
+    left_with_buyer,
+    undo_acceptance_on_contract,
 )
 from coopera.application.dtos import (
     SaleDeliveryCreateDTO,
@@ -145,7 +150,7 @@ class SaleDeliveryService:
         # o compromisso e volta a ficar pendente de entrega. Sem aceite registrado, vale a quantidade.
         delivered = sum(
             (
-                Decimal(str(r.accepted_quantity if r.accepted_quantity is not None else r.quantity))
+                left_with_buyer(session, r)
                 for r in rows
                 if r.delivery_type == SaleDeliveryType.DELIVERY.value
             ),
@@ -153,9 +158,9 @@ class SaleDeliveryService:
         ).quantize(Decimal("0.001"))
         rejected = sum(
             (
-                Decimal(str(r.rejected_quantity))
+                Decimal(str(r.quantity)) - left_with_buyer(session, r)
                 for r in rows
-                if r.delivery_type == SaleDeliveryType.DELIVERY.value and r.rejected_quantity is not None
+                if r.delivery_type == SaleDeliveryType.DELIVERY.value
             ),
             ZERO_QTY,
         ).quantize(Decimal("0.001"))
@@ -328,7 +333,7 @@ class SaleDeliveryService:
                         raise ValidationError(
                             f"Este item tem uma entrega de {format_quantity(Decimal(str(waiting)), item.unit)} sem o "
                             "aceite do comprador. Registre primeiro o aceite: a parte que ele não aceitou volta "
-                            "ao estoque em \"Destinar recusa\"."
+                            "ao estoque em \"Destino da Recusa\"."
                         )
                     if active_link_for_sale_item(s, item.id) is not None:
                         # DECISÃO (11/12/2026, responsável pelo produto: "Manter bloqueado"): devolução
@@ -459,6 +464,12 @@ class SaleDeliveryService:
                     raise ValidationError(
                         f"A quantidade aceita ({format_quantity(accepted)}) não pode ser maior que a entregue ({format_quantity(qty)})."
                     )
+                destined = destined_for_delivery(s, row.id)
+                if destined > qty - accepted:  # só depois de um aceite desfeito
+                    raise ValidationError(
+                        f"Desta entrega, {format_quantity(destined, row.unit)} recusados já voltaram ao estoque ou se "
+                        f"perderam. O aceite pode ser de até {format_quantity(qty - destined, row.unit)}."
+                    )
                 returned_later = s.execute(
                     select(SaleDeliveryModel.id).where(
                         SaleDeliveryModel.sale_item_id == row.sale_item_id,
@@ -467,17 +478,23 @@ class SaleDeliveryService:
                         SaleDeliveryModel.deleted_at.is_(None),
                     ).limit(1)
                 ).scalar_one_or_none()
-                if returned_later is not None and accepted < qty:
+                if returned_later is not None and accepted < qty - destined:
                     # E2: registros antigos em que a devolução veio antes do aceite.
                     raise ValidationError(
                         "Este item já teve devolução registrada depois desta entrega, e ela já voltou ao "
-                        f"estoque. Registre o aceite da entrega inteira ({format_quantity(qty, row.unit)}) para a "
+                        f"estoque. Registre o aceite de tudo o que ficou com o comprador ({format_quantity(qty - destined, row.unit)}) para a "
                         "mesma mercadoria não voltar duas vezes."
                     )
                 now = utc_now()
                 row.accepted_quantity = accepted
                 row.rejected_quantity = (qty - accepted).quantize(Decimal("0.001"))
-                row.rejection_destination = RejectionDestination.PENDING.value if accepted < qty else None
+                row.rejection_destination = (
+                    None
+                    if accepted == qty
+                    else RejectionDestination.DESTINED.value
+                    if destined == qty - accepted
+                    else RejectionDestination.PENDING.value
+                )
                 row.updated_at = now
                 row.version += 1
                 apply_acceptance_to_contract(
@@ -516,6 +533,84 @@ class SaleDeliveryService:
             except Exception:
                 s.rollback()
                 raise
+
+    def undo_acceptance(self, delivery_id: str, *, reason: str) -> SaleDeliveryDTO:
+        """Desfaz o aceite de uma entrega: o contrato volta atrás e a contribuição ainda não cobrada é cancelada.
+
+        DECISÃO (23/12/2026, responsável pelo produto): só Gestor ou Administrador, com motivo, enquanto a
+        contribuição não tiver sido cobrada. A entrega e o estoque não mudam, e o destino já dado à parte
+        recusada continua valendo. Depois, o aceite pode ser refeito ou a venda cancelada.
+        """
+        SessionContext.require_permission(Permission.SYNC_RESOLVE_CONFLICT)  # a mesma do estorno de baixas
+        why = (reason or "").strip()
+        if not why:
+            raise ValidationError("Informe o motivo para desfazer o aceite.")
+        operator_name = SessionContext.get_current_username()
+        operator_id = SessionContext.get_current_user_id()
+        with self._create_session() as s:
+            try:
+                coordinator = LocalSyncMutationCoordinator(session=s)
+                coordinator.acquire_begin_immediate()
+                row = s.get(SaleDeliveryModel, delivery_id)
+                if row is None or row.deleted_at is not None:
+                    raise EntityNotFoundError("Entrega não encontrada.")
+                if row.accepted_quantity is None:
+                    raise ValidationError("Esta entrega não tem aceite para desfazer.")
+                sale = s.get(SaleModel, row.sale_id)
+                if sale is None or sale.deleted_at is not None or sale.status == SaleStatus.CANCELLED.value:
+                    raise ValidationError("Não é possível desfazer o aceite de uma venda cancelada.")
+                accepted = Decimal(str(row.accepted_quantity)).quantize(Decimal("0.001"))
+                rejected = Decimal(str(row.rejected_quantity or 0)).quantize(Decimal("0.001"))
+                if destined_for_delivery(s, row.id) < rejected and self._has_return(s, row.sale_item_id):
+                    # Sem isto, só o aceite da entrega inteira poderia ser refeito (E2, 22/12/2026).
+                    raise ValidationError(
+                        "Este item teve devolução, e a parte recusada desta entrega ainda não tem destino. Registre-o "
+                        "em \"Destino da Recusa\" e tente de novo."
+                    )
+                who = {"audit_repo": self.audit_repo, "operator_name": operator_name, "operator_id": operator_id}
+                cancel_sale_delivery_assessments(s, row, **who)
+                undo_acceptance_on_contract(
+                    s, sale_item_id=row.sale_item_id, accepted=accepted, delivery_id=row.id, **who
+                )
+                row.accepted_quantity = None
+                row.rejected_quantity = None
+                row.rejection_destination = None
+                row.updated_at = utc_now()
+                row.version += 1
+                self.audit_repo.log(
+                    action=AuditAction.UPDATE,
+                    entity_name="SaleDelivery",
+                    entity_id=row.id,
+                    user=operator_name,
+                    user_id=operator_id,
+                    details={
+                        "event": "acceptance_undone",
+                        "sale_id": row.sale_id,
+                        "accepted_quantity": str(accepted),
+                        "rejected_quantity": str(rejected),
+                        "reason": why,
+                    },
+                    session=s,
+                )
+                result = self._to_dto(row)
+                s.commit()
+                return result
+            except Exception:
+                s.rollback()
+                raise
+
+    @staticmethod
+    def _has_return(session: Session, sale_item_id: str) -> bool:
+        return (
+            session.execute(
+                select(SaleDeliveryModel.id).where(
+                    SaleDeliveryModel.sale_item_id == sale_item_id,
+                    SaleDeliveryModel.delivery_type == SaleDeliveryType.RETURN.value,
+                    SaleDeliveryModel.deleted_at.is_(None),
+                )
+            ).first()
+            is not None
+        )
 
     def register_rejection_destination(
         self,

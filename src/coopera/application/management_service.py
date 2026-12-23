@@ -9,13 +9,16 @@ from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 
+from coopera.application.dtos import cash_type_label
 from coopera.application.export_service import ExportService
 from coopera.application.management_types import ManagementReport, MonthPoint, RankedValue
 from coopera.application.session_context import SessionContext
 from coopera.application.title_service import private_cash_labels
+from coopera.domain.calculations import summarize_cash
 from coopera.domain.exceptions import ValidationError
 from coopera.domain.value_objects import Permission
 from coopera.infrastructure.database.connection import get_session_factory
+from coopera.infrastructure.repositories.finance_repo import reversal_transaction_ids
 from coopera.infrastructure.repositories.management_repo import ManagementRepository
 from coopera.utils.formatting import distinct_labels, format_month
 
@@ -60,7 +63,10 @@ class ManagementService:
             repository.begin_snapshot()
             ledger = repository.ledger(previous_start, end)
             labels = private_cash_labels(session)  # C-03 (Inc 180)
-            ledger = [replace(r, description=labels[r.id]) if r.id in labels else r for r in ledger]
+            refund_ids = reversal_transaction_ids(session)
+            ledger = [
+                replace(r, description=labels.get(r.id, r.description), is_refund=r.id in refund_ids) for r in ledger
+            ]
             totals, products = (
                 repository.sales(start, end)
                 if SessionContext.has_permission(Permission.SALES_READ)
@@ -68,12 +74,13 @@ class ManagementService:
             )
         entries = tuple(row for row in ledger if row.day >= start)
         previous = tuple(row for row in ledger if previous_start <= row.day <= previous_end)
-        income = sum((row.amount for row in entries if row.kind == "ENTRADA"), ZERO)
-        expenses = sum((row.amount for row in entries if row.kind == "SAIDA"), ZERO)
+        now, before = (
+            summarize_cash((row.kind, row.amount, row.is_refund) for row in rows) for rows in (entries, previous)
+        )
         months: dict[str, list[Decimal]] = {}
         day = start.replace(day=1)
         while day <= end:
-            months[day.strftime("%Y-%m")] = [ZERO, ZERO]
+            months[day.strftime("%Y-%m")] = [ZERO, ZERO, ZERO]
             if day.month == 12:
                 if day.year == 9999:
                     break
@@ -83,7 +90,11 @@ class ManagementService:
         categories: dict[str, Decimal] = defaultdict(lambda: ZERO)
         ranked: dict[str, Decimal] = defaultdict(lambda: ZERO)
         for row in entries:
-            months[row.day.strftime("%Y-%m")][0 if row.kind == "ENTRADA" else 1] += row.amount
+            month = months[row.day.strftime("%Y-%m")]
+            if row.is_refund:
+                month[2] += row.amount if row.kind == "ENTRADA" else -row.amount
+                continue
+            month[0 if row.kind == "ENTRADA" else 1] += row.amount
             if row.kind == "SAIDA":
                 categories[row.category] += row.amount
         # Nome do produto sozinho; o pedaço do id só aparece entre produtos de mesmo nome (Inc 149).
@@ -97,10 +108,10 @@ class ManagementService:
             end,
             previous_start,
             previous_end,
-            income,
-            expenses,
-            sum((row.amount for row in previous if row.kind == "ENTRADA"), ZERO),
-            sum((row.amount for row in previous if row.kind == "SAIDA"), ZERO),
+            now.income,
+            now.expenses,
+            before.income,
+            before.expenses,
             sum(totals, ZERO) if totals is not None else None,
             tuple(MonthPoint(month, *values) for month, values in months.items()),
             tuple(
@@ -112,6 +123,8 @@ class ManagementService:
                 for name, amount in sorted(ranked.items(), key=lambda pair: (-pair[1], pair[0]))
             ),
             entries,
+            now.refunds_in - now.refunds_out,
+            before.refunds_in - before.refunds_out,
         )
 
     def export(self, start: date, end: date, path: str | Path) -> Path:
@@ -121,10 +134,12 @@ class ManagementService:
             ["Período", start, end],
             ["Entradas", report.income],
             ["Saídas", report.expenses],
+            ["Estornos (entraram menos saíram)", report.refunds],
             ["Fluxo líquido", report.net_cash],
             ["Vendas confirmadas", report.sales],
             ["Entradas do período anterior", report.previous_income],
             ["Saídas do período anterior", report.previous_expenses],
+            ["Estornos do período anterior", report.previous_refunds],
             ["Fluxo líquido anterior", report.previous_net_cash],
             ["Variação absoluta do fluxo", report.net_cash - report.previous_net_cash],
             ["Início anterior", report.previous_start],
@@ -135,8 +150,8 @@ class ManagementService:
             {
                 "Resumo": (["Indicador", "Valor", "Fim"], metadata),
                 "Evolução mensal": (
-                    ["Mês", "Entradas", "Saídas", "Fluxo líquido"],
-                    [[format_month(p.month), p.income, p.expenses, p.income - p.expenses] for p in report.months],
+                    ["Mês", "Entradas", "Saídas", "Estornos", "Fluxo líquido"],
+                    [[format_month(p.month), p.income, p.expenses, p.refunds, p.net] for p in report.months],
                 ),
                 "Despesas por categoria": (
                     ["Categoria", "Valor"],
@@ -154,7 +169,7 @@ class ManagementService:
                             r.day,
                             r.description,
                             r.category,
-                            "Entrada" if r.kind == "ENTRADA" else "Saída",
+                            cash_type_label(r.kind, r.is_refund),
                             r.amount,
                         ]
                         for r in report.entries

@@ -139,7 +139,7 @@ def test_acceptance_recorded_after_an_old_return_must_be_the_whole_delivery(coop
     row = db_session.get(SaleDeliveryModel, delivery.id)  # base antiga: devolução antes do aceite
     row.accepted_quantity = row.rejected_quantity = None
     db_session.commit()
-    with pytest.raises(ValidationError, match="entrega inteira"):
+    with pytest.raises(ValidationError, match="tudo o que ficou com o comprador"):
         coop.svcs.sale_delivery_service.register_acceptance(delivery.id, D(25))
     coop.svcs.sale_delivery_service.register_acceptance(delivery.id, D(40))
     assert _own(coop, goods) == D("15.000")
