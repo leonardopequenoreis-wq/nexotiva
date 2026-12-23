@@ -427,7 +427,7 @@ def test_j5_happy_path_contrato_coleta_recebimento_vinculo_e_saldos(
     assert bal_after_manual.fulfilled_quantity == D("55.000")
     assert bal_after_manual.unfulfilled_quantity == D("45.000")
     assert bal_after_manual.available_quantity == D("40.000")
-    assert contracts_panel.table_contracts.item(0, _col(contracts_panel.table_contracts, "Cumprimento")).text() == "55,0%"
+    assert contracts_panel.table_contracts.item(0, _col(contracts_panel.table_contracts, "Cumprimento")).text() == "55,00%"
 
     # 5b. Expedição agendada e cancelada com motivo válido
     pt = svcs.logistics_service.list_collection_points(active_only=True)[0]

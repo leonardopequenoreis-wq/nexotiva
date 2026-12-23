@@ -234,7 +234,7 @@ def test_u3_a_failure_saving_the_cooperative_keeps_the_admin_and_explains(db_ses
     assert dlg.created_admin is not None
     kinds = [b[0] for b in boxes]
     assert kinds == ["warning", "information"]
-    assert "Configurar" in boxes[0][2] and "disco cheio" in boxes[0][2]
+    assert "Configurar" in boxes[0][2] and "disco cheio" not in boxes[0][2]  # o texto técnico vai para o log
     dlg.close()
 
 
