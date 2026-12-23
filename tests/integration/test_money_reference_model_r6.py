@@ -311,7 +311,8 @@ class _Model:
             title_id=title_id, command_id=str(uuid4()), settlement_date=day, amount=amount,
             payment_method=PaymentMethod.DINHEIRO, record_in_finance=in_cash,
         )
-        allowed = ZERO < amount <= title.left and not title.cancelled and day >= title.day
+        # Título com emissão de amanhã (folga entre estações) já pode ser baixado hoje.
+        allowed = ZERO < amount <= title.left and not title.cancelled and day >= min(title.day, TODAY)
         if done := self.attempt(allowed, lambda: self.svcs.title_service.settle_title(dto)):
             self.pay(title, done.id, amount, day, in_cash)
             again = self.svcs.title_service.settle_title(dto)  # o mesmo comando não baixa duas vezes
