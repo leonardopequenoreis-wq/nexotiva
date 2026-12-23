@@ -22,6 +22,7 @@ from coopera.config import config
 from coopera.domain.exceptions import DatabaseSchemaCompatibilityError
 from coopera.presentation.components.brand_logo import load_brand_icon
 from coopera.presentation.components.readable_tooltip import install_readable_tooltips
+from coopera.presentation.components.screen_feedback import plain_reason
 from coopera.presentation.components.wheel_guard import install_wheel_guard
 from coopera.presentation.gc_bridge import MainThreadGarbageCollector
 from coopera.presentation.i18n import install_portuguese_translations
@@ -127,7 +128,12 @@ def _run_desktop_app(app: QApplication) -> int:
             QMessageBox.critical(
                 None,
                 "Falha na Inicialização do Banco de Dados",
-                f"Não foi possível inicializar a base de dados:\n\n{exc}",
+                "Não foi possível inicializar a base de dados.\n\n"
+                + plain_reason(
+                    exc,
+                    "Confira se há espaço no disco e se a sua pasta de dados permite gravação. "
+                    "Depois abra o programa de novo.",
+                ),
             )
             return 1
 

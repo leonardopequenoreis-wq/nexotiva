@@ -55,7 +55,7 @@ def try_save(parent: QWidget, save: Callable[..., Any], *args: Any, refused: str
             return True
         logger.exception("Falha inesperada ao gravar.")
         if type(exc) is ValueError:  # validação de campo (parse_quantity e afins), já em português
-            QMessageBox.warning(parent, refused, str(exc))
+            QMessageBox.warning(parent, refused, plain_reason(exc))
         else:
             QMessageBox.critical(parent, "Não foi gravado", NOT_SAVED)
         return False

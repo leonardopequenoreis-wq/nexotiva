@@ -439,7 +439,7 @@ def test_no_window_shows_the_technical_text_of_an_unexpected_error():
     assert found == []
 
 
-def test_field_refusal_keeps_its_own_words(qapp, monkeypatch):
+def test_field_refusal_keeps_its_own_words(monkeypatch):
     shown = []
     monkeypatch.setattr(screen_feedback.QMessageBox, "warning", lambda *a: shown.append(a[2]))
     monkeypatch.setattr(screen_feedback.QMessageBox, "critical", lambda *a: shown.append(a[2]))
