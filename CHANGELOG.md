@@ -91,6 +91,13 @@ Este arquivo resume, para quem usa o Nexotiva, o que muda em cada versão e o qu
 - Correção: a liberação de custódia que já é origem de uma venda não pode mais ser revogada. Antes, o produto vendido voltava a aparecer como guardado em nome do cooperado.
 - Novo em **Origem do Produto**: **Retirar Origem** desfaz uma origem informada por engano, com motivo e registro na auditoria. O que o comprador já aceitou continua valendo; depois da primeira entrega, só Gestor ou Administrador pode retirar.
 - Correção: o preço só pode ser fixado sobre produto entregue e aceito, uma vez só, e a entrega com preço fixado e pagamento em aberto não pode ser estornada antes de cancelar o título.
+- Mudou: a devolução depois do aceite reduz a contribuição do cooperado na proporção devolvida; o valor da venda não muda. Se o produto é entregue de novo, a contribuição volta para o mesmo cooperado, e não para o próximo da lista. Se ela já foi cobrada ou retida, é preciso desfazer a cobrança antes (decisão de 23/12/2026).
+- Correção: no **Extrato Individual**, a contribuição cancelada aparece riscada e com a situação, e há um total só das que valem. As entregas mostram também o que o cooperado trouxe e o que foi recusado, com o motivo.
+- Correção: a **Prestação de Contas** não soma mais a base das contribuições canceladas e ganhou linhas para assinar.
+- Correção: **Vincular Cooperado** não apaga mais o vínculo de um cooperado inativo ao salvar. O lançamento que veio da baixa de um título fica sempre no nome do cooperado do título.
+- Correção: a entrega de uma operação intermediada não aceita data anterior à operação.
+- Correção: o histórico do estoque chama a revogação de custódia de **Revogação de Liberação**, e não mais de liberação.
+- **Conferir Números** passa a refazer também a pesagem, os aceites e devoluções, a origem do produto vendido e as contribuições.
 
 ## [0.9.4] — dezembro de 2026
 

@@ -12,6 +12,7 @@ from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
+from fractions import Fraction
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -19,9 +20,11 @@ from sqlalchemy.orm import Session
 from coopera.application.numeric_integrity import scan_inexact_numeric_values
 from coopera.application.receiving_service import ReceivingService
 from coopera.application.session_context import SessionContext
+from coopera.domain.receiving import ReceivingStatus
 from coopera.domain.value_objects import (
     BankReconciliationStatus,
     ContributionAssessmentStatus,
+    CustodyAuthorizationStatus,
     MovementType,
     Permission,
     PriceFixationStatus,
@@ -29,6 +32,7 @@ from coopera.domain.value_objects import (
     SaleDeliveryType,
     SaleStatus,
     StockReservationStatus,
+    TitleOriginType,
     TitleStatus,
     TitleType,
     TransactionType,
@@ -36,16 +40,22 @@ from coopera.domain.value_objects import (
 from coopera.infrastructure.database.connection import get_session_factory
 from coopera.infrastructure.database.models import (
     BankStatementEntryModel,
+    CommercialOperationDeliveryModel,
+    CommercialOperationModel,
     ContractItemSaleLinkModel,
     ContributionAssessmentModel,
+    CustodyAuthorizationModel,
     DeliveryRejectionDestinationModel,
     FinancialTitleModel,
     FinancialTitleSettlementModel,
     FinancialTransactionModel,
     InventoryMovementModel,
+    MemberModel,
     PriceFixationModel,
     ProductModel,
+    ReceivingModel,
     SaleDeliveryModel,
+    SaleItemMemberOriginModel,
     SaleItemModel,
     SaleModel,
     SalePaymentModel,
@@ -95,7 +105,7 @@ def _money(quantity: Decimal, price: Decimal) -> Decimal:
 
 
 class BooksCheckService:
-    """Confere totais, caixa, títulos, preços fixados e estoque."""
+    """Confere vendas, caixa, títulos, entregas, origem, contribuições e estoque."""
 
     def __init__(self, receiving_service: ReceivingService | None = None) -> None:
         self.receiving_service = receiving_service or ReceivingService()
@@ -106,6 +116,7 @@ class BooksCheckService:
         SessionContext.require_permission(Permission.PRIVATE_MEMBER_READ)
         checks: tuple[Callable[[Session], BooksCheckItemDTO], ...] = (
             self._sales, self._sale_cash, self._titles, self._title_cash, self._fixations,
+            self._weighing, self._acceptances, self._origins, self._contributions,
             self._own_stock, self._cancelled_sales, self._accepted_then_cancelled, self._bank, self._stored_values,
         )
         with get_session_factory()() as session:
@@ -193,14 +204,26 @@ class BooksCheckService:
         return BooksCheckItemDTO("Títulos e suas baixas", len(titles), tuple(problems))
 
     def _title_cash(self, session: Session) -> BooksCheckItemDTO:
-        kinds = dict(session.execute(select(FinancialTitleModel.id, FinancialTitleModel.title_type)).all())
-        rows = []
+        titles = {title.id: title for title in session.execute(select(FinancialTitleModel)).scalars()}
+        kinds = {key: title.title_type for key, title in titles.items()}
+        owners = {tx.id: tx.member_id for tx in _alive(session, FinancialTransactionModel)}
+        rows, swapped = [], []
         for row in _alive(session, FinancialTitleSettlementModel):
             entry = (kinds.get(row.title_id) == TitleType.RECEIVABLE.value) != row.is_reversal
             what = "Estorno de título" if row.is_reversal else "Baixa de título"
             kind = TransactionType.ENTRADA if entry else TransactionType.SAIDA
-            rows.append((f"{what} em {row.settlement_date:%d/%m/%Y}", row.financial_transaction_id, row.amount, kind.value))
+            name = f"{what} em {row.settlement_date:%d/%m/%Y}"
+            rows.append((name, row.financial_transaction_id, row.amount, kind.value))
+            title, cash = titles.get(row.title_id), row.financial_transaction_id
+            # Título sem cooperado (frete, por exemplo) pode ter o lançamento ligado a alguém à mão.
+            if title is not None and title.member_id and cash in owners and owners[cash] != title.member_id:
+                whose = "em nome de outro cooperado" if owners[cash] else "sem cooperado"
+                swapped.append(
+                    f"{name}: {format_currency(row.amount)} no caixa {whose}, e o título \"{title.description}\" tem "
+                    "cooperado. Use Vincular Cooperado no Financeiro."
+                )
         checked, problems = self._cash_problems(session, rows)
+        problems += swapped
         return BooksCheckItemDTO("Baixas de títulos no caixa", checked, tuple(problems))
 
     def _fixations(self, session: Session) -> BooksCheckItemDTO:
@@ -219,6 +242,283 @@ class BooksCheckService:
             if open_title and row.status == PriceFixationStatus.CANCELLED.value:
                 problems.append(f"{name}: foi cancelado, mas o título de {format_currency(title.original_amount)} continua.")
         return BooksCheckItemDTO("Preços fixados e valores a pagar", len(fixations), tuple(problems))
+
+    def _weighing(self, session: Session) -> BooksCheckItemDTO:
+        """Bruto - tara = líquido; aceito até o líquido, conforme a situação; preço fixado até o aceito."""
+        rows, problems = _alive(session, ReceivingModel), []
+        accepted: dict[tuple[str, str], Decimal] = defaultdict(lambda: ZERO)
+        for row in rows:
+            name = f"Entrega de {row.member_name} em {row.occurred_on:%d/%m/%Y}, {row.product_name}"
+            if row.gross_quantity is not None and row.gross_quantity - (row.tare_quantity or ZERO) != row.net_quantity:
+                problems.append(
+                    f"{name}: peso bruto menos tara dá "
+                    f"{format_quantity(row.gross_quantity - (row.tare_quantity or ZERO), row.unit)}, o líquido gravado é "
+                    f"{format_quantity(row.net_quantity, row.unit)}."
+                )
+            taken = row.accepted_quantity or ZERO
+            fits = {
+                ReceivingStatus.ACCEPTED.value: taken == row.net_quantity,
+                ReceivingStatus.PARTIALLY_ACCEPTED.value: ZERO < taken < row.net_quantity,
+                ReceivingStatus.REJECTED.value: taken == ZERO,
+            }
+            if not fits.get(row.status, ZERO <= taken <= row.net_quantity):
+                problems.append(
+                    f"{name}: aceitos {format_quantity(taken, row.unit)} de {format_quantity(row.net_quantity, row.unit)}, "
+                    "e a situação gravada não corresponde."
+                )
+            if row.status in (ReceivingStatus.ACCEPTED.value, ReceivingStatus.PARTIALLY_ACCEPTED.value):
+                accepted[row.member_id, row.product_id] += taken
+        fixed: dict[tuple[str, str], Decimal] = defaultdict(lambda: ZERO)
+        for row in _alive(session, PriceFixationModel):
+            if row.status == PriceFixationStatus.CONFIRMED.value:
+                fixed[row.member_id, row.product_id] += row.fixed_quantity
+        members, products = self._names(session)
+        problems += [
+            f"{members.get(member)}: {format_quantity(quantity, products[product].default_unit)} de "
+            f"{products[product].name} com preço fixado, mas só {format_quantity(accepted[member, product], products[product].default_unit)} entregues."
+            for (member, product), quantity in fixed.items()
+            if quantity > accepted[member, product] and product in products
+        ]
+        return BooksCheckItemDTO("Pesagem e aceite das entregas dos cooperados", len(rows), tuple(problems))
+
+    @staticmethod
+    def _names(session: Session) -> tuple[dict[str, str], dict[str, ProductModel]]:
+        """Nomes, inclusive de cadastros excluídos: o registro antigo continua citando os dois."""
+        members = dict(session.execute(select(MemberModel.id, MemberModel.name)).all())
+        return members, {row.id: row for row in session.execute(select(ProductModel)).scalars()}
+
+    def _acceptances(self, session: Session) -> BooksCheckItemDTO:
+        """Aceito + recusado = entregue; destino até o recusado; devolvido até o que ficou com o comprador."""
+        destined: dict[str, Decimal] = defaultdict(lambda: ZERO)
+        for row in _alive(session, DeliveryRejectionDestinationModel):
+            destined[row.source_id] += row.quantity
+        rows, problems = _alive(session, SaleDeliveryModel), []
+        kept: dict[str, Decimal] = defaultdict(lambda: ZERO)
+        last: dict[str, SaleDeliveryModel] = {}
+        for row in rows:
+            if row.delivery_type == SaleDeliveryType.RETURN.value:
+                kept[row.sale_item_id] -= row.quantity
+                last[row.sale_item_id] = row
+                continue
+            name = f"Entrega da venda {row.sale_id[:8]} em {row.delivery_date:%d/%m/%Y}"
+            kept[row.sale_item_id] += row.quantity - destined[row.id]
+            if row.accepted_quantity is None:
+                continue
+            kept[row.sale_item_id] += row.accepted_quantity - (row.quantity - destined[row.id])
+            refused = row.rejected_quantity or ZERO
+            if row.accepted_quantity < ZERO or refused < ZERO or row.accepted_quantity + refused != row.quantity:
+                problems.append(
+                    f"{name}: aceitos {format_quantity(row.accepted_quantity, row.unit)} e recusados "
+                    f"{format_quantity(refused, row.unit)} não somam os {format_quantity(row.quantity, row.unit)} entregues."
+                )
+            if destined[row.id] > refused:
+                problems.append(
+                    f"{name}: {format_quantity(destined[row.id], row.unit)} com destino de recusa, mas só "
+                    f"{format_quantity(refused, row.unit)} recusados."
+                )
+        at_once = self._sold_at_once(session)
+        problems += [
+            f"Venda {row.sale_id[:8]}: o comprador devolveu {format_quantity(-kept[item_id], row.unit)} a mais do que recebeu."
+            for item_id, row in last.items()
+            if kept[item_id] < ZERO and (row.sale_id, row.product_id) not in at_once
+        ]
+        for row in _alive(session, CommercialOperationDeliveryModel):
+            rows.append(row)
+            if row.accepted_quantity + row.rejected_quantity != row.delivered_quantity or row.accepted_quantity < ZERO:
+                problems.append(
+                    f"Entrega intermediada de {row.delivery_date:%d/%m/%Y}: aceito e recusado não somam os "
+                    f"{format_quantity(row.delivered_quantity, row.unit)} entregues."
+                )
+        return BooksCheckItemDTO("Aceites, recusas e devoluções das vendas", len(rows), tuple(problems))
+
+    @staticmethod
+    def _sold_at_once(session: Session) -> set[tuple[str, str]]:
+        """Vendas em que o produto saiu na hora, sem entrega registrada."""
+        return {
+            (row.reference_id, row.product_id)
+            for row in _alive(session, InventoryMovementModel)
+            if row.reference_type == "SALE" and row.reference_id
+        }
+
+    def _claims(self, session: Session) -> tuple[list[SaleItemMemberOriginModel], dict[str, str], dict[str, SaleItemModel]]:
+        """Origens das vendas não canceladas, a liberação que prova cada uma e os itens vendidos."""
+        cancelled = {sale.id for sale in _alive(session, SaleModel) if sale.status == SaleStatus.CANCELLED.value}
+        items = {row.id: row for row in _alive(session, SaleItemModel) if row.sale_id not in cancelled}
+        release_of = dict(session.execute(select(PriceFixationModel.id, PriceFixationModel.custody_authorization_id)).all())
+        origins = sorted(
+            (row for row in _alive(session, SaleItemMemberOriginModel) if row.sale_item_id in items),
+            key=lambda row: (row.created_at, row.id),
+        )
+        proof = {
+            row.id: row.custody_authorization_id or release_of.get(row.price_fixation_id or "") or "" for row in origins
+        }
+        return origins, proof, items
+
+    def _over_claimed(self, session: Session) -> tuple[list[str], set[str]]:
+        """Origens que passam do liberado: mensagens e itens de venda atingidos."""
+        origins, proof, items = self._claims(session)
+        releases = {
+            row.id: row
+            for row in _alive(session, CustodyAuthorizationModel)
+            if row.status == CustodyAuthorizationStatus.ACTIVE.value
+        }
+        members, products = self._names(session)
+        used: dict[tuple[str, str, str], Decimal] = defaultdict(lambda: ZERO)
+        informed: dict[str, Decimal] = defaultdict(lambda: ZERO)
+        where: dict[tuple[str, str, str], set[str]] = defaultdict(set)
+        for row in origins:
+            product = items[row.sale_item_id].product_id
+            informed[row.sale_item_id] += row.quantity
+            for key in {(row.member_id, product, proof[row.id]), (row.member_id, product, "")}:
+                used[key] += row.quantity
+                where[key].add(row.sale_item_id)
+        problems, touched = [], set()
+        for (member, product, release_id), quantity in used.items():
+            if release_id:
+                released = releases[release_id].quantity if release_id in releases else ZERO
+            else:
+                released = sum(
+                    (r.quantity for r in releases.values() if (r.member_id, r.product_id) == (member, product)), ZERO
+                )
+            if quantity <= released:
+                continue
+            unit = products[product].default_unit
+            touched |= where[member, product, release_id]
+            what = f"a liberação {release_id[:8]}" if release_id else "o total liberado"
+            problems.append(
+                f"{members.get(member)}, {products[product].name}: origem de {format_quantity(quantity, unit)} em vendas, "
+                f"mas {what} é de {format_quantity(released, unit)}."
+            )
+        for item_id, quantity in informed.items():
+            item = items[item_id]
+            if quantity > item.quantity:
+                touched.add(item_id)
+                problems.append(
+                    f"Venda {item.sale_id[:8]}: origem de {format_quantity(quantity, item.unit)} para "
+                    f"{format_quantity(item.quantity, item.unit)} vendidos."
+                )
+        return problems, touched
+
+    def _origins(self, session: Session) -> BooksCheckItemDTO:
+        problems, _ = self._over_claimed(session)
+        return BooksCheckItemDTO("Origem do produto vendido", len(self._claims(session)[0]), tuple(problems))
+
+    def _expected_shares(self, session: Session, skip: set[str]) -> tuple[dict[tuple[str, str], Decimal], set[str]]:
+        """Quilos de cada cooperado aceitos e não devolvidos, por item de venda, refeitos desde a primeira entrega.
+
+        Entre duas devoluções, os aceites completam as origens na ordem de registro. Cada devolução reduz
+        todas na mesma proporção. O item com aceite desfeito antes de uma devolução volta à parte, sem conta.
+        """
+        origins, _, _ = self._claims(session)
+        by_item: dict[str, list[SaleItemMemberOriginModel]] = defaultdict(list)
+        for row in origins:
+            if row.sale_item_id not in skip:
+                by_item[row.sale_item_id].append(row)
+        events: dict[str, list[SaleDeliveryModel]] = defaultdict(list)
+        for row in _alive(session, SaleDeliveryModel):
+            events[row.sale_item_id].append(row)
+        shares: dict[tuple[str, str], Fraction] = defaultdict(Fraction)
+        unfinished: set[str] = set()
+        for item_id, rows in by_item.items():
+            held, loose, waiting = [Fraction(0)] * len(rows), Fraction(0), False
+            for event in sorted(events[item_id], key=lambda row: (row.created_at, row.id)):
+                if event.delivery_type != SaleDeliveryType.RETURN.value:
+                    waiting = waiting or event.accepted_quantity is None
+                    entering = Fraction(event.accepted_quantity or ZERO)
+                    for index, row in enumerate(rows):
+                        taken = min(entering, Fraction(row.quantity) - held[index])
+                        held[index] += taken
+                        entering -= taken
+                    loose += entering
+                    continue
+                total = sum(held) + loose
+                if waiting:
+                    unfinished.add(item_id)
+                    break
+                factor = max(Fraction(0), 1 - Fraction(event.quantity) / total) if total else Fraction(0)
+                held, loose = [value * factor for value in held], loose * factor
+            else:
+                for index, row in enumerate(rows):
+                    shares[item_id, row.member_id] += held[index]
+        exact = {key: Decimal(value.numerator) / Decimal(value.denominator) for key, value in shares.items()}
+        return exact, unfinished
+
+    def _contributions(self, session: Session) -> BooksCheckItemDTO:
+        """Valor = base × percentual; base = o que o comprador aceitou e não devolveu × preço; título = valor."""
+        deliveries = {row.id: row for row in _alive(session, SaleDeliveryModel)}
+        mediated = {row.id: row for row in _alive(session, CommercialOperationDeliveryModel)}
+        operations = {row.id: row for row in _alive(session, CommercialOperationModel)}
+        titles = {row.id: row for row in _alive(session, FinancialTitleModel)}
+        items = {row.id: row for row in _alive(session, SaleItemModel)}
+        members, _ = self._names(session)
+        assessments = {row.id: row for row in _alive(session, ContributionAssessmentModel)}
+        rows = [row for row in assessments.values() if row.status != ContributionAssessmentStatus.CANCELLED.value]
+        problems = [
+            f"{members.get(title.member_id or '', 'Cooperado')}: a contribuição foi cancelada, mas o título de "
+            f"{format_currency(title.original_amount)}, com vencimento {title.due_date:%d/%m/%Y}, continua em aberto."
+            for title in titles.values()
+            if title.origin_type == TitleOriginType.CONTRIBUTION.value and title.status != TitleStatus.CANCELLED.value
+            and title.origin_id in assessments
+            and assessments[title.origin_id].status == ContributionAssessmentStatus.CANCELLED.value
+        ]
+        recorded: dict[tuple[str, str], list[Decimal]] = defaultdict(list)
+        for row in rows:
+            name = f"Contribuição de {members.get(row.member_id or '', 'cooperado')} em {row.operation_date:%d/%m/%Y}"
+            expected = _money(row.base_amount, (row.applied_rate_percent or ZERO) / 100)
+            if expected != row.computed_amount:
+                problems.append(
+                    f"{name}: base × percentual dá {format_currency(expected)}, gravado {format_currency(row.computed_amount)}."
+                )
+            title = titles.get(row.title_id or "")
+            charged = title is not None and title.status != TitleStatus.CANCELLED.value
+            if charged and title.original_amount != row.computed_amount:
+                problems.append(
+                    f"{name}: é de {format_currency(row.computed_amount)}, e o título de {format_currency(title.original_amount)}."
+                )
+            if charged and title.member_id != row.member_id:
+                problems.append(f"{name}: o título de {format_currency(title.original_amount)} está em nome de outra pessoa.")
+            if row.status == ContributionAssessmentStatus.PAID.value and (
+                not charged or title.settled_amount < row.computed_amount
+            ):
+                problems.append(f"{name}: consta como paga, mas o título dela não foi baixado.")
+            if row.status == ContributionAssessmentStatus.PENDING_PRICE.value:
+                continue
+            delivery, direct = deliveries.get(row.operation_id), mediated.get(row.operation_id)
+            if row.operation_type == "SaleDelivery" and delivery is not None:
+                recorded[delivery.sale_item_id, row.member_id or ""].append(row.base_amount)
+            base = _money(direct.accepted_quantity, direct.unit_price) if direct is not None and direct.unit_price else None
+            if base is not None and base != row.base_amount:
+                problems.append(
+                    f"{name}: a base é {format_currency(row.base_amount)}, e a entrega aceita vale {format_currency(base)}."
+                )
+        problems += [
+            f"Entrega intermediada de {row.delivery_date:%d/%m/%Y}: a data é anterior à operação, de "
+            f"{operations[row.operation_id].operation_date:%d/%m/%Y}. Confira a contribuição dela."
+            for row in mediated.values()
+            if row.operation_id in operations and row.delivery_date < operations[row.operation_id].operation_date
+        ]
+        _, over_claimed = self._over_claimed(session)
+        shares, unfinished = self._expected_shares(session, over_claimed)
+        cancelled = {sale.id for sale in _alive(session, SaleModel) if sale.status == SaleStatus.CANCELLED.value}
+        for item_id in unfinished & {key[0] for key in recorded}:
+            problems.append(
+                f"Venda {items[item_id].sale_id[:8]}: contribuição não conferida, porque um aceite foi desfeito e a venda "
+                "tem devolução. Registre o aceite de novo e repita a conferência."
+            )
+        for item_id, member in {**shares, **recorded}:
+            item = items.get(item_id)
+            if item is None or item.sale_id in cancelled or item_id in over_claimed | unfinished:
+                continue
+            bases, value = recorded.get((item_id, member), []), shares.get((item_id, member), ZERO) * item.unit_price
+            # Cada apuração arredonda o seu centavo: a soma pode diferir em até meio centavo por apuração.
+            if abs(sum(bases, ZERO) - value) > Decimal("0.005") * max(1, len(bases)):
+                problems.append(
+                    f"Venda {item.sale_id[:8]}, {members.get(member)}: a contribuição foi calculada sobre "
+                    f"{format_currency(sum(bases, ZERO))}, e o produto dele que ficou com o comprador vale "
+                    f"{format_currency(value.quantize(CENT, rounding=ROUND_HALF_UP))}. Em Vendas → Entregas, desfaça "
+                    "e registre de novo os aceites deste item, do mais recente para o mais antigo."
+                )
+        return BooksCheckItemDTO("Contribuições dos cooperados", len(rows), tuple(problems))
 
     def _own_stock(self, session: Session) -> BooksCheckItemDTO:
         own: dict[str, Decimal] = defaultdict(lambda: ZERO)

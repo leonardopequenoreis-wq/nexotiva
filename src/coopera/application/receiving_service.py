@@ -394,8 +394,10 @@ class ReceivingService:
         )
 
     @classmethod
-    def accepted_lots_of_member(cls, session: Session, member_id: str) -> list[ReceivingDTO]:
-        """Entregas aceitas do cooperado, da mais nova para a mais antiga, com liberado e saldo.
+    def decided_lots_of_member(cls, session: Session, member_id: str) -> list[ReceivingDTO]:
+        """Entregas conferidas do cooperado, da mais nova para a mais antiga, com liberado e saldo.
+
+        R9 (23/12/2026): inclui as recusadas por inteiro, para o cooperado ver tudo o que trouxe.
 
         Para outros serviços (extrato individual); a permissão é a de quem chama.
         """
@@ -407,7 +409,7 @@ class ReceivingService:
             .where(
                 ReceivingModel.member_id == member_id,
                 ReceivingModel.deleted_at.is_(None),
-                ReceivingModel.status.in_(("ACCEPTED", "PARTIALLY_ACCEPTED")),
+                ReceivingModel.status.in_(("ACCEPTED", "PARTIALLY_ACCEPTED", "REJECTED")),
             )
             .order_by(ReceivingModel.occurred_on.desc(), ReceivingModel.created_at.desc(), ReceivingModel.id)
         )

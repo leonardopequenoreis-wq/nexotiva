@@ -152,4 +152,5 @@ def test_return_dialog_says_that_the_debt_does_not_change(coop):
         dialog.close()
     assert seen == {SaleDeliveryType.RETURN: True, SaleDeliveryType.DELIVERY: False}
     text = dialog.value_notice.text()
-    assert "não muda o valor da venda" in text and "R$ 100,00" in text
+    assert "O valor da venda não muda" in text and "R$ 100,00" in text
+    assert "a contribuição do cooperado cai na mesma proporção" in text  # D1, 23/12/2026

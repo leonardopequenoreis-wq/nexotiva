@@ -120,7 +120,7 @@ Vendas da cooperativa e os recebimentos de cada venda.
   - **Entregar depois, em partes**: marque se o produto ainda não saiu, ou se você quer registrar o que o comprador aceitou. O estoque só baixa em cada entrega registrada em **Entregas**. É com o aceite que o sistema calcula a contribuição do cooperado sobre a venda da cooperativa: antes da primeira entrega, informe em **Entregas** de qual cooperado vem o produto. É também a venda que se vincula a um contrato. Até cada entrega, o produto continua no saldo do **Estoque**; se o que já foi vendido passar do que há, o sistema avisa antes de gravar.
 - **Pagamento** registra um recebimento total ou parcial de uma venda em aberto. Para quem tem acesso ao Financeiro, a opção **Lançar entrada automaticamente no Financeiro** já vem marcada.
 - **Baixas** mostra todos os recebimentos da venda. É ali que um recebimento lançado por engano é **estornado**.
-- **Entregas** registra entregas parciais, o aceite do comprador e devoluções. Registre o aceite antes da devolução: a parte recusada volta ao estoque em **Destino da Recusa**.
+- **Entregas** registra entregas parciais, o aceite do comprador e devoluções. Registre o aceite antes da devolução: a parte recusada volta ao estoque em **Destino da Recusa**. A devolução depois do aceite também reduz a contribuição do cooperado, na proporção devolvida; o valor da venda não muda. Se a contribuição já foi cobrada ou retida, a devolução só entra depois de desfazer a cobrança em **Financeiro → Títulos**.
   - **Origem do Produto** diz de qual cooperado veio o que foi vendido, e é sobre isso que a contribuição é calculada. O sistema só aceita os quilos que o cooperado liberou e que ainda não são origem de outra venda: a lista de provas mostra quanto sobra de cada liberação. Informe antes da primeira entrega.
   - Se a origem foi informada por engano, selecione-a e clique em **Retirar Origem**, com o motivo. O que o comprador já aceitou continua valendo. Depois da primeira entrega, só Gestor ou Administrador pode retirar, e não dá mais para informar outra.
   - **Desfazer Aceite** é só para Gestor ou Administrador e pede o motivo. O contrato deixa de contar a entrega, e a contribuição que nasceu dela é cancelada. O estoque não muda, porque o produto continua com o comprador. Depois, registre o aceite certo ou cancele a venda. Se a contribuição já foi cobrada ou retida, desfaça antes a cobrança em **Financeiro → Títulos**.
@@ -193,7 +193,7 @@ Veja a seção 8.
 
 Lista tudo o que foi criado, alterado ou inativado, com quem fez e quando. **Filtrar** procura por período ou por operador. **Ver Detalhes do Evento** mostra o antes e o depois; de CPF, telefone, endereço e outros dados pessoais aparece só que mudaram. **Exportar CSV** e **Exportar Excel (XLSX)** geram planilhas.
 
-**Conferir Números** refaz as contas de vendas, caixa, títulos, preços fixados, estoque e custódia a partir dos registros e mostra o que não fecha. Só o Administrador e o Gestor usam, e nada é alterado. Use antes de uma assembleia ou de um fechamento.
+**Conferir Números** refaz as contas de vendas, caixa, títulos, preços fixados, pesagem, aceites e devoluções, origem do produto vendido, contribuições, estoque e custódia a partir dos registros e mostra o que não fecha. Só o Administrador e o Gestor usam, e nada é alterado. Use antes de uma assembleia ou de um fechamento.
 
 ### Operadores
 

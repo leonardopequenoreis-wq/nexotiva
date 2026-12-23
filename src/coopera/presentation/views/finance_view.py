@@ -125,8 +125,10 @@ class LinkTransactionMemberDialog(QDialog):
         )
         if tx.member_id:
             cur_idx = self.member_combo.findData(tx.member_id)
-            if cur_idx >= 0:
-                self.member_combo.setCurrentIndex(cur_idx)
+            if cur_idx < 0:
+                self.member_combo.addItem("Cooperado atual (cadastro não encontrado)", tx.member_id)
+                cur_idx = self.member_combo.count() - 1
+            self.member_combo.setCurrentIndex(cur_idx)
         else:
             self.member_combo.setCurrentIndex(0)
 
@@ -675,7 +677,9 @@ class FinanceView(QWidget):
             return
 
         tx = self.current_transactions[row]
-        members = self.member_service.list_members(include_inactive=False)
+        # R18: o cooperado já vinculado entra na lista mesmo inativo; sem ele, salvar apagava o vínculo.
+        members = [m for m in self.member_service.list_members(include_inactive=True)
+                   if m.is_active or m.id == tx.member_id]
 
         dialog = LinkTransactionMemberDialog(
             self.finance_service,

@@ -23,7 +23,8 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import date
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_HALF_UP, ROUND_UP, Decimal
+from fractions import Fraction
 from hashlib import sha256
 from uuid import UUID, uuid4
 
@@ -35,6 +36,7 @@ from coopera.application.contribution_service import (
     assess_in_session,
     complete_pending_price_in_session,
     compute_contribution,
+    copy_assessment_with_base,
     resolve_policy_in_session,
 )
 from coopera.application.dtos import (
@@ -45,7 +47,12 @@ from coopera.application.dtos import (
     SaleItemOriginDTO,
     SaleItemOriginStatusDTO,
 )
-from coopera.application.origin_rules import OriginBalance, origin_balance
+from coopera.application.origin_rules import (
+    OriginBalance,
+    accepted_shares,
+    last_logged_at,
+    origin_balance,
+)
 from coopera.application.session_context import SessionContext
 from coopera.application.sync.local_mutation_coordinator import LocalSyncMutationCoordinator
 from coopera.domain.entities import utc_now
@@ -58,14 +65,12 @@ from coopera.domain.value_objects import (
     CustodyAuthorizationStatus,
     Permission,
     PriceFixationStatus,
-    SaleDeliveryType,
     SaleStatus,
     SyncStatus,
     TitleStatus,
 )
 from coopera.infrastructure.database.connection import get_session_factory
 from coopera.infrastructure.database.models import (
-    AuditLogModel,
     CommercialOperationDeliveryModel,
     CommercialOperationModel,
     ContributionAssessmentModel,
@@ -79,7 +84,7 @@ from coopera.infrastructure.database.models import (
     SaleModel,
 )
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
-from coopera.utils.formatting import format_date, format_quantity
+from coopera.utils.formatting import format_currency, format_date, format_quantity
 from coopera.utils.validators import parse_decimal, parse_quantity
 
 ZERO_QTY = Decimal("0.000")
@@ -98,11 +103,16 @@ def derived_command_id(label: str, *parts: str) -> str:
     return str(UUID(bytes=digest, version=4))
 
 
-def _base(quantity: Decimal, unit_price: Decimal | None) -> Decimal | None:
+def _base(quantity: Decimal | Fraction, unit_price: Decimal | None) -> Decimal | None:
     """Base = quantidade aceita × preço confirmado (2 casas, meio para cima); sem preço, None."""
     if unit_price is None or unit_price <= ZERO:
         return None
-    return (quantity * unit_price).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    exact = Fraction(quantity) * Fraction(unit_price)
+    return (Decimal(exact.numerator) / Decimal(exact.denominator)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+def _kilos(quantity: Fraction, rounding: str = ROUND_HALF_UP) -> Decimal:
+    return (Decimal(quantity.numerator) / Decimal(quantity.denominator)).quantize(Decimal("0.001"), rounding=rounding)
 
 
 def _origins(s: Session, sale_item_id: str) -> list[SaleItemMemberOriginModel]:
@@ -118,18 +128,6 @@ def _origins(s: Session, sale_item_id: str) -> list[SaleItemMemberOriginModel]:
     )
 
 
-def _accepted_total(s: Session, sale_item_id: str, *, exclude_delivery_id: str | None = None) -> Decimal:
-    stmt = select(func.coalesce(func.sum(SaleDeliveryModel.accepted_quantity), 0)).where(
-        SaleDeliveryModel.sale_item_id == sale_item_id,
-        SaleDeliveryModel.delivery_type == SaleDeliveryType.DELIVERY.value,
-        SaleDeliveryModel.accepted_quantity.is_not(None),
-        SaleDeliveryModel.deleted_at.is_(None),
-    )
-    if exclude_delivery_id is not None:
-        stmt = stmt.where(SaleDeliveryModel.id != exclude_delivery_id)
-    return _q3(s.execute(stmt).scalar_one())
-
-
 def _live_assessments(s: Session, delivery_id: str) -> list[ContributionAssessmentModel]:
     return list(
         s.execute(
@@ -141,6 +139,21 @@ def _live_assessments(s: Session, delivery_id: str) -> list[ContributionAssessme
             )
         ).scalars()
     )
+
+
+def _origin_by_command(s: Session, delivery_id: str, origins: list[SaleItemMemberOriginModel]) -> dict[str, str]:
+    """De qual origem veio cada apuração da entrega (o identificador dela deriva das duas)."""
+    result = {}
+    for origin in origins:
+        attempt = 1
+        command_id = derived_command_id("sale-delivery-origin", delivery_id, origin.id)
+        while s.execute(
+            select(ContributionAssessmentModel.id).where(ContributionAssessmentModel.command_id == command_id)
+        ).first():
+            result[command_id] = origin.id
+            attempt += 1
+            command_id = derived_command_id("sale-delivery-origin", delivery_id, origin.id, str(attempt))
+    return result
 
 
 def _assessment_command_id(s: Session, delivery_id: str, origin_id: str) -> str:
@@ -157,6 +170,42 @@ def _assessment_command_id(s: Session, delivery_id: str, origin_id: str) -> str:
     return command_id
 
 
+def _cancel_uncharged(
+    s: Session, row: ContributionAssessmentModel, *, before: str, audit_repo: AuditRepository,
+    operator_name: str | None, operator_id: str | None,
+) -> None:
+    """Cancela a apuração; se ela já foi cobrada ou retida, recusa e diz o que fazer ``before`` de continuar."""
+    which = (
+        f"A contribuição de {format_currency(Decimal(str(row.computed_amount)))} da entrega de "
+        f"{format_date(row.operation_date)}"
+    )
+    if row.status == ContributionAssessmentStatus.RETAINED.value:
+        raise ValidationError(
+            f"{which} já foi retida no acerto com o cooperado. Use \"Estornar Retenção\" em "
+            f"Títulos antes de {before}."
+        )
+    title = s.get(FinancialTitleModel, row.title_id) if row.title_id else None
+    if title is not None and title.status != TitleStatus.CANCELLED.value:
+        raise ValidationError(
+            f"{which} já foi cobrada do cooperado. Em Títulos, estorne o que ele já pagou e "
+            f"cancele a cobrança antes de {before}."
+        )
+    previous = row.status
+    row.status = ContributionAssessmentStatus.CANCELLED.value
+    row.updated_at = utc_now()
+    row.version += 1
+    audit_repo.log(
+        action=AuditAction.UPDATE,
+        entity_name="ContributionAssessment",
+        entity_id=row.id,
+        user=operator_name,
+        user_id=operator_id,
+        details={"previous_status": previous, "status": row.status, "modality": row.modality,
+                 "sale_delivery_id": row.operation_id},
+        session=s,
+    )
+
+
 def cancel_sale_delivery_assessments(
     s: Session, delivery: SaleDeliveryModel, *, audit_repo: AuditRepository, operator_name: str | None, operator_id: str | None
 ) -> None:
@@ -167,14 +216,7 @@ def cancel_sale_delivery_assessments(
     """
 
     def when(row: SaleDeliveryModel) -> tuple:
-        # O último registro da entrega na trilha é o do aceite que vale. ``updated_at`` não serve: o destino da
-        # recusa também o muda.
-        logged = s.execute(
-            select(func.max(AuditLogModel.timestamp)).where(
-                AuditLogModel.entity_name == "SaleDelivery", AuditLogModel.entity_id == row.id
-            )
-        ).scalar_one_or_none()
-        return logged or row.updated_at, row.id
+        return last_logged_at(s, row), row.id
 
     if _origins(s, delivery.sale_item_id):
         later = [
@@ -196,31 +238,45 @@ def cancel_sale_delivery_assessments(
                 f"entrega de {format_quantity(_q3(last.quantity), last.unit)} em {format_date(last.delivery_date)}."
             )
     for row in _live_assessments(s, delivery.id):
-        if row.status == ContributionAssessmentStatus.RETAINED.value:
-            raise ValidationError(
-                "A contribuição desta entrega já foi retida no acerto com o cooperado. Use \"Estornar Retenção\" em "
-                "Títulos antes de desfazer o aceite."
-            )
-        title = s.get(FinancialTitleModel, row.title_id) if row.title_id else None
-        if title is not None and title.status != TitleStatus.CANCELLED.value:
-            raise ValidationError(
-                "A contribuição desta entrega já foi cobrada do cooperado. Em Títulos, estorne o que ele já pagou e "
-                "cancele a cobrança antes de desfazer o aceite."
-            )
-        previous = row.status
-        row.status = ContributionAssessmentStatus.CANCELLED.value
-        row.updated_at = utc_now()
-        row.version += 1
-        audit_repo.log(
-            action=AuditAction.UPDATE,
-            entity_name="ContributionAssessment",
-            entity_id=row.id,
-            user=operator_name,
-            user_id=operator_id,
-            details={"previous_status": previous, "status": row.status, "modality": row.modality,
-                     "sale_delivery_id": delivery.id},
-            session=s,
+        _cancel_uncharged(
+            s, row, before="desfazer o aceite",
+            audit_repo=audit_repo, operator_name=operator_name, operator_id=operator_id,
         )
+
+
+def reduce_contribution_on_return(
+    s: Session, item: SaleItemModel, *, audit_repo: AuditRepository, operator_name: str | None, operator_id: str | None
+) -> None:
+    """Refaz, na transação da devolução, as contribuições do item sobre o que ficou com o comprador.
+
+    DECISÃO D1 (23/12/2026, responsável pelo produto): a contribuição cai na proporção devolvida, e o valor
+    da venda não muda. A apuração é um retrato: a antiga é cancelada e outra, menor, nasce com a mesma regra
+    e o mesmo percentual. Fórmula: base = quilos restantes da origem na entrega × preço.
+    """
+    origins = _origins(s, item.id)
+    if not origins:
+        return
+    who = {"audit_repo": audit_repo, "operator_name": operator_name, "operator_id": operator_id}
+    shares = accepted_shares(s, item, origins)
+    price = Decimal(str(item.unit_price)).quantize(Decimal("0.01"))
+    for delivery_id in shares.left:
+        origin_of = _origin_by_command(s, delivery_id, origins)
+        for row in _live_assessments(s, delivery_id):
+            share = shares.charged.get((delivery_id, origin_of.get(row.command_id, "")), Fraction(0))
+            base = _base(share, price) or ZERO
+            current = Decimal(str(row.base_amount)).quantize(Decimal("0.01"))
+            if share > 0 and base >= current:  # a devolução nunca aumenta a contribuição
+                continue
+            _cancel_uncharged(s, row, before="registrar a devolução", **who)
+            if share <= 0:
+                continue
+            s.flush()
+            copy_assessment_with_base(
+                s, row, base,
+                command_id=_assessment_command_id(s, delivery_id, origin_of[row.command_id]),
+                notes=f"Depois da devolução: {format_quantity(_kilos(share), item.unit)} com origem identificada.",
+                **who,
+            )
 
 
 def assess_sale_delivery_acceptance(
@@ -238,7 +294,7 @@ def assess_sale_delivery_acceptance(
     """Apura, na transação do aceite, a parte aceita coberta pelas origens identificadas do item.
 
     As origens são consumidas na ordem em que foram registradas (primeira a entrar, primeira a ser
-    usada): esta entrega ocupa a faixa [já aceito nas outras entregas, + aceito agora).
+    usada), depois do que as outras entregas já ocupam (``accepted_shares``).
     DECISÃO (11/12/2026, responsável pelo produto: "Manter ordem de registro"): com várias origens
     no mesmo item, a divisão segue a ordem de registro das origens.
     """
@@ -249,16 +305,10 @@ def assess_sale_delivery_acceptance(
         return
     item = s.get(SaleItemModel, sale_item_id)
     unit_price = Decimal(str(item.unit_price)).quantize(Decimal("0.01"))
-    start = _accepted_total(s, sale_item_id, exclude_delivery_id=delivery_id)
-    end = start + accepted
-    cursor = ZERO_QTY
+    shares = accepted_shares(s, item, origins, accepting=delivery_id)
     for origin in origins:
-        o_start = cursor
-        cursor += _q3(origin.quantity)
-        # R3 (23/12/2026): a faixa continua ocupada, mas o que não está liberado não gera contribuição.
-        o_end = o_start + origin_balance(s, origin.member_id, item.product_id).covered(origin.id)
-        share = min(end, o_end) - max(start, o_start)
-        if share <= ZERO_QTY:
+        share = shares.charged.get((delivery_id, origin.id), Fraction(0))
+        if share <= 0:
             continue
         assess_in_session(
             s,
@@ -273,7 +323,7 @@ def assess_sale_delivery_acceptance(
             member_id=origin.member_id,
             operation_date=delivery_date,
             base_amount=_base(share, unit_price),
-            notes=f"Entrega aceita: {share} {origin.unit} com origem identificada.",
+            notes=f"Entrega aceita: {_kilos(share)} {origin.unit} com origem identificada.",
         )
 
 
@@ -559,13 +609,10 @@ class AutomaticContributionService:
                 ).first()
                 if delivered:
                     SessionContext.require_permission(Permission.SYNC_RESOLVE_CONFLICT)
-                before = ZERO_QTY
-                for origin in _origins(s, row.sale_item_id):
-                    if origin.id == row.id:
-                        break
-                    before += _q3(origin.quantity)
                 total = _q3(row.quantity)
-                kept = max(ZERO_QTY, min(total, _accepted_total(s, row.sale_item_id) - before))
+                shares = accepted_shares(s, s.get(SaleItemModel, row.sale_item_id), _origins(s, row.sale_item_id))
+                # O máximo que ela já ocupou, e não o que sobrou das devoluções: a história não muda.
+                kept = min(total, _kilos(shares.peak.get(row.id, Fraction(0)), ROUND_UP))
                 if kept == total:
                     raise ValidationError(
                         f"O comprador já aceitou os {format_quantity(total, row.unit)} desta origem. Use primeiro "
@@ -607,21 +654,17 @@ class AutomaticContributionService:
             return [self._origin_dto(o) for o in _origins(s, sale_item_id)]
 
     def get_sale_item_origin_status(self, sale_item_id: str) -> SaleItemOriginStatusDTO:
-        """Aceito, com origem identificada (apurado) e sem origem identificada (não apurado)."""
+        """Aceito e não devolvido: com origem identificada (apurado) e sem ela (não apurado)."""
         SessionContext.require_any_permission(Permission.SALES_READ, Permission.FINANCE_READ)
         with self._create_session() as s:
-            accepted = _accepted_total(s, sale_item_id)
-            item = s.get(SaleItemModel, sale_item_id)
-            identified, start = ZERO_QTY, ZERO_QTY
-            for origin in _origins(s, sale_item_id):
-                covered = origin_balance(s, origin.member_id, item.product_id).covered(origin.id)
-                identified += max(ZERO_QTY, min(accepted - start, covered))
-                start += _q3(origin.quantity)
+            shares = accepted_shares(s, s.get(SaleItemModel, sale_item_id), _origins(s, sale_item_id))
+            accepted = _kilos(sum(shares.left.values(), Fraction(0)))
+            identified = _kilos(sum(shares.charged.values(), Fraction(0)))
             return SaleItemOriginStatusDTO(
                 sale_item_id=sale_item_id,
                 accepted_quantity=accepted,
-                identified_quantity=_q3(identified),
-                unidentified_quantity=_q3(accepted - identified),
+                identified_quantity=identified,
+                unidentified_quantity=accepted - identified,
             )
 
     # ------------------------------------------------------------------ operação mediada
@@ -708,6 +751,12 @@ class AutomaticContributionService:
                     raise EntityNotFoundError("Operação comercial não encontrada.")
                 if op.modality != CommercialModality.MEDIATED_DIRECT.value:
                     raise ValidationError("Entrega aceita só se registra em operação mediada.")
+                if dto.delivery_date < op.operation_date:
+                    # R23 (23/12/2026): a regra de contribuição é a do dia da entrega, e antes podia não haver nenhuma.
+                    raise ValidationError(
+                        f"A data informada ({format_date(dto.delivery_date)}) é anterior à operação "
+                        f"({format_date(op.operation_date)}). Confira a data da entrega."
+                    )
                 manual = s.execute(
                     select(ContributionAssessmentModel.id).where(
                         ContributionAssessmentModel.operation_type == MANUAL_OPERATION_TYPE,

@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 from coopera.application.automatic_contribution_service import (
     assess_sale_delivery_acceptance,
     cancel_sale_delivery_assessments,
+    reduce_contribution_on_return,
 )
 from coopera.application.contract_fulfillment_service import (
     REJECTION_SOURCE_SALE_DELIVERY,
@@ -411,6 +412,11 @@ class SaleDeliveryService:
                         audit_repo=self.audit_repo,
                         operator_name=operator_name,
                         operator_id=operator_id,
+                    )
+                elif dto.delivery_type == SaleDeliveryType.RETURN:
+                    s.flush()
+                    reduce_contribution_on_return(
+                        s, item, audit_repo=self.audit_repo, operator_name=operator_name, operator_id=operator_id
                     )
                 self.audit_repo.log(
                     action=AuditAction.CREATE,

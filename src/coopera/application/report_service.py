@@ -27,7 +27,7 @@ from coopera.application.title_service import mask_private_cash
 from coopera.config import config
 from coopera.domain.calculations import _cents_to_decimal, validate_exact_cent_amount
 from coopera.domain.exceptions import ValidationError
-from coopera.domain.value_objects import Permission, TransactionType
+from coopera.domain.value_objects import ContributionAssessmentStatus, Permission, TransactionType
 from coopera.infrastructure.repositories.buyer_repo import BuyerRepository
 from coopera.infrastructure.repositories.cooperative_repo import CooperativeRepository
 from coopera.infrastructure.repositories.cost_repo import ProductionCostRepository
@@ -755,33 +755,43 @@ class ReportService:
         """
 
     def _member_custody_section_html(self, member_id: str, start_date: date | None, end_date: date | None) -> str:
-        """Entregas do período com aceito, liberado e saldo, e o saldo de hoje por produto.
+        """Entregas do período com o que veio, o recusado, o aceito, o liberado e o saldo de hoje.
 
         C6 (22/12/2026): o extrato mostrava só o aceito, e o cooperado não via o que já tinha sido
         liberado para venda. Os números vêm da conta única de ``domain/custody.py``.
         """
-        lots = ReceivingService.accepted_lots_of_member(self._member_repo.session, member_id)
-        cell = "padding: 5px; border-bottom: 1px solid #E2E8F0; font-size: 8.5pt;"
+        lots = ReceivingService.decided_lots_of_member(self._member_repo.session, member_id)
+        cell = "padding: 4px; border-bottom: 1px solid #E2E8F0; font-size: 8pt;"
         rows_html = ""
         for lot in lots:
             if (start_date and lot.occurred_on < start_date) or (end_date and lot.occurred_on > end_date):
                 continue
             unit = html.escape(str(lot.unit or "un."), quote=True)
+            accepted = lot.accepted_quantity or Decimal("0.000")
+            refused = lot.net_quantity - accepted
+            why = (
+                f'<br/><span style="font-weight: normal; color: #475569;">Recusado: '
+                f"{html.escape(lot.decision_reason, quote=True)}</span>"
+                if refused and lot.decision_reason
+                else ""
+            )
             balance = "Em conciliação" if lot.requires_review else f"{_format_quantity(lot.custody_balance)} {unit}"
             rows_html += f"""
             <tr>
                 <td style="{cell}">{format_date(lot.occurred_on)}</td>
-                <td style="{cell} font-weight: bold;">{html.escape(str(lot.product_name), quote=True)}</td>
+                <td style="{cell} font-weight: bold;">{html.escape(str(lot.product_name), quote=True)}{why}</td>
                 <td style="{cell}">{html.escape(str(lot.origin_description or "—"), quote=True)}</td>
                 <td style="{cell}">{html.escape(lot.id[:8].upper(), quote=True)}</td>
-                <td align="right" style="{cell}">{_format_quantity(lot.accepted_quantity)} {unit}</td>
+                <td align="right" style="{cell}">{_format_quantity(lot.net_quantity)} {unit}</td>
+                <td align="right" style="{cell}">{_format_quantity(refused)} {unit}</td>
+                <td align="right" style="{cell}">{_format_quantity(accepted)} {unit}</td>
                 <td align="right" style="{cell}">{_format_quantity(lot.released_quantity)} {unit}</td>
                 <td align="right" style="{cell} font-weight: bold;">{balance}</td>
             </tr>
             """
         rows_html = rows_html or (
-            '<tr><td colspan="7" align="center" style="padding: 10px; color: #475569; font-size: 8.5pt;">'
-            "Nenhuma entrega aceita neste período.</td></tr>"
+            '<tr><td colspan="9" align="center" style="padding: 10px; color: #475569; font-size: 8.5pt;">'
+            "Nenhuma entrega conferida neste período.</td></tr>"
         )
         # Chave sem diferenciar maiúsculas na unidade; o nome exibido é o da entrega mais recente.
         totals: dict[tuple[str, str], tuple[str, str, Decimal]] = {}
@@ -796,7 +806,7 @@ class ReportService:
             for name, unit, total in sorted(totals.values(), key=lambda item: (item[0].casefold(), item[1]))
             if total
         )
-        header_style = "padding: 6px; font-size: 8.5pt;"
+        header_style = "padding: 5px 4px; font-size: 8pt;"
         return f"""
         <div style="font-family: sans-serif; font-size: 10pt; font-weight: bold; color: #075E3B; margin: 14px 0 6px 0;">
             3. Entregas à Cooperativa e Saldo em Custódia
@@ -808,6 +818,8 @@ class ReportService:
                     <th align="left" style="{header_style}">Produto</th>
                     <th align="left" style="{header_style}">Origem</th>
                     <th align="left" style="{header_style}">Lote</th>
+                    <th align="right" style="{header_style}">Trouxe</th>
+                    <th align="right" style="{header_style}">Recusado</th>
                     <th align="right" style="{header_style}">Aceito</th>
                     <th align="right" style="{header_style}">Liberado</th>
                     <th align="right" style="{header_style}">Em Custódia</th>
@@ -1081,13 +1093,18 @@ class ReportService:
                     else "Não configurada"
                 )
                 pol_txt = html.escape(str(c.policy_name or "Sem política ativa"), quote=True)
+                # R6 (23/12/2026): a cancelada continua no papel, riscada, para não parecer cobrança.
+                cancelled = c.status == ContributionAssessmentStatus.CANCELLED
+                tone = "color: #64748B; text-decoration: line-through;" if cancelled else ""
+                status_txt = html.escape(code_labels.label(code_labels.CONTRIBUTION_STATUS_LABELS, c.status), quote=True)
                 contrib_rows_html += (
                     f"<tr>"
                     f'<td style="padding: 5px; border-bottom: 1px solid #E2E8F0; font-size: 8.5pt;">{format_date(c.operation_date)}</td>'
                     f'<td style="padding: 5px; border-bottom: 1px solid #E2E8F0; font-size: 8.5pt;">{pol_txt}</td>'
                     f'<td align="right" style="padding: 5px; border-bottom: 1px solid #E2E8F0; font-size: 8.5pt;">{rate_txt}</td>'
-                    f'<td align="right" style="padding: 5px; border-bottom: 1px solid #E2E8F0; font-size: 8.5pt;">{format_currency(c.base_amount)}</td>'
-                    f'<td align="right" style="padding: 5px; border-bottom: 1px solid #E2E8F0; font-size: 8.5pt; font-weight: bold;">{format_currency(c.computed_amount)}</td>'
+                    f'<td align="right" style="padding: 5px; border-bottom: 1px solid #E2E8F0; font-size: 8.5pt; {tone}">{format_currency(c.base_amount)}</td>'
+                    f'<td align="right" style="padding: 5px; border-bottom: 1px solid #E2E8F0; font-size: 8.5pt; font-weight: bold; {tone}">{format_currency(c.computed_amount)}</td>'
+                    f'<td style="padding: 5px; border-bottom: 1px solid #E2E8F0; font-size: 8.5pt;">{status_txt}</td>'
                     f"</tr>"
                 )
             contrib_table_html = (
@@ -1100,10 +1117,14 @@ class ReportService:
                             <th align="right" style="padding: 5px; font-size: 8pt;">Percentual</th>
                             <th align="right" style="padding: 5px; font-size: 8pt;">Base</th>
                             <th align="right" style="padding: 5px; font-size: 8pt;">Contribuição</th>
+                            <th align="left" style="padding: 5px; font-size: 8pt;">Situação</th>
                         </tr>
                     </thead>
                     <tbody>{contrib_rows_html}</tbody>
                 </table>
+                <div style="font-family: sans-serif; font-size: 8.5pt; color: #334155; margin: 4px 0 6px 0;">
+                    Total das contribuições que valem: <b>{format_currency(acct.total_contributions_assessed)}</b>.
+                </div>
                 """
                 if contrib_rows_html
                 else ""
@@ -1696,9 +1717,6 @@ class ReportService:
                     font-family: sans-serif; font-size: 8pt; color: #334155;">
             {html.escape(report.transparency_note, quote=True)}
         </div>
-        <div style="margin-top: 18px; border-top: 1px solid #CBD5E1; padding-top: 6px;
-                    font-family: sans-serif; font-size: 7.5pt; color: #64748B; text-align: center;">
-            {html.escape(config.app_name, quote=True)} — {html.escape(config.app_subtitle, quote=True)} · v{html.escape(config.version, quote=True)}
-        </div>
+        {self._get_footer_signatures_html()}
         """
         return self.render_html_to_pdf(f"<html><body>{body_html}</body></html>", path)

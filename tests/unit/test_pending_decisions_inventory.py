@@ -34,9 +34,6 @@ OPEN: dict[tuple[str, int], str] = {
     ("src/coopera/application/dtos.py", 1): (
         "Rodada 6 (22/12/2026): limite de estoque baixo igual (10) para qualquer unidade, ou um por produto"
     ),
-    ("src/coopera/presentation/dialogs/sale_deliveries_dialog.py", 1): (
-        "Rodada 6 (22/12/2026): se a devolução deve reduzir o valor da venda; por enquanto a tela avisa que não"
-    ),
     ("src/coopera/utils/validators.py", 1): (
         "Rodada 6 (22/12/2026): preço com 3 ou 4 casas, que exige mudar o banco; por enquanto é recusado"
     ),

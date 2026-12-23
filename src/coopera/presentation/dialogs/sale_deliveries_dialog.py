@@ -164,9 +164,10 @@ class SaleDeliveryEventDialog(QDialog):
 
         layout.addLayout(form)
 
-        # DECISÃO PENDENTE: se a devolução deve reduzir o valor da venda. Até lá, a tela avisa (D03).
+        # DECISÃO D1 (23/12/2026, responsável pelo produto): reduz a contribuição, não o valor da venda.
         self.value_notice = QLabel(
-            f"A devolução muda só o estoque: não muda o valor da venda, que continua em "
+            "O produto volta ao estoque, e a contribuição do cooperado cai na mesma proporção. O valor da venda "
+            "não muda: continua em "
             f"{format_currency(self.sale.total_amount)}. Se o comprador não vai pagar pelo que devolveu, "
             "cancele a venda e registre outra com a quantidade certa."
         )
@@ -566,7 +567,7 @@ class SaleItemOriginsDialog(QDialog):
         st = self.service.get_sale_item_origin_status(item.id)
         unit = item.unit or ""
         self.status_label.setText(
-            f"Aceito: {format_quantity(st.accepted_quantity, unit)} — com origem identificada: "
+            f"Aceito e não devolvido: {format_quantity(st.accepted_quantity, unit)} — com origem identificada: "
             f"{format_quantity(st.identified_quantity, unit)} — sem origem identificada: "
             f"{format_quantity(st.unidentified_quantity, unit)}"
         )

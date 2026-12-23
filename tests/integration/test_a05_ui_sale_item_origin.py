@@ -131,7 +131,7 @@ def test_register_origin_with_member_proof_then_status(db_session, warnings):
 
     _deliver(svcs, sale, "250.000", "250.000")
     dlg.refresh()
-    assert "Aceito: 250,0 kg" in dlg.status_label.text()
+    assert "Aceito e não devolvido: 250,0 kg" in dlg.status_label.text()
     assert "com origem identificada: 200,0 kg" in dlg.status_label.text()
     assert "sem origem identificada: 50,0 kg" in dlg.status_label.text()
     # Depois da primeira entrega, não se registra mais origem.
