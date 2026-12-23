@@ -88,4 +88,5 @@ def test_relaunch_guide_leaves_both_stations_consistent(tmp_path):
     assert [s[0] for s in _valid_sales(at_sede)] == [relaunched]
     assert refused not in [s[0] for s in at_sede["sales"]]  # nunca gravada na Sede
     assert [s[4] for s in at_barracao["sales"] if s[0] == refused] == ["SaleStatus.CANCELLED"]
-    assert at_sede["stock"][0][1:] == ["98.000", "102.000", "4.000"]  # 100 + estorno 2 − 2 − 2
+    # Rodada 6: a venda cancelada e o estorno dela se anulam; não contam como entrada nem saída.
+    assert at_sede["stock"][0][1:] == ["98.000", "100.000", "2.000"]
