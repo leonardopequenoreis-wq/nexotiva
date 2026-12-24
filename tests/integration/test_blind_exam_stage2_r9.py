@@ -12,10 +12,11 @@ from __future__ import annotations
 from datetime import date, timedelta
 from decimal import Decimal
 from random import Random
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QMessageBox
 from sqlalchemy import update
 
 from coopera.application.books_check_service import BooksCheckService
@@ -33,7 +34,9 @@ from coopera.application.dtos import (
     SaleItemCreateDTO,
     StockReservationCreateDTO,
 )
+from coopera.domain.entities import InventoryMovement
 from coopera.domain.exceptions import ValidationError
+from coopera.domain.stock_notes import RETURN_NOTE
 from coopera.domain.value_objects import (
     AllocationMethod,
     BuyerType,
@@ -42,12 +45,15 @@ from coopera.domain.value_objects import (
     PriceFixationStatus,
     RejectionDestination,
     SaleDeliveryType,
+    SaleStatus,
     StockReservationStatus,
 )
 from coopera.infrastructure.database.connection import get_session_factory
 from coopera.infrastructure.database.models import PriceFixationModel
 from coopera.infrastructure.repositories.inventory_repo import InventoryRepository
 from coopera.presentation.dialogs.sale_deliveries_dialog import SaleDeliveryEventDialog
+from coopera.presentation.views import sales_view
+from coopera.utils.formatting import format_quantity
 from tests.integration.test_numbers_on_paper_r6 import _Coop
 
 TODAY = date.today()
@@ -403,6 +409,108 @@ def test_old_count_is_refused_when_a_sale_of_that_day_was_cancelled(coop):
         coop.count(product, "90", ago(2))
     coop.count(product, "90")
     assert coop.own(product) == D("90.000")
+
+
+@pytest.mark.parametrize("in_parts", [False, True])
+def test_cancelling_after_a_count_asks_to_count_again(coop, in_parts):
+    """Achado C do juiz: a contagem soma o que a venda errada tirou, e o cancelamento somaria de novo."""
+    product, other = coop.product("Cacau"), coop.product("Mel")
+    coop.arrive(product, "100", ago(9))
+    coop.arrive(other, "30", ago(9))
+    sale = coop.sell_on(product, "100", ago(5), later=in_parts)
+    if in_parts:
+        coop.hand_over(sale, "100", ago(5))
+    assert coop.svcs.sale_service.recount_warnings(sale.id) == []
+    coop.count(other, "30", ago(2))
+    assert coop.svcs.sale_service.recount_warnings(sale.id) == []  # contou outro produto
+    coop.count(product, "100", ago(2))
+    (warning,) = coop.svcs.sale_service.recount_warnings(sale.id)
+    assert "Cacau" in warning and f"{ago(2):%d/%m/%Y}" in warning and "100" in warning
+    coop.svcs.sale_service.cancel_sale(sale.id)
+    assert coop.own(product) == 200  # o cancelamento não é bloqueado
+    coop.count(product, "100")  # o que o aviso pede
+    assert coop.own(product) == 100
+
+
+def test_count_that_matched_after_the_sale_also_warns(coop):
+    """O livro bateu com o armazém sem o produto da venda; se ele não voltou, o saldo fica a mais."""
+    product = coop.product("Cacau")
+    coop.arrive(product, "100", ago(9))
+    sale = coop.sell_on(product, "60", ago(5))
+    coop.count(product, "40", ago(5))  # no mesmo dia, depois da saída
+    assert len(coop.svcs.sale_service.recount_warnings(sale.id)) == 1
+
+
+def test_no_warning_when_the_count_did_not_see_the_sale(coop):
+    product = coop.product("Cacau")
+    coop.arrive(product, "100", ago(9))
+    coop.count(product, "100", ago(2))
+    before = coop.sell_on(product, "30", ago(5))  # data antiga, lançada depois da contagem
+    assert coop.svcs.sale_service.recount_warnings(before.id) == []
+    today = coop.sell_on(product, "20")
+    coop.count(product, "70", ago(1))  # não alcança a venda de hoje
+    assert len(coop.svcs.sale_service.recount_warnings(before.id)) == 1
+    assert coop.svcs.sale_service.recount_warnings(today.id) == []
+
+
+def test_no_warning_when_the_goods_were_back_before_the_count(coop):
+    """O que já tinha voltado não é somado de novo; o que foi entregue depois da contagem também não estava nela."""
+    product = coop.product("Cacau")
+    coop.arrive(product, "100", ago(9))
+    sale = coop.sell_on(product, "40", ago(5), later=True)
+    _event(coop, sale, sale.items[0], SaleDeliveryType.DELIVERY, D("40"), ago(5), D("40"))
+    _event(coop, sale, sale.items[0], SaleDeliveryType.RETURN, D("40"), ago(4))
+    coop.count(product, "100", ago(3))
+    assert coop.svcs.sale_service.recount_warnings(sale.id) == []
+    _event(coop, sale, sale.items[0], SaleDeliveryType.DELIVERY, D("40"), ago(1), D("40"))
+    assert coop.svcs.sale_service.recount_warnings(sale.id) == []
+    coop.count(product, "60")
+    assert len(coop.svcs.sale_service.recount_warnings(sale.id)) == 1
+
+
+@pytest.mark.parametrize("elsewhere", ["0", "10"])
+def test_warning_announces_what_the_cancellation_gives_back(coop, elsewhere):
+    """Entregues 40, devolvidos 5 aqui e, às vezes, 10 em outra estação, de onde só chega o movimento."""
+    product = coop.product("Cacau")
+    coop.arrive(product, "100", ago(9))
+    sale = coop.sell_on(product, "50", ago(5), later=True)
+    delivery = _event(coop, sale, sale.items[0], SaleDeliveryType.DELIVERY, D("40"), ago(5), D("40"))
+    _event(coop, sale, sale.items[0], SaleDeliveryType.RETURN, D("5"), ago(4))
+    if D(elsewhere):
+        InventoryRepository().add_movement(InventoryMovement(
+            product_id=product, movement_type=MovementType.ENTRY_SALE_REVERSAL, quantity=D(elsewhere), unit="kg",
+            movement_date=ago(4), reference_type="SALE_RETURN", reference_id=str(uuid4()),
+            notes=f"{RETURN_NOTE} {sale.id[:8]} (outra estação)",
+        ))
+    before = D("65") + D(elsewhere)
+    coop.count(product, str(before), ago(2))
+    (warning,) = coop.svcs.sale_service.recount_warnings(sale.id)
+    _cancel(coop, sale, [delivery])
+    gave_back = coop.own(product) - before
+    assert gave_back == D("35") - D(elsewhere)
+    assert format_quantity(gave_back, "kg") in warning
+
+
+@pytest.mark.parametrize("counted", [False, True])
+def test_cancel_screen_shows_the_warning_before_and_after(coop, monkeypatch, counted):
+    product = coop.product("Cacau")
+    coop.arrive(product, "100", ago(9))
+    sale = coop.sell_on(product, "100", ago(5))
+    if counted:
+        coop.count(product, "100", ago(2))
+    said = []
+
+    def answer(*args, **_kwargs):
+        said.append(args[2])
+        return QMessageBox.StandardButton.Yes
+
+    monkeypatch.setattr(QMessageBox, "question", answer)
+    monkeypatch.setattr(QMessageBox, "information", answer)
+    monkeypatch.setattr(sales_view, "refresh_after_save", lambda *_a: None)
+    view = SimpleNamespace(sale_service=coop.svcs.sale_service, refresh=lambda: None)
+    sales_view.SalesView._cancel_sale(view, sale.id)
+    assert coop.svcs.sale_service.get_sale(sale.id).status == SaleStatus.CANCELLED
+    assert ["Contagem Física" in text and "Cacau" in text for text in said] == [counted, counted]
 
 
 def test_old_count_shortage_must_fit_in_the_days_after(coop):
