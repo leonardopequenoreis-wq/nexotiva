@@ -92,10 +92,10 @@ class CommercialOperationService:
         if not buyer_name or not product_name or not unit:
             raise ValidationError("Informe comprador, produto e unidade da operação comercial.")
 
-        qty = parse_quantity(dto.quantity)
+        qty = parse_quantity(dto.quantity, exact=True)
         if qty <= ZERO_QTY:
             raise ValidationError("A quantidade da operação deve ser maior que zero.")
-        gross = parse_decimal(dto.gross_amount)
+        gross = parse_decimal(dto.gross_amount, exact=True)
         if gross <= ZERO_MONEY:
             raise ValidationError("O valor bruto da operação deve ser maior que zero.")
 

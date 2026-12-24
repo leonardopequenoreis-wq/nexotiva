@@ -281,11 +281,11 @@ class SaleService:
                         f"'{product.name}' ({product.default_unit})."
                     )
 
-                qty = parse_quantity(item_dto.quantity)
+                qty = parse_quantity(item_dto.quantity, exact=True)
                 if qty <= Decimal("0.000"):
                     raise ValidationError(f"A quantidade do produto '{product.name}' deve ser estritamente maior que zero.")
 
-                unit_price = parse_decimal(item_dto.unit_price)
+                unit_price = parse_decimal(item_dto.unit_price, exact=True)
                 if unit_price < Decimal("0.00"):
                     raise ValidationError(f"O preço unitário do produto '{product.name}' não pode ser negativo.")
 
@@ -553,7 +553,7 @@ class SaleService:
             if received_amount is None:
                 amount = remaining
             else:
-                amount = parse_decimal(received_amount)
+                amount = parse_decimal(received_amount, exact=True)
 
             if amount <= Decimal("0.00"):
                 raise ValidationError("O valor recebido deve ser maior que zero.")
@@ -846,7 +846,7 @@ class SaleService:
         reason_text = self._required_reason(reason, "do atestado")
         if origin not in code_labels.ATTESTATION_ORIGIN_LABELS:
             raise ValidationError("Informe a origem do valor atestado.")
-        attested = parse_decimal(amount)
+        attested = parse_decimal(amount, exact=True)
         operator_name = self._ledger_operator()
         operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
 

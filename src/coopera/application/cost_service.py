@@ -3,8 +3,12 @@
 
 """Serviço de gestão de custos de produção da cooperativa."""
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import date
 from decimal import Decimal
+
+from sqlalchemy.orm import Session
 
 from coopera.application.corrections import changed_fields, required_reason, snapshot
 from coopera.application.dtos import (
@@ -13,6 +17,7 @@ from coopera.application.dtos import (
     ProductionCostUpdateDTO,
 )
 from coopera.application.session_context import SessionContext
+from coopera.application.sync.local_mutation_coordinator import LocalSyncMutationCoordinator
 from coopera.domain.entities import ProductionCost
 from coopera.domain.exceptions import EntityNotFoundError, ValidationError
 from coopera.domain.money_dates import check_money_date
@@ -76,6 +81,21 @@ class CostService:
             notes=cost.notes,
         )
 
+    @contextmanager
+    def _writing(self) -> Iterator[Session]:
+        """Toma a vez de gravar antes da primeira leitura e confirma no fim (E8B-04).
+
+        Sem isso, duas janelas conferiam o mesmo pagamento livre e as duas gravavam o custo nele.
+        """
+        session = self.cost_repo.session
+        try:
+            LocalSyncMutationCoordinator(session=session, device_id=self.cost_repo._device_id).acquire_begin_immediate()
+            yield session
+            session.commit()
+        except Exception:
+            session.rollback()
+            raise
+
     def _refuse_overused_payment(self, cost: ProductionCost) -> None:
         """R37: um pagamento pode cobrir vários custos, mas nunca mais do que saiu do caixa."""
         if not cost.financial_transaction_id:
@@ -117,15 +137,14 @@ class CostService:
             cost_date=dto.cost_date,
             category=dto.category,
             description=dto.description.strip(),
-            amount=parse_decimal(dto.amount),
+            amount=parse_decimal(dto.amount, exact=True),
             allocation_method=dto.allocation_method,
             financial_transaction_id=dto.financial_transaction_id,
             notes=dto.notes,
         )
         cost.validate()
-        self._refuse_overused_payment(cost)
-        session = self.cost_repo.session
-        try:
+        with self._writing() as session:
+            self._refuse_overused_payment(cost)
             saved = self.cost_repo.add(cost, commit=False)
             self.audit_repo.log(
                 action=AuditAction.CREATE,
@@ -140,10 +159,6 @@ class CostService:
                 },
                 session=session,
             )
-            session.commit()
-        except Exception:
-            session.rollback()
-            raise
         return self._to_dto(saved)
 
     def _audit_snapshot(self, cost: ProductionCost) -> dict[str, object]:
@@ -163,30 +178,29 @@ class CostService:
         operator_name = SessionContext.get_current_username()
         operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
 
-        existing = self.cost_repo.get_by_id(dto.id)
-        if not existing:
-            raise EntityNotFoundError(f"Custo {dto.id} não encontrado.")
-        before = self._audit_snapshot(existing)
-        paid_before, link_before = existing.amount, existing.financial_transaction_id
-        existing.product_id = dto.product_id
-        existing.cost_date = check_money_date(dto.cost_date, date.today(), what="do custo")
-        existing.category = dto.category
-        existing.description = dto.description.strip()
-        existing.amount = parse_decimal(dto.amount)
-        existing.allocation_method = dto.allocation_method
-        # O formulário não mostra o vínculo com o caixa: sem valor novo, o vínculo atual fica.
-        existing.financial_transaction_id = dto.financial_transaction_id or existing.financial_transaction_id
-        existing.notes = dto.notes
-        existing.validate()
-        # Custo antigo já acima do pagamento: dá para corrigir o texto e diminuir o valor.
-        if existing.amount > paid_before or existing.financial_transaction_id != link_before:
-            self._refuse_overused_payment(existing)
-        changes = changed_fields(before, self._audit_snapshot(existing))
-        if not changes:
-            raise ValidationError("Nada foi alterado. Mude algum campo ou cancele.")
-        existing.mark_updated()
-        session = self.cost_repo.session
-        try:
+        with self._writing() as session:
+            existing = self.cost_repo.get_by_id(dto.id)
+            if not existing:
+                raise EntityNotFoundError(f"Custo {dto.id} não encontrado.")
+            before = self._audit_snapshot(existing)
+            paid_before, link_before = existing.amount, existing.financial_transaction_id
+            existing.product_id = dto.product_id
+            existing.cost_date = check_money_date(dto.cost_date, date.today(), what="do custo")
+            existing.category = dto.category
+            existing.description = dto.description.strip()
+            existing.amount = parse_decimal(dto.amount, exact=True)
+            existing.allocation_method = dto.allocation_method
+            # O formulário não mostra o vínculo com o caixa: sem valor novo, o vínculo atual fica.
+            existing.financial_transaction_id = dto.financial_transaction_id or existing.financial_transaction_id
+            existing.notes = dto.notes
+            existing.validate()
+            # Custo antigo já acima do pagamento: dá para corrigir o texto e diminuir o valor.
+            if existing.amount > paid_before or existing.financial_transaction_id != link_before:
+                self._refuse_overused_payment(existing)
+            changes = changed_fields(before, self._audit_snapshot(existing))
+            if not changes:
+                raise ValidationError("Nada foi alterado. Mude algum campo ou cancele.")
+            existing.mark_updated()
             saved = self.cost_repo.update(existing, commit=False)
             self.audit_repo.log(
                 action=AuditAction.UPDATE,
@@ -202,10 +216,6 @@ class CostService:
                 },
                 session=session,
             )
-            session.commit()
-        except Exception:
-            session.rollback()
-            raise
         return self._to_dto(saved)
 
     def delete_cost(self, cost_id: str, *, reason: str) -> None:
@@ -216,12 +226,11 @@ class CostService:
         operator_name = SessionContext.get_current_username()
         operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
 
-        existing = self.cost_repo.get_by_id(cost_id)
-        if not existing:
-            raise EntityNotFoundError(f"Custo {cost_id} não encontrado.")
-        existing.soft_delete()
-        session = self.cost_repo.session
-        try:
+        with self._writing() as session:
+            existing = self.cost_repo.get_by_id(cost_id)
+            if not existing:
+                raise EntityNotFoundError(f"Custo {cost_id} não encontrado.")
+            existing.soft_delete()
             self.cost_repo.update(existing, commit=False)
             self.audit_repo.log(
                 action=AuditAction.DELETE,
@@ -232,10 +241,6 @@ class CostService:
                 details={"operation": "Anulação", "reason": why, **self._audit_snapshot(existing)},
                 session=session,
             )
-            session.commit()
-        except Exception:
-            session.rollback()
-            raise
 
     def link_to_transaction(
         self,
@@ -248,14 +253,13 @@ class CostService:
         operator_name = SessionContext.get_current_username()
         operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
 
-        existing = self.cost_repo.get_by_id(cost_id)
-        if not existing:
-            raise EntityNotFoundError(f"Custo {cost_id} não encontrado.")
-        existing.financial_transaction_id = financial_transaction_id
-        self._refuse_overused_payment(existing)
-        existing.mark_updated()
-        session = self.cost_repo.session
-        try:
+        with self._writing() as session:
+            existing = self.cost_repo.get_by_id(cost_id)
+            if not existing:
+                raise EntityNotFoundError(f"Custo {cost_id} não encontrado.")
+            existing.financial_transaction_id = financial_transaction_id
+            self._refuse_overused_payment(existing)
+            existing.mark_updated()
             saved = self.cost_repo.update(existing, commit=False)
             self.audit_repo.log(
                 action=AuditAction.UPDATE,
@@ -266,10 +270,6 @@ class CostService:
                 details={"linked_to": financial_transaction_id},
                 session=session,
             )
-            session.commit()
-        except Exception:
-            session.rollback()
-            raise
         return self._to_dto(saved)
 
     def list_costs(

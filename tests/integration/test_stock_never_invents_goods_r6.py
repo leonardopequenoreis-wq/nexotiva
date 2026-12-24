@@ -237,7 +237,9 @@ def test_count_is_compared_with_the_balance_of_its_own_day(coop, counted):
 def test_repeating_a_count_without_difference_changes_nothing(coop, counted):
     command = str(uuid4())
     _count(coop, counted, "70", TODAY, command)
-    assert _count(coop, counted, "100", TODAY, command).movements_created == 0
+    assert _count(coop, counted, "70", TODAY, command).movements_created == 0
+    with pytest.raises(ValidationError, match="outros dados"):  # E8B-05: antes respondia "sucesso"
+        _count(coop, counted, "100", TODAY, command)
     assert _own(coop, counted) == D("70.000")
 
 

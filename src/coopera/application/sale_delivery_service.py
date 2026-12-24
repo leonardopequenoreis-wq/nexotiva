@@ -116,7 +116,7 @@ class SaleDeliveryService:
     @staticmethod
     def _parse_accepted(value) -> Decimal:
         try:
-            accepted = parse_quantity(value)
+            accepted = parse_quantity(value, exact=True)
         except ValueError as exc:
             raise ValidationError("Informe uma quantidade aceita válida.") from exc
         if accepted < ZERO_QTY:
@@ -199,7 +199,7 @@ class SaleDeliveryService:
         if not cmd_id:
             raise ValidationError("O identificador do comando de entrega/devolução é obrigatório.")
         check_money_date(dto.delivery_date, date.today(), what="da entrega ou devolução")
-        qty = parse_quantity(dto.quantity)
+        qty = parse_quantity(dto.quantity, exact=True)
         if qty <= ZERO_QTY:
             raise ValidationError("A quantidade deve ser maior que zero.")
         accepted: Decimal | None = None
@@ -650,7 +650,7 @@ class SaleDeliveryService:
             raise ValidationError("Escolha um destino: devolvido ao estoque, ou perda ou descarte.")
         check_money_date(destination_date, date.today(), what="da destinação")
         try:
-            qty = parse_quantity(quantity)
+            qty = parse_quantity(quantity, exact=True)
         except ValueError as exc:
             raise ValidationError("Informe uma quantidade válida para a destinação.") from exc
         if qty <= ZERO_QTY:

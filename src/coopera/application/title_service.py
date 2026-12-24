@@ -323,7 +323,7 @@ class TitleService:
         description = (dto.description or "").strip()
         if not description:
             raise ValidationError("A descrição do título financeiro é obrigatória.")
-        total = parse_decimal(dto.total_amount)
+        total = parse_decimal(dto.total_amount, exact=True)
         if total <= ZERO:
             raise ValidationError("O valor do título financeiro deve ser maior que zero.")
         if type(dto.installments) is not int or not 1 <= dto.installments <= 120:
@@ -551,7 +551,7 @@ class TitleService:
         cmd_id = (dto.command_id or "").strip()
         if not cmd_id:
             raise ValidationError("O identificador do comando de baixa é obrigatório.")
-        amount = parse_decimal(dto.amount)
+        amount = parse_decimal(dto.amount, exact=True)
         if amount <= ZERO:
             raise ValidationError("O valor da baixa deve ser maior que zero.")
         if type(dto.settlement_date) is not date:

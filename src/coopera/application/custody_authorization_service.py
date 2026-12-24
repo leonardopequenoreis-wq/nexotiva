@@ -183,7 +183,7 @@ class CustodyAuthorizationService:
         if not doc_ref:
             raise ValidationError("Informe o documento de referência da autorização comercial de custódia.")
         check_money_date(dto.authorization_date, date.today(), what="da liberação")
-        qty = parse_quantity(dto.quantity)
+        qty = parse_quantity(dto.quantity, exact=True)
         if qty <= ZERO_QTY:
             raise ValidationError("A quantidade autorizada deve ser maior que zero.")
 

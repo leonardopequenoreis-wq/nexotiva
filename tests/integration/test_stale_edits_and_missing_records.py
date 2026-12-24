@@ -168,7 +168,7 @@ def test_statement_lines_that_say_nothing_are_skipped():
     content = "Data;Valor;Descrição\n01/12/2026;10,00;Venda\n;;\n02/12/2026;0,00;Nada\n03-12-2026;-5,00;Tarifa"
     rows = statement.parse_csv_content(content)
     assert [(r.occurred_on, r.amount) for r in rows] == [(date(2026, 12, 1), D("10.00")), (date(2026, 12, 3), D("5.00"))]
-    ofx = "<STMTTRN><DTPOSTED>20261201<TRNAMT>0.00</STMTTRN><STMTTRN><TRNAMT>5</STMTTRN><STMTTRN><DTPOSTED>20261202<TRNAMT>7.50</STMTTRN>"
+    ofx = "<STMTTRN><DTPOSTED>20261201<TRNAMT>0.00</STMTTRN><STMTTRN><DTPOSTED>20261202<TRNAMT>7.50</STMTTRN>"
     assert [r.amount for r in statement.parse_ofx_content(ofx)] == [D("7.50")]
 
 

@@ -58,7 +58,7 @@ from coopera.infrastructure.database.models import (
 )
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
 from coopera.infrastructure.repositories.receiving_repo import ReceivingRepository
-from coopera.utils.formatting import format_currency, format_quantity
+from coopera.utils.formatting import format_currency, format_date, format_quantity
 from coopera.utils.validators import parse_decimal, parse_quantity
 
 ZERO_QTY = Decimal("0.000")
@@ -112,6 +112,12 @@ class PriceFixationService:
             recorded_by=row.recorded_by,
         )
 
+    @staticmethod
+    def _refuse_date_before(fixation: date, base: date, what: str) -> None:
+        """O preço é fixado depois que o produto chegou: data anterior trocaria o mês da conta e o vencimento."""
+        if fixation < base:
+            raise ValidationError(f"A data da fixação não pode ser anterior à data d{what} ({format_date(base)}).")
+
     def create_fixation(self, dto: PriceFixationCreateDTO) -> PriceFixationDTO:
         """Registra fixação posterior de preço (idempotente por command_id)."""
         SessionContext.require_any_permission(Permission.FINANCE_WRITE, Permission.SALES_WRITE)
@@ -119,10 +125,10 @@ class PriceFixationService:
         if not cmd_id:
             raise ValidationError("O identificador do comando de fixação é obrigatório.")
         check_money_date(dto.fixation_date, date.today(), what="da fixação")
-        qty = parse_quantity(dto.fixed_quantity)
+        qty = parse_quantity(dto.fixed_quantity, exact=True)
         if qty <= ZERO_QTY:
             raise ValidationError("A quantidade fixada deve ser maior que zero.")
-        price = parse_decimal(dto.unit_price)
+        price = parse_decimal(dto.unit_price, exact=True)
         if price <= ZERO_MONEY:
             raise ValidationError("O preço unitário fixado deve ser maior que zero.")
 
@@ -182,6 +188,7 @@ class PriceFixationService:
                             "Esta entrega não está aceita (foi recusada, estornada ou ainda não foi conferida). Só a "
                             "entrega aceita pode ter o preço fixado."
                         )
+                    self._refuse_date_before(dto.fixation_date, rec.occurred_on, "a entrega")
                     left = Decimal(str(rec.accepted_quantity or 0)) - fixed_quantity_of_receiving(s, rec.id)
                     if qty > left:
                         raise ValidationError(
@@ -201,6 +208,7 @@ class PriceFixationService:
                         raise ValidationError(
                             "A autorização de custódia não pertence ao cooperado/produto da fixação."
                         )
+                    self._refuse_date_before(dto.fixation_date, auth.authorization_date, "a liberação")
                     existing_fixed = sum(
                         (
                             Decimal(str(r.fixed_quantity)) for r in fixations_of_authorization(s, auth.id)

@@ -1,7 +1,9 @@
 # Copyright 2026 Leonardo Pequeno Reis
 # SPDX-License-Identifier: Apache-2.0
 
-from collections.abc import Callable
+import hashlib
+import json
+from collections.abc import Callable, Sequence
 from datetime import date
 from decimal import Decimal
 from uuid import uuid4
@@ -24,6 +26,7 @@ from coopera.domain.exceptions import EntityNotFoundError, ValidationError
 from coopera.domain.money_dates import check_money_date
 from coopera.domain.value_objects import AuditAction, MovementType, Permission
 from coopera.infrastructure.database.connection import get_session_factory
+from coopera.infrastructure.database.models import AuditLogModel, InventoryMovementModel
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
 from coopera.infrastructure.repositories.inventory_repo import InventoryRepository
 from coopera.infrastructure.repositories.product_repo import ProductRepository
@@ -94,7 +97,7 @@ class InventoryService:
         operator_name = SessionContext.get_current_username()
         operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
 
-        qty = parse_quantity(dto.quantity)
+        qty = parse_quantity(dto.quantity, exact=True)
         if qty <= Decimal("0.000"):
             raise ValidationError("A quantidade movimentada deve ser estritamente maior que zero.")
 
@@ -147,7 +150,7 @@ class InventoryService:
 
             u_cost = None
             if dto.unit_cost is not None and str(dto.unit_cost).strip() != "":
-                u_cost = parse_decimal(dto.unit_cost)
+                u_cost = parse_decimal(dto.unit_cost, exact=True)
 
             t_cost = None
             if u_cost is not None:
@@ -448,12 +451,56 @@ class InventoryService:
     def own_balances_on(self, day: date) -> dict[str, Decimal]:
         """Saldo próprio de cada produto ativo no fim do dia, para conferir uma contagem daquela data."""
         SessionContext.require_permission(Permission.INVENTORY_READ)
+        balances = self.inventory_repo.own_balances(day)
         return {
-            p.id: self.inventory_repo.get_balance_by_product(
-                p.id, unit=p.default_unit, custody_regime="OWN", until=day
-            )
-            for p in self.product_repo.list_all(include_inactive=False)
+            p.id: balances.get(p.id, Decimal("0.000")) for p in self.product_repo.list_all(include_inactive=False)
         }
+
+    @staticmethod
+    def _count_digest(day: date, reason: str, items: list[PhysicalCountItemDTO]) -> str:
+        """Resumo do que foi pedido numa contagem, para reconhecer o mesmo envio (a ordem não importa)."""
+        counted = sorted((item.product_id, str(parse_quantity(item.counted_quantity, exact=True))) for item in items)
+        return hashlib.sha256(json.dumps([day.isoformat(), reason, counted]).encode()).hexdigest()
+
+    def _repeated_count(
+        self,
+        command_id: str,
+        day: date,
+        reason: str,
+        items: list[PhysicalCountItemDTO],
+        movements: Sequence[InventoryMovementModel],
+        *,
+        session: Session,
+    ) -> PhysicalCountResultDTO:
+        """A resposta da contagem já gravada: a diferença vem do movimento, e o esperado é o contado menos ela."""
+        by_product = {m.product_id: m for m in movements}
+        adjustments = []
+        for item in items:
+            product = self.product_repo.get_by_id(item.product_id, session=session)
+            move = by_product.get(item.product_id)
+            counted = parse_quantity(item.counted_quantity, exact=True)
+            variance = Decimal("0.000")
+            if move is not None:
+                sign = 1 if move.movement_type == MovementType.ENTRY_INVENTORY_ADJUSTMENT.value else -1
+                variance = (sign * Decimal(str(move.quantity))).quantize(Decimal("0.001"))
+            adjustments.append(
+                PhysicalCountAdjustmentDTO(
+                    product_id=item.product_id,
+                    product_name=product.name if product else item.product_id,
+                    unit=(move.unit if move else None) or (product.default_unit if product else ""),
+                    expected_quantity=counted - variance,
+                    counted_quantity=counted,
+                    variance=variance,
+                    movement_id=move.id if move else None,
+                )
+            )
+        return PhysicalCountResultDTO(
+            command_id=command_id,
+            count_date=day,
+            reason=reason,
+            adjustments=adjustments,
+            movements_created=len(movements),
+        )
 
     def apply_physical_count(
         self,
@@ -488,11 +535,6 @@ class InventoryService:
                 # Idempotência por command_id: se já há movimentos PHYSICAL_COUNT com este command_id
                 from sqlalchemy import select as sa_select
 
-                from coopera.infrastructure.database.models import (
-                    AuditLogModel,
-                    InventoryMovementModel,
-                )
-
                 prior_movs = s.execute(
                     sa_select(InventoryMovementModel).where(
                         InventoryMovementModel.reference_type == "PHYSICAL_COUNT",
@@ -501,34 +543,17 @@ class InventoryService:
                     )
                 ).scalars().all()
                 already_applied = s.execute(
-                    sa_select(AuditLogModel.id).where(
+                    sa_select(AuditLogModel.details_json).where(
                         AuditLogModel.entity_name == "InventoryMovement", AuditLogModel.entity_id == cmd_id
                     ).limit(1)
-                ).scalar_one_or_none()
+                ).first()
+                digest = self._count_digest(ref_date, clean_reason, items)
                 if prior_movs or already_applied is not None:  # E17: também a contagem sem diferença
-                    prior_adj = [
-                        PhysicalCountAdjustmentDTO(
-                            product_id=m.product_id,
-                            product_name=m.product_id,
-                            unit=m.unit or "",
-                            expected_quantity=Decimal("0.000"),
-                            counted_quantity=Decimal("0.000"),
-                            variance=(
-                                Decimal(str(m.quantity))
-                                if m.movement_type == MovementType.ENTRY_INVENTORY_ADJUSTMENT.value
-                                else -Decimal(str(m.quantity))
-                            ).quantize(Decimal("0.001")),
-                            movement_id=m.id,
-                        )
-                        for m in prior_movs
-                    ]
-                    return PhysicalCountResultDTO(
-                        command_id=cmd_id,
-                        count_date=ref_date,
-                        reason=clean_reason,
-                        adjustments=prior_adj,
-                        movements_created=len(prior_movs),
-                    )
+                    # E8B-05: repetir o envio devolve a mesma resposta; outro conteúdo com o mesmo código é recusado.
+                    details = json.loads((already_applied.details_json if already_applied else None) or "{}")
+                    if details.get("request_digest", digest) != digest:
+                        raise ValidationError("O identificador desta contagem já foi usado com outros dados.")
+                    return self._repeated_count(cmd_id, ref_date, clean_reason, items, prior_movs, session=s)
 
                 seen_products: set[str] = set()
                 adjustments: list[PhysicalCountAdjustmentDTO] = []
@@ -547,7 +572,7 @@ class InventoryService:
                             f"O produto '{product.name}' está inativo e não pode participar da contagem física."
                         )
 
-                    counted = parse_quantity(item.counted_quantity)
+                    counted = parse_quantity(item.counted_quantity, exact=True)
                     if counted < Decimal("0.000"):
                         raise ValidationError(
                             f"A quantidade contada de '{product.name}' não pode ser negativa."
@@ -628,6 +653,7 @@ class InventoryService:
                         "reason": clean_reason,
                         "items_checked": len(adjustments),
                         "movements_created": movements_created,
+                        "request_digest": digest,
                     },
                     session=s,
                 )

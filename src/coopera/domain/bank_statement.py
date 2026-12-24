@@ -35,6 +35,8 @@ class ParsedBankRow:
     external_fitid: str | None = None
 
 
+# Milhar de três em três: "12.34,56" é erro de digitação ou de exportação, não 1.234,56 (E8B-01).
+_GROUPED = re.compile(r"^[0-9]{1,3}(?:\.[0-9]{3})+$|^[0-9]{1,3}(?:,[0-9]{3})+$|^[0-9]{1,3}(?: [0-9]{3})+$")
 # Só os dígitos 0-9 (R5-07, 21/12/2026): "\d" aceitaria dígitos arábicos e de largura total.
 _PT_BR_THOUSANDS = re.compile(r"^[0-9]{1,3}(\.[0-9]{3})+$")
 _PLAIN_NUMBER = re.compile(r"^[0-9]{1,10}(\.[0-9]+)?$")
@@ -50,19 +52,28 @@ def _parse_money_signed(raw: str, *, brazilian_csv: bool = False) -> Decimal:
       (`1.500` = 1500,00); vírgula com três casas (`1,500`) é ambígua e é recusada.
     - OFX: o ponto é o separador decimal do padrão (`1.500` = 1,50).
     - Mais de 2 casas que mudariam o valor (`0,005`, `100.005`) são recusadas, nunca arredondadas.
+    - Milhar fora de lugar (`12.34,56`, `1.23,45`) é recusado: apagar o ponto trocaria o valor (E8B-01).
     """
     original = (raw or "").strip()
-    txt = original.replace("R$", "").replace(" ", "")
+    txt = original.replace("R$", "").strip()
     if not txt:
         raise ValidationError("Valor monetário vazio no extrato.")
     negative = txt.startswith("-")
     if txt[0] in "+-":
-        txt = txt[1:]
+        txt = txt[1:].strip()
+    if " " in txt:
+        whole = re.split(r"[.,]", txt, maxsplit=1)[0]
+        if not _GROUPED.match(whole):
+            raise ValidationError(f"Valor monetário inválido no extrato: '{original}'.")
+        txt = whole.replace(" ", "") + txt[len(whole):]
     if "," in txt and "." in txt:
-        if txt.rfind(",") > txt.rfind("."):
-            txt = txt.replace(".", "").replace(",", ".")
-        else:
-            txt = txt.replace(",", "")
+        decimal_mark = "," if txt.rfind(",") > txt.rfind(".") else "."
+        whole, cents = txt.rsplit(decimal_mark, 1)
+        if not _GROUPED.match(whole):
+            raise ValidationError(
+                f"Valor '{original}' tem o separador de milhar fora do lugar no extrato. Confira o arquivo do banco."
+            )
+        txt = re.sub(r"[.,]", "", whole) + "." + cents
     elif "," in txt:
         if txt.count(",") > 1:
             raise ValidationError(f"Valor monetário inválido no extrato: '{original}'.")
@@ -116,13 +127,19 @@ def parse_ofx_content(content: str) -> list[ParsedBankRow]:
     seu ``</STMTTRN>``, se houver (OFX XML), ou até a próxima abertura (OFX SGML, sem fechamento).
     A expressão antiga ``<STMTTRN>(.*?)</STMTTRN>``, sem fechamento no arquivo, varria de novo o
     resto do texto a cada abertura: o tempo crescia com o quadrado do tamanho do arquivo.
+
+    E8B-02 (23/12/2026): lançamento sem data ou sem valor recusa o arquivo, em vez de sumir calado.
+    Arquivo que abre ``<OFX>`` e não fecha foi cortado no download, e o último valor pode estar pela
+    metade (`-1234.56` virando `-12`): também é recusado.
     """
     blocks = _STMTTRN_OPEN.split(content)[1:]
     if len(blocks) > MAX_STATEMENT_ROWS:
         raise _too_many_rows()
+    if _OFX_OPEN.search(content) and not _OFX_CLOSE.search(content):
+        raise ValidationError("O arquivo OFX está incompleto: falta o final. Baixe o extrato de novo no banco.")
 
     rows: list[ParsedBankRow] = []
-    for raw_block in blocks:
+    for number, raw_block in enumerate(blocks, start=1):
         closing = _STMTTRN_CLOSE.search(raw_block)
         block = raw_block[: closing.start()] if closing else raw_block
 
@@ -133,7 +150,10 @@ def parse_ofx_content(content: str) -> list[ParsedBankRow]:
         dt_raw = _tag("DTPOSTED")
         amt_raw = _tag("TRNAMT")
         if not dt_raw or not amt_raw:
-            continue
+            raise ValidationError(
+                f"O lançamento {number} do extrato OFX está sem {'valor' if dt_raw else 'data'}. "
+                "Nada foi importado. Baixe o extrato de novo no banco."
+            )
         occurred_on = _parse_flexible_date(dt_raw)
         signed = _parse_money_signed(amt_raw)
         if signed == ZERO:
@@ -161,6 +181,8 @@ def parse_ofx_content(content: str) -> list[ParsedBankRow]:
 MAX_STATEMENT_ROWS = 10_000
 _STMTTRN_OPEN = re.compile(r"<STMTTRN>", re.IGNORECASE)
 _STMTTRN_CLOSE = re.compile(r"</STMTTRN>", re.IGNORECASE)
+_OFX_OPEN = re.compile(r"<OFX>", re.IGNORECASE)
+_OFX_CLOSE = re.compile(r"</OFX>", re.IGNORECASE)
 
 
 def _too_many_rows() -> ValidationError:

@@ -125,12 +125,12 @@ class ProductionService:
                 f"O produto '{product.name}' é medido em {product.default_unit}. Informe a quantidade nessa unidade."
             )
         check_money_date(dto.production_date, date.today(), what="da colheita")
-        qty = parse_quantity(dto.quantity)
-        u_price = parse_decimal(dto.unit_price) if dto.unit_price is not None and str(dto.unit_price).strip() != "" else None
+        qty = parse_quantity(dto.quantity, exact=True)
+        u_price = parse_decimal(dto.unit_price, exact=True) if dto.unit_price is not None and str(dto.unit_price).strip() != "" else None
 
         t_val = None
         if dto.total_value is not None and str(dto.total_value).strip() != "":
-            t_val = parse_decimal(dto.total_value)
+            t_val = parse_decimal(dto.total_value, exact=True)
         elif u_price is not None:
             computed_total = calculate_line_amount(qty, u_price)
             t_val = parse_decimal(computed_total)
