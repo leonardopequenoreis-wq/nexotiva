@@ -18,6 +18,10 @@ class ValidationError(CooperaDomainError):
     """Dados fornecidos violam regras de validação do domínio."""
 
 
+class StaleRecordError(ValidationError):
+    """O registro mudou depois que a pessoa abriu a tela: gravar apagaria a mudança de outra."""
+
+
 class SyncNonCanonicalPayloadError(ValidationError):
     """Lançamento recebido fora da forma padrão do Nexotiva: guardado, ficaria diferente do enviado.
 

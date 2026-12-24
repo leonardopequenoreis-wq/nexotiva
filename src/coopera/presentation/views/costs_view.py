@@ -29,6 +29,7 @@ from coopera.presentation.components.responsive_layout import (
     scrollable_page_layout,
 )
 from coopera.presentation.components.screen_feedback import (
+    finish_correction,
     reads_screen,
     refresh_after_save,
     try_save,
@@ -362,8 +363,11 @@ class CostsView(QWidget):
         )
         if reason is None:
             return
-        if try_save(self, self.cost_service.delete_cost, cost.id, reason=reason, refused="Erro ao Anular"):
-            refresh_after_save(self, self._load_data)
+        saved = try_save(
+            self, self.cost_service.delete_cost, cost.id, reason=reason, expected_version=cost.version,
+            refused="Erro ao Anular",
+        )
+        finish_correction(self, saved, self._load_data)
 
     def _edit_selected_cost(self) -> None:
         if not self._can_write:
@@ -397,11 +401,14 @@ class CostsView(QWidget):
         products = self.product_service.list_products()
         dialog = CostDialog(products=products, cost_dto=cost, parent=self)
         while dialog.exec() and dialog.result_update:
-            if try_save(
+            saved = try_save(
                 self,
-                lambda: self.cost_service.update_cost(dialog.result_update, reason=dialog.reason_input.text()),
+                lambda: self.cost_service.update_cost(
+                    dialog.result_update, reason=dialog.reason_input.text(), expected_version=cost.version
+                ),
                 refused="Erro ao Corrigir Custo",
-            ):
+            )
+            if saved:
                 QMessageBox.information(self, "Sucesso", "Custo corrigido. O valor anterior ficou na Auditoria.")
-                refresh_after_save(self, self._load_data)
+            if finish_correction(self, saved, self._load_data):
                 break

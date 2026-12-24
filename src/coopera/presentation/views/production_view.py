@@ -39,6 +39,7 @@ from coopera.presentation.components.responsive_layout import (
     scrollable_page_layout,
 )
 from coopera.presentation.components.screen_feedback import (
+    finish_correction,
     reads_screen,
     refresh_after_save,
     try_save,
@@ -418,14 +419,14 @@ class ProductionView(QWidget):
                     if p.is_active or p.id == record.product_id]
         dialog = ProductionDialog(members=members, products=products, parent=self, record=record)
         while dialog.exec():
-            if try_save(
+            saved = try_save(
                 self,
                 lambda: self.production_service.correct_production(
-                        record.id, dialog.get_dto(), reason=dialog.reason_input.text()
-                    ),
+                    record.id, dialog.get_dto(), reason=dialog.reason_input.text(), expected_version=record.version
+                ),
                 refused="Erro ao Corrigir",
-            ):
-                refresh_after_save(self, self.refresh)
+            )
+            if finish_correction(self, saved, self.refresh):
                 break
 
     def annul_selected(self) -> None:
@@ -441,12 +442,12 @@ class ProductionView(QWidget):
         )
         if reason is None:
             return
-        if try_save(
+        saved = try_save(
             self,
-            self.production_service.annul_production, record.id, reason=reason,
+            self.production_service.annul_production, record.id, reason=reason, expected_version=record.version,
             refused="Erro ao Anular",
-        ):
-            refresh_after_save(self, self.refresh)
+        )
+        finish_correction(self, saved, self.refresh)
 
     def _update_correction_actions(self) -> None:
         can_write = SessionContext.has_permission(Permission.PRODUCTION_WRITE)

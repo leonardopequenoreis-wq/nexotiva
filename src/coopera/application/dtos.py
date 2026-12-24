@@ -154,6 +154,7 @@ class TransactionDTO:
     notes: str | None = None
     responsible_user: str | None = None
     is_refund: bool = False
+    version: int | None = None  # a correção só vale sobre a versão que a tela mostrou
 
     @property
     def formatted_amount(self) -> str:
@@ -349,6 +350,7 @@ class ProductionRecordDTO:
     member_internal_code: str | None = None
     member_cpf: str | None = None
     member_community: str | None = None
+    version: int | None = None  # a correção só vale sobre a versão que a tela mostrou
 
     @property
     def formatted_date(self) -> str:
@@ -851,6 +853,7 @@ class ProductionCostDTO:
     product_name: str | None = None
     financial_transaction_id: str | None = None
     notes: str | None = None
+    version: int | None = None  # a correção só vale sobre a versão que a tela mostrou
 
     @property
     def formatted_amount(self) -> str:
