@@ -702,6 +702,39 @@ class SyncAckV1:
 
 
 @dataclass(frozen=True)
+class SyncHubViewV1:
+    """A versão que ficou valendo na Sede em cada registro com mudanças paralelas (24/12/2026).
+
+    Cada estação compara as versões com o que já recebeu, e a ordem dos pacotes muda a resposta: uma podia
+    terminar com outro valor, sem aviso. ``records`` traz, por ``tipo:id`` do registro, os lançamentos que a
+    Sede já decidiu; o primeiro é o que vale nela. Quem recebe só segue a Sede se todos os seus lançamentos
+    do registro estão na lista. Vai a identidade, e não o número: uma base que volta por fora do programa
+    reusa os números em lançamentos que a Sede nunca viu.
+    """
+
+    records: Mapping[str, tuple[str, ...]]
+
+    @staticmethod
+    def key(entity_type: str, entity_id: str) -> str:
+        return f"{entity_type}:{entity_id}"
+
+    def to_dict(self) -> dict[str, Any]:
+        return {key: list(event_ids) for key, event_ids in self.records.items()}
+
+    @classmethod
+    def from_dict(cls, d: Any) -> "SyncHubViewV1 | None":
+        """``None`` quando o pacote não traz o campo: versão anterior, ou nenhum registro com mudanças paralelas."""
+        if d is None:
+            return None
+        if not isinstance(d, dict) or not all(
+            isinstance(event_ids, list) and event_ids and all(isinstance(item, str) and item for item in event_ids)
+            for event_ids in d.values()
+        ):
+            raise ValidationError("O pacote traz uma lista inválida das versões que valem na estação principal.")
+        return cls({key: tuple(event_ids) for key, event_ids in d.items()})
+
+
+@dataclass(frozen=True)
 class SyncRelayV1:
     """Vários lotes num só pacote: os da Sede e os que ela recebeu das outras estações (R19).
 
@@ -718,6 +751,7 @@ class SyncRelayV1:
     not_applied: frozenset[str] = frozenset()
     refused: frozenset[str] = frozenset()
     joined: Mapping[str, str] = field(default_factory=dict)
+    hub_view: SyncHubViewV1 | None = None
 
     def __post_init__(self) -> None:
         if not self.batches:
@@ -744,6 +778,7 @@ class SyncRelayV1:
             "not_applied": sorted(self.not_applied),
             "refused": sorted(self.refused),
             "joined": dict(self.joined),
+            **({"hub_view": self.hub_view.to_dict()} if self.hub_view else {}),
         })
 
     @classmethod
@@ -756,4 +791,5 @@ class SyncRelayV1:
             frozenset(str(e) for e in skipped),
             frozenset(str(e) for e in refused),
             {str(one): str(other) for one, other in joined.items()},
+            SyncHubViewV1.from_dict(d.get("hub_view")),
         )

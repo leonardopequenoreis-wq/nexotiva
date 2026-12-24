@@ -2069,6 +2069,17 @@ class SyncView(QWidget):
             )
 
     @staticmethod
+    def _followed_hub_note(count: int) -> str:
+        """Registros com mudanças paralelas em que esta estação tinha outro valor."""
+        if not count:
+            return ""
+        return (
+            f"\n\n{count} {plural(count, 'registro passou', 'registros passaram')} a mostrar a versão que ficou "
+            "valendo na estação principal, que já tinha recebido as mudanças feitas aqui. A “Auditoria” mostra "
+            f"{plural(count, 'qual foi', 'quais foram')}."
+        )
+
+    @staticmethod
     def _refused_at_hub_note(refused: tuple[tuple[str, str], ...]) -> str:
         """O que a Sede não aceitou de outras estações: sem isto, a falta só aparecia na auditoria."""
         if not refused:
@@ -2808,7 +2819,7 @@ class SyncView(QWidget):
                 if res.refused_origins
                 else ""
             )
-            refused_note += self._refused_at_hub_note(res.refused_at_hub)
+            refused_note += self._refused_at_hub_note(res.refused_at_hub) + self._followed_hub_note(res.followed_hub)
             import_summary = (
                 f"Resultado da importação: lote processado com sucesso.\n"
                 f"Eventos recebidos: {res.events_count}\n"
@@ -2873,7 +2884,8 @@ class SyncView(QWidget):
                 )
                 +                 "Este comprovante registra apenas o que já chegou lá. "
                 "Lançamentos mais recentes, conflitos em aberto ou dados de outras estações "
-                "ainda podem exigir novas trocas de arquivos.",
+                "ainda podem exigir novas trocas de arquivos."
+                + self._followed_hub_note(res.followed_hub),
             )
         except Exception as exc:
             self._show_import_error("Erro ao importar comprovante", exc)
