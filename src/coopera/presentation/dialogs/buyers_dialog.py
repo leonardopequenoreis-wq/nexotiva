@@ -24,7 +24,12 @@ from coopera.application.session_context import SessionContext
 from coopera.domain.value_objects import Permission
 from coopera.presentation.components.action_state import set_action_state
 from coopera.presentation.components.responsive_layout import install_responsive_dialog_fit
-from coopera.presentation.components.screen_feedback import refresh_after_save, try_save
+from coopera.presentation.components.screen_feedback import (
+    finish_correction,
+    load_screen,
+    refresh_after_save,
+    try_save,
+)
 from coopera.presentation.dialogs.buyer_dialog import BuyerDialog
 
 _COLUMNS = ("Nome", "Tipo", "CPF / CNPJ", "Telefone", "Situação")
@@ -86,7 +91,11 @@ class BuyersDialog(QDialog):
         rows = self.table.selectionModel().selectedRows()
         return self.buyers[rows[0].row()] if rows else None
 
-    def refresh(self, keep: str | None = None) -> None:
+    def refresh(self, keep: str | None = None) -> bool:
+        """Recarrega a lista; se não conseguir ler, esvazia a tabela e avisa na própria janela."""
+        return load_screen(self, lambda: self._load(keep))
+
+    def _load(self, keep: str | None) -> None:
         self.buyers = self.buyer_service.list_buyers(include_inactive=True)
         self.table.clearSelection()
         self.table.setRowCount(len(self.buyers))
@@ -127,8 +136,12 @@ class BuyersDialog(QDialog):
             return
         dialog = BuyerDialog(buyer, parent=self)
         while dialog.exec() == QDialog.DialogCode.Accepted:
-            if try_save(self, lambda: self.buyer_service.update_buyer(dialog.get_update_dto()), refused="Aviso"):
-                refresh_after_save(self, lambda: self.refresh(keep=buyer.id))
+            saved = try_save(
+                self,
+                lambda: self.buyer_service.update_buyer(dialog.get_update_dto(), expected_version=buyer.version),
+                refused="Aviso",
+            )
+            if finish_correction(self, saved, lambda: self.refresh(keep=buyer.id)):
                 return
 
     def _toggle(self) -> None:
@@ -146,8 +159,8 @@ class BuyersDialog(QDialog):
             )
             if answer != QMessageBox.StandardButton.Yes:
                 return
-            save = lambda: self.buyer_service.deactivate_buyer(buyer.id)  # noqa: E731
+            change = self.buyer_service.deactivate_buyer
         else:
-            save = lambda: self.buyer_service.activate_buyer(buyer.id)  # noqa: E731
-        if try_save(self, save, refused="Aviso"):
-            refresh_after_save(self, lambda: self.refresh(keep=buyer.id))
+            change = self.buyer_service.activate_buyer
+        saved = try_save(self, change, buyer.id, refused="Aviso", expected_version=buyer.version)
+        finish_correction(self, saved, lambda: self.refresh(keep=buyer.id))

@@ -6,6 +6,7 @@
 from coopera.application.corrections import changed_fields, snapshot
 from coopera.application.dtos import UserCreateDTO, UserDTO, UserUpdateDTO
 from coopera.application.session_context import SessionContext
+from coopera.application.writing_turn import refuse_if_changed
 from coopera.domain.entities import User
 from coopera.domain.exceptions import (
     CannotDeactivateLastAdminError,
@@ -23,6 +24,13 @@ _AUDITED = {
     "role": "role",
     "is_active": "is_active",
 }
+
+
+def _refuse_if_changed_since(seen: UserDTO | None, user: User | None) -> None:
+    """Compara o que a tela mostrou, e não a versão: o simples login do operador já aumenta a versão."""
+    if seen is not None:
+        now = (user.full_name, user.role, user.is_active) if user else None
+        refuse_if_changed((seen.full_name, seen.role, seen.is_active), now)
 
 
 class UserService:
@@ -111,7 +119,7 @@ class UserService:
 
         return self._to_dto(saved)
 
-    def update_user(self, dto: UserUpdateDTO) -> UserDTO:
+    def update_user(self, dto: UserUpdateDTO, *, seen: UserDTO | None = None) -> UserDTO:
         """Atualiza operador preservando a invariante de que sempre exista um Administrador ativo."""
         SessionContext.require_permission(Permission.USER_MANAGE)
 
@@ -120,6 +128,7 @@ class UserService:
             self.user_repo.begin_write()
             operator = SessionContext.require_permission(Permission.USER_MANAGE)
             user = self.user_repo.get_by_id(dto.id, include_removed=True)
+            _refuse_if_changed_since(seen, user)
             if not user:
                 raise EntityNotFoundError(f"Operador {dto.id} não encontrado.")
 
@@ -166,7 +175,7 @@ class UserService:
 
         return self._to_dto(saved)
 
-    def deactivate_user(self, user_id: str) -> UserDTO:
+    def deactivate_user(self, user_id: str, *, seen: UserDTO | None = None) -> UserDTO:
         """Inativa operador impedindo desativação do último Administrador ativo."""
         SessionContext.require_permission(Permission.USER_MANAGE)
 
@@ -175,6 +184,7 @@ class UserService:
             self.user_repo.begin_write()
             operator = SessionContext.require_permission(Permission.USER_MANAGE)
             user = self.user_repo.get_by_id(user_id, include_removed=True)
+            _refuse_if_changed_since(seen, user)
             if not user:
                 raise EntityNotFoundError(f"Operador {user_id} não encontrado.")
 
@@ -210,7 +220,7 @@ class UserService:
 
         return self._to_dto(saved)
 
-    def activate_user(self, user_id: str) -> UserDTO:
+    def activate_user(self, user_id: str, *, seen: UserDTO | None = None) -> UserDTO:
         """Reativa um operador inativo."""
         SessionContext.require_permission(Permission.USER_MANAGE)
 
@@ -219,6 +229,7 @@ class UserService:
             self.user_repo.begin_write()
             operator = SessionContext.require_permission(Permission.USER_MANAGE)
             user = self.user_repo.get_by_id(user_id, include_removed=True)
+            _refuse_if_changed_since(seen, user)
             if not user:
                 raise EntityNotFoundError(f"Operador {user_id} não encontrado.")
             user.is_active = True

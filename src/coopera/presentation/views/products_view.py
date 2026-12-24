@@ -24,6 +24,7 @@ from coopera.domain.value_objects import Permission
 from coopera.presentation.components.action_state import set_action_state
 from coopera.presentation.components.empty_state import EmptyState
 from coopera.presentation.components.screen_feedback import (
+    finish_correction,
     reads_screen,
     refresh_after_save,
     try_save,
@@ -244,7 +245,10 @@ class ProductsView(QWidget):
         )
         while dialog.exec():
             dto = dialog.get_update_dto()
-            if try_save(self, self.product_service.update_product, dto, refused="Erro ao Atualizar"):
+            saved = try_save(
+                self, self.product_service.update_product, dto, refused="Erro ao Atualizar", expected_version=p.version
+            )
+            if saved:
                 QMessageBox.information(self, "Sucesso", "Produto atualizado com sucesso!")
-                refresh_after_save(self, self.refresh)
+            if finish_correction(self, saved, self.refresh):
                 break

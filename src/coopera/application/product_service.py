@@ -6,6 +6,7 @@
 from coopera.application.corrections import changed_fields, snapshot
 from coopera.application.dtos import ProductCreateDTO, ProductDTO, ProductUpdateDTO
 from coopera.application.session_context import SessionContext
+from coopera.application.writing_turn import refuse_if_changed, writing_turn
 from coopera.domain.entities import Product
 from coopera.domain.exceptions import DuplicateEntityError, EntityNotFoundError, ValidationError
 from coopera.domain.value_objects import AuditAction, Permission
@@ -42,6 +43,7 @@ class ProductService:
             default_unit=entity.default_unit,
             is_active=entity.is_active,
             notes=entity.notes,
+            version=entity.version,
         )
 
     def create_product(self, dto: ProductCreateDTO) -> ProductDTO:
@@ -82,45 +84,45 @@ class ProductService:
             raise
         return self._to_dto(saved)
 
-    def update_product(self, dto: ProductUpdateDTO) -> ProductDTO:
+    def update_product(self, dto: ProductUpdateDTO, *, expected_version: int | None = None) -> ProductDTO:
         """Atualiza dados cadastrais de um produto."""
         SessionContext.require_permission(Permission.PRODUCTION_WRITE)
 
         operator_name = SessionContext.get_current_username()
         operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
 
-        product = self.product_repo.get_by_id(dto.id)
-        if not product:
-            raise EntityNotFoundError(f"Produto {dto.id} não encontrado.")
+        with writing_turn(self.product_repo) as session:
+            product = self.product_repo.get_by_id(dto.id, fresh=True)
+            refuse_if_changed(expected_version, product.version if product else None)
+            if not product:
+                raise EntityNotFoundError(f"Produto {dto.id} não encontrado.")
 
-        # Valida colisão de nome
-        if dto.name.strip().lower() != product.name.lower():
-            existing = self.product_repo.get_by_name(dto.name)
-            if existing and existing.id != product.id:
-                raise DuplicateEntityError(f"Já existe outro produto com o nome '{dto.name}'.")
+            # Valida colisão de nome
+            if dto.name.strip().lower() != product.name.lower():
+                existing = self.product_repo.get_by_name(dto.name)
+                if existing and existing.id != product.id:
+                    raise DuplicateEntityError(f"Já existe outro produto com o nome '{dto.name}'.")
 
-        new_unit = dto.default_unit.strip().lower() if dto.default_unit else "kg"
-        if (
-            new_unit.casefold() != product.default_unit.strip().casefold()
-            and self.product_repo.has_operational_history(product.id)
-        ):
-            raise ValidationError(
-                "Não é possível alterar a unidade padrão de um produto que já possui histórico operacional. "
-                "Cadastre um novo produto para trabalhar com outra unidade."
-            )
+            new_unit = dto.default_unit.strip().lower() if dto.default_unit else "kg"
+            if (
+                new_unit.casefold() != product.default_unit.strip().casefold()
+                and self.product_repo.has_operational_history(product.id)
+            ):
+                raise ValidationError(
+                    "Não é possível alterar a unidade padrão de um produto que já possui histórico operacional. "
+                    "Cadastre um novo produto para trabalhar com outra unidade."
+                )
 
-        before = snapshot(product, _AUDITED)
-        product.name = dto.name.strip()
-        product.code = dto.code.strip() if dto.code else None
-        product.category = dto.category.strip() if dto.category else "Agroflorestal"
-        product.default_unit = new_unit
-        product.notes = dto.notes.strip() if dto.notes else None
-        product.is_active = dto.is_active
-        product.mark_updated()
-        product.validate()
+            before = snapshot(product, _AUDITED)
+            product.name = dto.name.strip()
+            product.code = dto.code.strip() if dto.code else None
+            product.category = dto.category.strip() if dto.category else "Agroflorestal"
+            product.default_unit = new_unit
+            product.notes = dto.notes.strip() if dto.notes else None
+            product.is_active = dto.is_active
+            product.mark_updated()
+            product.validate()
 
-        session = self.product_repo.session
-        try:
             updated = self.product_repo.update(product, commit=False)
             self.audit_repo.log(
                 action=AuditAction.UPDATE,
@@ -135,10 +137,6 @@ class ProductService:
                 },
                 session=session,
             )
-            session.commit()
-        except Exception:
-            session.rollback()
-            raise
         return self._to_dto(updated)
 
     def has_operational_history(self, product_id: str) -> bool:
@@ -184,21 +182,21 @@ class ProductService:
         products = self.product_repo.search(query, active_only=active_only)
         return [self._to_dto(p) for p in products]
 
-    def deactivate_product(self, product_id: str) -> ProductDTO:
+    def deactivate_product(self, product_id: str, *, expected_version: int | None = None) -> ProductDTO:
         """Inativa um produto preservando o histórico de entregas anteriores."""
         SessionContext.require_permission(Permission.PRODUCTION_WRITE)
 
         operator_name = SessionContext.get_current_username()
         operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
 
-        product = self.product_repo.get_by_id(product_id)
-        if not product:
-            raise EntityNotFoundError(f"Produto {product_id} não encontrado.")
-        product.is_active = False
-        product.mark_updated()
+        with writing_turn(self.product_repo) as session:
+            product = self.product_repo.get_by_id(product_id, fresh=True)
+            refuse_if_changed(expected_version, product.version if product else None)
+            if not product:
+                raise EntityNotFoundError(f"Produto {product_id} não encontrado.")
+            product.is_active = False
+            product.mark_updated()
 
-        session = self.product_repo.session
-        try:
             updated = self.product_repo.update(product, commit=False)
             self.audit_repo.log(
                 action=AuditAction.DEACTIVATE,
@@ -208,8 +206,4 @@ class ProductService:
                 user_id=operator_id,
                 session=session,
             )
-            session.commit()
-        except Exception:
-            session.rollback()
-            raise
         return self._to_dto(updated)

@@ -237,7 +237,7 @@ O **+ Registrar Colheita** (em Produção) só anota a colheita para os relatór
 
 ## 7. Dúvidas comuns
 
-- **Errei um valor.** Conforme a tela, use **Editar**, **Corrigir**, **Anular** ou **Estornar**. Nada some de verdade: a correção fica registrada na **Auditoria**. Se outra pessoa mudou o mesmo custo, lançamento ou colheita enquanto a sua lista estava aberta, o programa avisa, não grava e mostra o valor atual: confira e, se ainda for preciso, corrija de novo.
+- **Errei um valor.** Conforme a tela, use **Editar**, **Corrigir**, **Anular** ou **Estornar**. Nada some de verdade: a correção fica registrada na **Auditoria**. Se outra pessoa mudou o mesmo custo, lançamento ou colheita enquanto a sua lista estava aberta, o programa avisa, não grava e mostra o valor atual: confira e, se ainda for preciso, corrija de novo. Os cadastros de cooperados, produtos, compradores e operadores seguem a mesma regra.
 - **A venda diz "Estoque insuficiente".** O produto ainda não foi liberado para a cooperativa. A mensagem mostra quanto há em custódia; siga a seção 5.
 - **O botão está apagado.** Pare o mouse sobre ele: a dica diz o que falta, por exemplo selecionar uma linha da tabela ou um perfil com permissão.
 - **Esqueci minha senha.** Peça ao Administrador que use **Redefinir Senha** na tela **Operadores**.

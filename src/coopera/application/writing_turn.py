@@ -29,13 +29,13 @@ def writing_turn(repo: BaseRepository) -> Iterator[Session]:
         raise
 
 
-def refuse_if_changed(expected_version: int | None, current_version: int | None) -> None:
-    """``expected_version`` é a versão que a tela mostrou; ``None`` quando não há tela (uso interno).
+def refuse_if_changed(expected: object | None, current: object | None) -> None:
+    """``expected`` é a versão (ou o conteúdo) que a tela mostrou; ``None`` quando não há tela (uso interno).
 
-    ``current_version`` é a do banco; ``None`` quando o registro não existe mais ou foi anulado.
+    ``current`` é o mesmo dado no banco; ``None`` quando o registro não existe mais ou foi anulado.
     """
-    if expected_version is not None and expected_version != current_version:
-        what = "alterado" if current_version is not None else "anulado ou retirado"
+    if expected is not None and expected != current:
+        what = "alterado" if current is not None else "anulado ou retirado"
         raise StaleRecordError(
             f"Este registro foi {what} depois que a lista foi aberta, talvez por outra pessoa. Nada foi gravado.\n\n"
             "A lista será atualizada: confira os valores e, se ainda for preciso, faça de novo."
