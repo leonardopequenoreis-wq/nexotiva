@@ -72,6 +72,25 @@ _LINKED_RECORDS = {
 }
 
 
+# S-08 (24/12/2026): cada vínculo pede a permissão do registro a que o documento pertence. Antes, qualquer
+# permissão de escrita bastava: o Financeiro alterava e apagava documentos de cooperados.
+_CAN_READ: dict[DocumentEntityType, tuple[Permission, ...]] = {
+    DocumentEntityType.MEMBER: (Permission.MEMBER_READ,),
+    DocumentEntityType.SALE: (Permission.SALES_READ,),
+    DocumentEntityType.COMMERCIAL_OPERATION: (Permission.SALES_READ, Permission.FINANCE_READ),
+    DocumentEntityType.COOPERATIVE: (
+        Permission.MEMBER_READ, Permission.SALES_READ, Permission.FINANCE_READ, Permission.REPORT_VIEW,
+    ),
+}
+_CAN_WRITE: dict[DocumentEntityType, tuple[Permission, ...]] = {
+    DocumentEntityType.MEMBER: (Permission.MEMBER_WRITE,),
+    DocumentEntityType.SALE: (Permission.SALES_WRITE,),
+    DocumentEntityType.COMMERCIAL_OPERATION: (Permission.SALES_WRITE,),
+    DocumentEntityType.COOPERATIVE: (Permission.FINANCE_WRITE, Permission.USER_MANAGE),
+}
+_ANY_WRITE = tuple({permission: None for needed in _CAN_WRITE.values() for permission in needed})
+
+
 def _require_linked_record(s: Session, etype: DocumentEntityType, entity_id: str | None) -> None:
     """Recusa o vínculo com registro inexistente ou excluído, que deixaria o documento órfão.
 
@@ -85,8 +104,14 @@ def _require_linked_record(s: Session, etype: DocumentEntityType, entity_id: str
         raise EntityNotFoundError(message)
 
 
-def _hide_private_sale_documents(stmt):
-    """Sem PRIVATE_MEMBER_READ, tira da consulta os documentos ligados a venda particular."""
+def only_visible_documents(stmt):
+    """Deixa na consulta só os documentos que o perfil pode ver, pelo vínculo de cada um.
+
+    Sem PRIVATE_MEMBER_READ, tira também os ligados a venda particular.
+    """
+    stmt = stmt.where(OperationalDocumentModel.entity_type.in_(
+        [etype.value for etype, needed in _CAN_READ.items() if SessionContext.has_any_permission(*needed)]
+    ))
     if SessionContext.has_permission(Permission.PRIVATE_MEMBER_READ):
         return stmt
     private_ops = select(CommercialOperationModel.id).where(
@@ -174,18 +199,20 @@ class DocumentService:
             is_expiring_soon=is_expiring_soon,
         )
 
+    @staticmethod
+    def can_write(entity_type: DocumentEntityType | str | None = None) -> bool:
+        """Se o perfil registra, valida e remove documentos deste vínculo; sem vínculo, de algum deles."""
+        needed = _ANY_WRITE if entity_type is None else _CAN_WRITE[DocumentEntityType(entity_type)]
+        return SessionContext.has_any_permission(*needed)
+
     def create_document(self, dto: OperationalDocumentCreateDTO) -> OperationalDocumentDTO:
         """Registra um novo documento ou pendência documental com trilha de auditoria."""
-        SessionContext.require_any_permission(
-            Permission.MEMBER_WRITE,
-            Permission.SALES_WRITE,
-            Permission.FINANCE_WRITE,
-            Permission.USER_MANAGE,
-        )
+        SessionContext.require_any_permission(*_ANY_WRITE)
         try:
             etype = DocumentEntityType(dto.entity_type)
         except ValueError as exc:
             raise ValidationError("Tipo de vínculo documental inválido.") from exc
+        SessionContext.require_any_permission(*_CAN_WRITE[etype])
         try:
             status = DocumentStatus(dto.status)
         except ValueError as exc:
@@ -273,12 +300,7 @@ class DocumentService:
         notes: str | None = None,
     ) -> OperationalDocumentDTO:
         """Atualiza a situação documental (ex.: PENDING -> VALIDATED) com auditoria."""
-        SessionContext.require_any_permission(
-            Permission.MEMBER_WRITE,
-            Permission.SALES_WRITE,
-            Permission.FINANCE_WRITE,
-            Permission.USER_MANAGE,
-        )
+        SessionContext.require_any_permission(*_ANY_WRITE)
         try:
             target_status = (
                 new_status if isinstance(new_status, DocumentStatus) else DocumentStatus(new_status)
@@ -295,13 +317,14 @@ class DocumentService:
                 coordinator.acquire_begin_immediate()
 
                 row = s.execute(
-                    _hide_private_sale_documents(select(OperationalDocumentModel).where(
+                    only_visible_documents(select(OperationalDocumentModel).where(
                         OperationalDocumentModel.id == document_id,
                         OperationalDocumentModel.deleted_at.is_(None),
                     ))
                 ).scalar_one_or_none()
                 if row is None:
                     raise EntityNotFoundError("Documento operacional não encontrado.")
+                SessionContext.require_any_permission(*_CAN_WRITE[DocumentEntityType(row.entity_type)])
 
                 old_status = row.status
                 row.status = target_status.value
@@ -336,12 +359,7 @@ class DocumentService:
 
     def delete_document(self, document_id: str, reason: str = "") -> None:
         """Inativa (soft delete) um registro documental preservando trilha de auditoria."""
-        SessionContext.require_any_permission(
-            Permission.MEMBER_WRITE,
-            Permission.SALES_WRITE,
-            Permission.FINANCE_WRITE,
-            Permission.USER_MANAGE,
-        )
+        SessionContext.require_any_permission(*_ANY_WRITE)
         operator_name = SessionContext.get_current_username()
         operator_id = SessionContext.get_current_user_id()
 
@@ -351,13 +369,14 @@ class DocumentService:
                 coordinator.acquire_begin_immediate()
 
                 row = s.execute(
-                    _hide_private_sale_documents(select(OperationalDocumentModel).where(
+                    only_visible_documents(select(OperationalDocumentModel).where(
                         OperationalDocumentModel.id == document_id,
                         OperationalDocumentModel.deleted_at.is_(None),
                     ))
                 ).scalar_one_or_none()
                 if row is None:
                     raise EntityNotFoundError("Documento operacional não encontrado.")
+                SessionContext.require_any_permission(*_CAN_WRITE[DocumentEntityType(row.entity_type)])
 
                 now = utc_now()
                 row.deleted_at = now
@@ -402,7 +421,7 @@ class DocumentService:
             Permission.REPORT_VIEW,
         )
         with self._create_session() as s:
-            stmt = _hide_private_sale_documents(
+            stmt = only_visible_documents(
                 select(OperationalDocumentModel).where(OperationalDocumentModel.deleted_at.is_(None))
             )
             if entity_type:

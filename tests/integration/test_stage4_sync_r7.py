@@ -40,6 +40,7 @@ from coopera.application.dtos import (  # noqa: E402
 )
 from coopera.application.member_service import MemberService  # noqa: E402
 from coopera.application.product_service import ProductService  # noqa: E402
+from coopera.application.session_context import SessionContext  # noqa: E402
 from coopera.application.sync import management_service as management  # noqa: E402
 from coopera.application.sync import reconciliation_service as reconciliation  # noqa: E402
 from coopera.application.sync.batch_export_service import SyncBatchExportService  # noqa: E402
@@ -62,6 +63,7 @@ from coopera.domain.value_objects import (  # noqa: E402
 )
 from coopera.infrastructure.database.connection import DatabaseManager  # noqa: E402
 from coopera.infrastructure.database.models import (  # noqa: E402
+    AuditLogModel,
     MemberModel,
     ProductModel,
     SaleModel,
@@ -741,6 +743,10 @@ def test_the_station_still_cancels_its_own_sale_after_a_conflict(db_session):
         reconciliation.reconcile_origin_stream(origin)
     [conflict] = reconciliation.list_open_conflicts()
     reconciliation.resolve_conflict(conflict.conflict_id, KEEP_LOCAL)
+    # S-10 (24/12/2026): a trilha diz quem decidiu, e não "sistema".
+    [decision] = db_session.scalars(select(AuditLogModel).where(AuditLogModel.entity_name == "SyncConflict"))
+    operator = SessionContext.get_current_user()
+    assert (decision.user, decision.user_id) == (operator.username, operator.id)
     db_session.expire_all()
     assert svcs.sale_service.cancel_sale(sale.id).status is SaleStatus.CANCELLED
     assert [p.balance for p in svcs.inventory_service.get_stock_position()] == [Decimal(100)]

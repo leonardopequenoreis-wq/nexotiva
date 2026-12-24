@@ -136,14 +136,6 @@ class DocumentsPanel(QWidget):
         self.status_label.setStyleSheet(f"color: {palette.text_secondary}; font-size: 12px;")
         layout.addWidget(self.status_label)
 
-    def _can_write(self) -> bool:
-        return SessionContext.has_any_permission(
-            Permission.MEMBER_WRITE,
-            Permission.SALES_WRITE,
-            Permission.FINANCE_WRITE,
-            Permission.USER_MANAGE,
-        )
-
     def _selected_doc(self) -> OperationalDocumentDTO | None:
         row = self.table.currentRow()
         if 0 <= row < len(self._docs):
@@ -151,7 +143,7 @@ class DocumentsPanel(QWidget):
         return None
 
     def _update_buttons(self) -> None:
-        can_w = self._can_write()
+        can_w = self.document_service.can_write()
         set_action_state(
             self.btn_new,
             can_w,
@@ -164,6 +156,10 @@ class DocumentsPanel(QWidget):
         elif doc is None:
             validate_reason = "Selecione um documento na tabela para validar."
             delete_reason = "Selecione um documento na tabela para remover."
+        elif not self.document_service.can_write(doc.entity_type):
+            can_w = False
+            validate_reason = "Seu perfil não tem permissão para validar documentos deste vínculo."
+            delete_reason = "Seu perfil não tem permissão para remover documentos deste vínculo."
         else:
             validate_reason = "O documento selecionado já está validado."
             delete_reason = ""
@@ -238,13 +234,18 @@ class DocumentsPanel(QWidget):
 
         combo_entity = QComboBox()
         combo_entity.setAccessibleName("Vínculo do documento")
-        combo_entity.addItem("Cooperativa (Institucional)", DocumentEntityType.COOPERATIVE.value)
-        combo_entity.addItem("Cooperado", DocumentEntityType.MEMBER.value)
+        for label, etype in (
+            ("Cooperativa (Institucional)", DocumentEntityType.COOPERATIVE),
+            ("Cooperado", DocumentEntityType.MEMBER),
+        ):
+            if self.document_service.can_write(etype):
+                combo_entity.addItem(label, etype.value)
+        for_members = self.document_service.can_write(DocumentEntityType.MEMBER)
         form.addRow("Vínculo:", combo_entity)
 
         combo_member = QComboBox()
         combo_member.addItem("Selecione um cooperado...", None)
-        members = self.member_service.list_members(include_inactive=False)
+        members = self.member_service.list_members(include_inactive=False) if for_members else []
         for m in members:
             combo_member.addItem(m.name, m.id)
         configure_searchable_combo(
@@ -252,11 +253,12 @@ class DocumentsPanel(QWidget):
             placeholder="Digite para buscar cooperado...",
             accessible_name="Cooperado vinculado ao documento",
         )
-        combo_member.setEnabled(False)
+        combo_member.setEnabled(combo_entity.currentData() == DocumentEntityType.MEMBER.value)
         combo_entity.currentIndexChanged.connect(
             lambda: combo_member.setEnabled(combo_entity.currentData() == DocumentEntityType.MEMBER.value)
         )
-        form.addRow("Cooperado:", combo_member)
+        if for_members:
+            form.addRow("Cooperado:", combo_member)
 
         combo_type = QComboBox()
         combo_type.setEditable(True)

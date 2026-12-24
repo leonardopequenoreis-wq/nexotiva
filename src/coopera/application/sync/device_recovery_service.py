@@ -13,6 +13,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from coopera.application.session_context import SessionContext
+from coopera.application.sync.audit_trail import log_sync_write
 from coopera.config import config
 from coopera.domain.device_identity import DAMAGED, MISSING, identity_file_problem_message
 from coopera.domain.exceptions import SyncCausalError, SyncDeviceIdentityError, ValidationError
@@ -23,7 +24,6 @@ from coopera.infrastructure.database.models import (
     SyncPairingModel,
     SyncSequenceCounterModel,
 )
-from coopera.infrastructure.repositories.audit_repo import AuditRepository
 from coopera.utils.atomic_io import safe_create_temp_file
 
 
@@ -166,12 +166,12 @@ class DeviceRecoveryService:
             )
 
         previous_content = device_id_file.read_text(encoding="utf-8") if device_id_file.is_file() else None
-        AuditRepository(self.session).log(
+        log_sync_write(
+            self.session,
             entity_name="DeviceIdentity",
             entity_id=clean_id,
             action=AuditAction.UPDATE,
             details={"recovery_mode": "RESTORED_EXISTING_ID"},
-            session=self.session,
         )
         self.session.flush()
 
@@ -220,7 +220,8 @@ class DeviceRecoveryService:
 
         new_id = str(uuid.uuid4())
         previous_content = device_id_file.read_text(encoding="utf-8") if device_id_file.is_file() else None
-        AuditRepository(self.session).log(
+        log_sync_write(
+            self.session,
             entity_name="DeviceIdentity",
             entity_id=new_id,
             action=AuditAction.UPDATE,
@@ -229,7 +230,6 @@ class DeviceRecoveryService:
                 "reason": reason.strip(),
                 "revoked_pairing_ids": revoked_ids,
             },
-            session=self.session,
         )
         self.session.flush()
 
