@@ -8,6 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from coopera.application.session_context import SessionContext
+from coopera.application.writing_turn import refuse_if_changed, writing_turn
 from coopera.domain.entities import Cooperative
 from coopera.domain.exceptions import ValidationError
 from coopera.domain.value_objects import AuditAction, Permission
@@ -100,7 +101,7 @@ class CooperativeService:
         coop = self.coop_repo.get_current()
         return self._to_dto(coop)
 
-    def update_cooperative(self, dto: CooperativeUpdateDTO) -> CooperativeDTO:
+    def update_cooperative(self, dto: CooperativeUpdateDTO, *, expected_version: int | None = None) -> CooperativeDTO:
         """Valida, atualiza e audita o cadastro institucional da cooperativa (requer USER_MANAGE)."""
         operator = SessionContext.require_permission(Permission.USER_MANAGE)
 
@@ -131,21 +132,21 @@ class CooperativeService:
         email = (dto.email or "").strip() or None
         notes = (dto.notes or "").strip() or None
 
-        coop = self.coop_repo.get_current()
-        old_trade_name = coop.trade_name
-        coop.trade_name = trade_name
-        coop.legal_name = legal_name
-        coop.cnpj = formatted_cnpj
-        coop.address = address
-        coop.city = city
-        coop.state = normalized_state
-        coop.phone = phone
-        coop.email = email
-        coop.notes = notes
-        coop.mark_updated()
+        with writing_turn(self.coop_repo) as session:
+            coop = self.coop_repo.get_current()
+            refuse_if_changed(expected_version, coop.version)
+            old_trade_name = coop.trade_name
+            coop.trade_name = trade_name
+            coop.legal_name = legal_name
+            coop.cnpj = formatted_cnpj
+            coop.address = address
+            coop.city = city
+            coop.state = normalized_state
+            coop.phone = phone
+            coop.email = email
+            coop.notes = notes
+            coop.mark_updated()
 
-        session = self.coop_repo.session
-        try:
             saved = self.coop_repo.save(coop, commit=False)
             self.audit_repo.log(
                 entity_name="Cooperative",
@@ -164,8 +165,4 @@ class CooperativeService:
                 },
                 session=session,
             )
-            session.commit()
-        except Exception:
-            session.rollback()
-            raise
         return self._to_dto(saved)

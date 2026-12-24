@@ -209,6 +209,7 @@ def test_header_shows_the_name_that_was_saved_even_if_the_modules_failed(db_sess
 
     def save_and_leave(dialog):
         dialog.input_trade_name.setText("Cooperativa Nova Fictícia")
+        dialog.chk_mod_docs.setChecked(not dialog.chk_mod_docs.isChecked())
         dialog._on_save()
         return dialog.DialogCode.Rejected
 

@@ -5,6 +5,9 @@
 
 from __future__ import annotations
 
+import logging
+from dataclasses import replace
+
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -31,11 +34,13 @@ from coopera.application.cooperative_service import (
 )
 from coopera.application.dtos import CooperativeFeatureProfileDTO
 from coopera.application.save_watch import SaveWatch
-from coopera.domain.exceptions import CooperaDomainError
+from coopera.domain.exceptions import CooperaDomainError, StaleRecordError
 from coopera.presentation.components.responsive_layout import make_dialog_scrollable
 from coopera.presentation.components.screen_feedback import NOT_SAVED, plain_reason, report_failure
 from coopera.presentation.styles.palette import palette
 from coopera.utils.formatting import plural
+
+logger = logging.getLogger(__name__)
 
 
 class CooperativeSettingsDialog(QDialog):
@@ -52,6 +57,10 @@ class CooperativeSettingsDialog(QDialog):
         self.cooperative_service = cooperative_service
         self.profile_service = profile_service
         self.saved_cooperative: CooperativeDTO | None = None
+        self.outdated = False  # os dados mudaram enquanto a janela estava aberta
+        self._shown_version: int | None = None
+        self._shown_data: CooperativeUpdateDTO | None = None
+        self._shown_profile = CooperativeFeatureProfileDTO()
 
         self.setWindowTitle("Dados Institucionais da Cooperativa")
         self.setStyleSheet(f"QDialog {{ background-color: {palette.bg_card}; }}")
@@ -199,6 +208,7 @@ class CooperativeSettingsDialog(QDialog):
 
     def _load_current_data(self) -> None:
         coop = self.cooperative_service.get_current()
+        self._shown_version = coop.version
         self.input_trade_name.setText(coop.trade_name or "")
         self.input_legal_name.setText(coop.legal_name or "")
         self.input_cnpj.setText(coop.cnpj or "")
@@ -209,8 +219,9 @@ class CooperativeSettingsDialog(QDialog):
         self.input_phone.setText(coop.phone or "")
         self.input_email.setText(coop.email or "")
         self.input_notes.setPlainText(coop.notes or "")
+        self._shown_data = self._typed_data()
         if self.profile_service is not None:
-            prof = self.profile_service.get_profile()
+            prof = self._shown_profile = self.profile_service.get_profile()
             self.chk_mod_docs.setChecked(prof.enable_documents)
             self.chk_mod_recon.setChecked(prof.enable_bank_reconciliation)
             self.chk_mod_contracts.setChecked(prof.enable_contracts_supply)
@@ -283,9 +294,8 @@ class CooperativeSettingsDialog(QDialog):
         except Exception:
             report_failure(self, watch)
 
-    def save_changes(self) -> CooperativeDTO:
-        """Constrói o DTO a partir dos campos do formulário e persiste via CooperativeService."""
-        dto = CooperativeUpdateDTO(
+    def _typed_data(self) -> CooperativeUpdateDTO:
+        return CooperativeUpdateDTO(
             trade_name=self.input_trade_name.text(),
             legal_name=self.input_legal_name.text(),
             cnpj=self.input_cnpj.text(),
@@ -296,26 +306,43 @@ class CooperativeSettingsDialog(QDialog):
             email=self.input_email.text(),
             notes=self.input_notes.toPlainText(),
         )
-        saved = self.cooperative_service.update_cooperative(dto)
-        self.saved_cooperative = saved
+
+    def _chosen_modules(self) -> CooperativeFeatureProfileDTO:
+        return replace(
+            self._shown_profile,
+            enable_documents=self.chk_mod_docs.isChecked(),
+            enable_bank_reconciliation=self.chk_mod_recon.isChecked(),
+            enable_contracts_supply=self.chk_mod_contracts.isChecked(),
+            enable_logistics=self.chk_mod_logistics.isChecked(),
+            enable_quality_inspection=self.chk_mod_quality.isChecked(),
+            enable_custody_fixation=self.chk_mod_fixation.isChecked(),
+        )
+
+    def save_changes(self) -> None:
+        """Grava só o que a pessoa mudou: os dados, os módulos ou os dois.
+
+        Regravar o que não mudou recusaria, sem motivo, quem está com a outra metade aberta.
+        """
+        typed = self._typed_data()
+        if typed != self._shown_data:
+            saved = self.cooperative_service.update_cooperative(typed, expected_version=self._shown_version)
+            self.saved_cooperative = saved
+            # Se os módulos falharem, salvar de novo parte daqui.
+            self._shown_version, self._shown_data = saved.version, typed
         if self.profile_service is not None:
-            self.profile_service.save_profile(
-                CooperativeFeatureProfileDTO(
-                    enable_documents=self.chk_mod_docs.isChecked(),
-                    enable_bank_reconciliation=self.chk_mod_recon.isChecked(),
-                    enable_contracts_supply=self.chk_mod_contracts.isChecked(),
-                    enable_logistics=self.chk_mod_logistics.isChecked(),
-                    enable_quality_inspection=self.chk_mod_quality.isChecked(),
-                    enable_custody_fixation=self.chk_mod_fixation.isChecked(),
+            chosen = self._chosen_modules()
+            if chosen != self._shown_profile:
+                self._shown_profile = self.profile_service.save_profile(
+                    chosen, expected_version=self._shown_profile.version
                 )
-            )
-        return saved
 
     def _on_save(self) -> None:
         watch = SaveWatch()
         try:
             self.save_changes()
             self.accept()
+        except StaleRecordError:
+            self._show_what_changed(partly_saved=watch.saved())
         except Exception as exc:
             if watch.saved():  # são duas gravações: os dados e, depois, os módulos
                 QMessageBox.warning(
@@ -328,3 +355,26 @@ class CooperativeSettingsDialog(QDialog):
             QMessageBox.warning(
                 self, "Validação", f"Não foi possível salvar os dados da cooperativa.\n\n{plain_reason(exc, NOT_SAVED)}"
             )
+
+    def _show_what_changed(self, *, partly_saved: bool) -> None:
+        """Outra pessoa gravou com esta janela aberta: diz o que valeu e mostra os dados de agora."""
+        self.outdated = True
+        since = "depois que esta janela foi aberta, talvez por outra pessoa"
+        if partly_saved:
+            message = f"Os dados da cooperativa foram gravados, mas a escolha dos módulos não: ela foi alterada {since}."
+        else:
+            message = f"Os dados da cooperativa foram alterados {since}. Nada foi gravado."
+        try:
+            self._load_current_data()
+        except Exception:
+            logger.exception("Falha ao reler os dados da cooperativa depois da recusa.")
+            QMessageBox.warning(
+                self, "Dados alterados", f"{message}\n\nNão foi possível ler os dados atuais. Abra a janela de novo para conferir."
+            )
+            self.reject()
+            return
+        QMessageBox.warning(
+            self,
+            "Dados alterados",
+            f"{message}\n\nA janela mostra agora os dados atuais: confira e, se ainda for preciso, faça de novo.",
+        )

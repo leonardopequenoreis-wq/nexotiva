@@ -67,9 +67,9 @@ class CooperativeRepository(BaseRepository):
         )
 
     def get_current(self) -> Cooperative:
-        """Obtém o cadastro atual da cooperativa em modo estritamente somente leitura."""
+        """Obtém o cadastro atual da cooperativa, relido do banco, em modo estritamente somente leitura."""
         stmt = select(CooperativeModel).where(CooperativeModel.deleted_at.is_(None)).limit(1)
-        model = self.session.execute(stmt).scalar_one_or_none()
+        model = self.session.execute(stmt.execution_options(populate_existing=True)).scalar_one_or_none()
         if model:
             return self._to_domain(model)
 
