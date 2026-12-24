@@ -185,7 +185,7 @@ Primeiro escolha o período no topo. Depois use um dos cartões:
 
 Se o arquivo que você quer trocar estiver aberto no Excel ou no leitor de PDF, o sistema avisa. Feche o arquivo e tente de novo, ou salve com outro nome.
 
-A aba **Documentos & Pendências** guarda documentos da cooperativa e marca os vencidos. Há um filtro que mostra só pendências e vencimentos.
+A aba **Documentos & Pendências** guarda documentos da cooperativa e marca os vencidos. Há um filtro que mostra só pendências e vencimentos. Cada perfil altera só os documentos dos registros com que trabalha: o **Financeiro** cuida dos da cooperativa e das vendas, e os de cooperados ficam com o **Administrador** e o **Gestor / Diretoria**.
 
 ### Sincronização
 

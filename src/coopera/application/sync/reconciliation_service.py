@@ -27,6 +27,7 @@ from coopera.application.receiving_stock import (
 )
 from coopera.application.session_context import SessionContext
 from coopera.application.sync.activation_service import SYNCABLE_ENTITY_MODELS, extract_entity_dict
+from coopera.application.sync.audit_trail import log_sync_write
 from coopera.application.sync.contracts import (
     ResolutionMetadataV1,
     RevisionRefV1,
@@ -1677,7 +1678,8 @@ class SyncReconciliationService:
                 align_receiving_stock(self.session, [conflict.entity_id])
 
             # Trilha de auditoria transacional
-            AuditRepository(self.session).log(
+            log_sync_write(
+                self.session,
                 entity_name="SyncConflict",
                 entity_id=conflict.conflict_id,
                 action=AuditAction.UPDATE,

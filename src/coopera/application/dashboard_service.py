@@ -10,7 +10,7 @@ from decimal import Decimal
 from sqlalchemy import select
 
 from coopera.application.backup_service import BackupService
-from coopera.application.document_service import _hide_private_sale_documents
+from coopera.application.document_service import only_visible_documents
 from coopera.application.dtos import (
     ActionableAlertDTO,
     DashboardMetricsDTO,
@@ -359,7 +359,7 @@ class DashboardService:
                 doc_exp_limit = ref + timedelta(days=30)
                 # C-04 (Inc 179): conta só os documentos que a lista mostra a este perfil.
                 docs = session.execute(
-                    _hide_private_sale_documents(
+                    only_visible_documents(
                         select(OperationalDocumentModel).where(
                             OperationalDocumentModel.deleted_at.is_(None),
                             OperationalDocumentModel.status != DocumentStatus.WAIVED.value,

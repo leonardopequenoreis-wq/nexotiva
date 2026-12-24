@@ -9,7 +9,7 @@ import sys
 import threading
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import Any
 
 from coopera.config import AppSettings, config
 from coopera.utils.private_storage import ensure_private_dir
@@ -18,21 +18,27 @@ from coopera.utils.private_storage import ensure_private_dir
 class SensitiveDataFilter(logging.Filter):
     """Filtro de higienização de logs para evitar vazamento de credenciais e segredos."""
 
-    # Padrões de campos sensíveis para ofuscação
-    SENSITIVE_PATTERNS: ClassVar[list[re.Pattern[str]]] = [
-        re.compile(r"([a-zA-Z0-9_]*(?:password|token|secret)['\"]?\s*[:=]\s*['\"])([^'\"]+)(['\"])", re.IGNORECASE),
-        re.compile(r"(scrypt\$v=1\$[^\s'\"]+)", re.IGNORECASE),
-        # S04 (Inc 154): também chave=valor sem aspas, inclusive em português e códigos de adesão.
-        re.compile(
-            r"((?:password|senha|token|secret|join_code|passphrase)\s*[:=]\s*)([^\s'\",;\[]+)()",
-            re.IGNORECASE,
-        ),
-    ]
+    HASH_PATTERN = re.compile(r"scrypt\$v=1\$[^\s'\"]+", re.IGNORECASE)
+    # S-19 (24/12/2026): o valor vai até a aspa que o fecha ou, sem aspas, até o fim da linha: a frase-senha tem
+    # espaços e pode ter vírgula ou dois-pontos, e não há como saber onde ela termina. Na dúvida, esconde a mais.
+    SECRET_PATTERN = re.compile(
+        r"""
+        ((?:password|passwd|senha|token|secret|join_code|phrase|frase(?:[ _-]senha)?(?:[ _-]de[ _-]recupera[çc][ãa]o)?)
+         (?:_\w{1,30}|\d{1,2}|s|(?-i:[A-Z])\w{0,30})?(?:\s\([^)\r\n]{0,40}\))?
+         (?:\\{0,3}['"]\s{0,40}[:=,]|\s{0,40}[:=])\s{0,40})
+        (?:
+            [bru]?(\\{0,3}['"])(?:(?!\2(?:['"\\\s,;:.)\]}]|$))(?:\\.|[^\r\n]))*\2
+            |(?:None|null|True|False|\[PROTEGIDO\])(?=[,)\]}])
+            |[^\s][^\r\n]*
+        )
+        """,
+        re.IGNORECASE | re.VERBOSE,
+    )
     # CPF e CNPJ, com ou sem pontuação (11 ou 14 dígitos isolados).
     DOCUMENT_PATTERN = re.compile(
         r"(?<!\d)(?:\d{3}\.\d{3}\.\d{3}-\d{2}|\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}|\d{14}|\d{11})(?!\d)"
     )
-    SENSITIVE_KEYS = ("password", "senha", "token", "secret", "hash", "join_code", "passphrase", "cpf", "cnpj")
+    SENSITIVE_KEYS = ("password", "senha", "token", "secret", "hash", "join_code", "passphrase", "phrase", "frase", "cpf", "cnpj")
 
     @classmethod
     def sanitize_value(cls, val: Any) -> Any:
@@ -52,22 +58,23 @@ class SensitiveDataFilter(logging.Filter):
         return val
 
     def filter(self, record: logging.LogRecord) -> bool:
-        if isinstance(record.msg, str):
-            record.msg = self.sanitize_text(record.msg)
+        """Monta a mensagem antes de proteger: em ``"senha=%s"``, o segredo só aparece com o argumento no lugar."""
         if record.args:
             record.args = self.sanitize_value(record.args)
+            try:
+                record.msg, record.args = record.getMessage(), ()
+            except Exception:  # quem registra não pode parar por causa do log; o próprio logging avisa do erro
+                return True
+        if isinstance(record.msg, str):
+            record.msg = self.sanitize_text(record.msg)
         return True
 
     @classmethod
     def sanitize_text(cls, text: str) -> str:
         """Substitui ocorrências de valores sensíveis por [PROTEGIDO]."""
-        sanitized = text
-        for pattern in cls.SENSITIVE_PATTERNS:
-            if pattern.pattern.startswith("(scrypt"):
-                sanitized = pattern.sub("[HASH_PROTEGIDO]", sanitized)
-            else:
-                sanitized = pattern.sub(r"\1[PROTEGIDO]\3", sanitized)
-        return cls.DOCUMENT_PATTERN.sub("[DOCUMENTO_PROTEGIDO]", sanitized)
+        text = cls.HASH_PATTERN.sub("[HASH_PROTEGIDO]", text)
+        text = cls.SECRET_PATTERN.sub(lambda found: f"{found[1]}{found[2] or ''}[PROTEGIDO]{found[2] or ''}", text)
+        return cls.DOCUMENT_PATTERN.sub("[DOCUMENTO_PROTEGIDO]", text)
 
 
 class SanitizingFormatter(logging.Formatter):

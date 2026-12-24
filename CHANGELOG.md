@@ -21,6 +21,10 @@ Este arquivo resume, para quem usa o Nexotiva, o que muda em cada versão e o qu
 - Correção: a **Conciliação** não aceita mais ligar um lançamento do banco a uma baixa que não passou pelo caixa, como a contribuição descontada no acerto. Registre no **Fluxo de Caixa** o dinheiro que entrou ou saiu e concilie com ele. **Conferir Números** aponta os casos antigos.
 - Correção: um extrato CSV com aspas abertas é recusado, com o número da linha. Antes, a despesa seguinte entrava na descrição da anterior, e a tela dizia que a importação tinha dado certo. Descrições que ocupam mais de uma linha continuam aceitas.
 - Correção: no OFX, dois depósitos iguais em contas diferentes não são mais tratados como repetidos. As importações feitas antes desta versão não guardaram a conta: um lançamento igual a outro daquela época, com a mesma descrição, ainda conta como repetido, e a tela avisa para conferir. O CSV não informa a conta, e por isso continua sem essa distinção.
+- Segurança: em **Documentos & Pendências**, cada perfil altera só os documentos dos registros com que trabalha. Antes, o **Financeiro** podia validar e remover documentos de cooperados. A tela explica por que o botão está apagado.
+- Correção: a **Auditoria** passa a mostrar quem decidiu um conflito de sincronização e quem recuperou a identidade da estação. Antes, a linha saía como "sistema". As linhas antigas não mudam.
+- Segurança: o log técnico esconde a frase-senha com todas as palavras, também quando ela está entre aspas. Sem aspas, esconde até o fim da linha. Antes, só a primeira palavra era escondida.
+- Correção: a instalação pelo `requirements.txt` passa a trazer a biblioteca `cryptography`, usada na sincronização e nas cópias protegidas, e o `NOTICE` a cita.
 - O código passa a ser publicado no repositório público `nexotiva`, com análise estática pelo CodeQL e avaliação contínua pelo OpenSSF Scorecard.
 - O projeto recebeu o selo **passing** do [OpenSSF Best Practices](https://www.bestpractices.dev/projects/18466), mostrado no README.
 - O Ruff passa a verificar também regras de segurança, datas sem fuso, tratamento de exceções e código morto, além do estilo.

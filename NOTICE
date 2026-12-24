@@ -25,5 +25,6 @@ license terms:
 3. Alembic — MIT License (https://alembic.sqlalchemy.org/)
 4. openpyxl — MIT License (https://openpyxl.readthedocs.io/)
 5. rfc8785 — Apache License 2.0 (https://github.com/trailofbits/rfc8785.py)
-6. Montserrat Font Family — SIL Open Font License 1.1 (https://github.com/JulietaUla/Montserrat)
+6. cryptography — Apache License 2.0 or BSD 3-Clause (https://github.com/pyca/cryptography)
+7. Montserrat Font Family — SIL Open Font License 1.1 (https://github.com/JulietaUla/Montserrat)
    License text included in LICENSES/OFL-1.1-Montserrat.txt.

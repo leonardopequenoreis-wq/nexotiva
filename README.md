@@ -73,7 +73,7 @@ python -m venv .venv
 pip install -e ".[dev]"
 ```
 
-*(Alternativamente: `pip install -r requirements.txt`)*
+*(Alternativamente: `pip install -r requirements.txt` e, em seguida, `pip install --no-deps -e .`)*
 
 ### 4. Aplicar migrações do banco de dados
 

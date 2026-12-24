@@ -40,6 +40,8 @@ _AUDIT_SENSITIVE_SUBSTRINGS = (
     # S13 (Inc 156): termos em português, códigos de adesão e chaves do canal.
     "senha",
     "passphrase",
+    "recovery_phrase",
+    "frase",
     "join_code",
     "cpf",
     "tx_key",
