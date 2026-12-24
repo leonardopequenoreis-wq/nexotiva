@@ -18,6 +18,10 @@ class ValidationError(CooperaDomainError):
     """Dados fornecidos violam regras de validação do domínio."""
 
 
+class DeliveredElsewhereError(ValidationError):
+    """Outra estação entregou parte da venda e não há devolução registrada dessa parte."""
+
+
 class StaleRecordError(ValidationError):
     """O registro mudou depois que a pessoa abriu a tela: gravar apagaria a mudança de outra."""
 

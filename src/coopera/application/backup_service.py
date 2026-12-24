@@ -33,6 +33,7 @@ from coopera.infrastructure.backup.encrypted_file import (
     is_encrypted_backup,
     read_encrypted_header,
     read_summary,
+    verify_file,
 )
 from coopera.infrastructure.backup.validator import (
     BACKUP_HMAC_KEY_REF,
@@ -142,18 +143,25 @@ def _summary_bytes(metadata: dict) -> bytes:
     return json.dumps(summary, ensure_ascii=False).encode("utf-8")
 
 
-def read_copy_summary(path: Path, encryption: BackupEncryptionService) -> tuple[dict | None, str | None]:
+def verify_copy(path: Path, encryption: BackupEncryptionService) -> tuple[dict | None, str | None]:
+    """Como ``read_copy_summary``, mas lê a cópia inteira e recusa a que estiver danificada."""
+    return read_copy_summary(path, encryption, whole=True)
+
+
+def read_copy_summary(
+    path: Path, encryption: BackupEncryptionService, *, whole: bool = False
+) -> tuple[dict | None, str | None]:
     """Metadados para a lista de cópias e o código da folha, se a cópia for cifrada.
 
-    Metadados ``None``: cópia cifrada cuja chave não está neste computador.
+    Metadados ``None``: cópia cifrada cuja chave não está neste computador. ``whole`` lê o arquivo todo.
     """
     if not is_encrypted_backup(path):
-        return BackupArchive.read_metadata(path), None
+        return (BackupArchive.verify_content if whole else BackupArchive.read_metadata)(path), None
     header = read_encrypted_header(path)
     key = encryption.stored_key_for(header)
     if key is None:
         return None, header.key_label
-    summary = json.loads(read_summary(path, key).decode("utf-8"))
+    summary = json.loads((verify_file if whole else read_summary)(path, key).decode("utf-8"))
     if not isinstance(summary, dict):
         raise InvalidBackupArchiveError("O resumo da cópia de segurança cifrada é inválido.")
     return summary, header.key_label
@@ -200,19 +208,21 @@ class BackupService:
         backup_files: list[Path] = []
         invalid_count = 0
         encryption = BackupEncryptionService()
-        if target_dir.is_dir():
-            for entry in target_dir.iterdir():
-                if entry.is_symlink() or not entry.is_file():
-                    continue
-                if entry.name.endswith(".coopera-backup"):
-                    try:
-                        meta, _sheet = read_copy_summary(entry, encryption)
-                        if meta is None:
-                            continue  # cifrada por outra instalação: não conta como cópia em dia
-                        BackupValidator.validate_metadata(meta, allow_previous_schema=True)
-                        backup_files.append(entry)
-                    except Exception:
-                        invalid_count += 1
+        entries = [
+            entry for entry in (target_dir.iterdir() if target_dir.is_dir() else ())
+            if entry.name.endswith(".coopera-backup") and not entry.is_symlink() and entry.is_file()
+        ]
+        # L-01 (24/12/2026): a data "em dia" vem da cópia mais nova que abre inteira. Só ela é lida até o
+        # fim; das mais antigas basta o resumo, para a tela não esperar a leitura de todas.
+        for entry in sorted(entries, key=lambda item: item.stat().st_mtime, reverse=True):
+            try:
+                meta, _sheet = read_copy_summary(entry, encryption, whole=not backup_files)
+                if meta is None:
+                    continue  # cifrada por outra instalação: não conta como cópia em dia
+                BackupValidator.validate_metadata(meta, allow_previous_schema=True)
+                backup_files.append(entry)
+            except Exception:
+                invalid_count += 1
 
         if not backup_files:
             return BackupHealthDTO(

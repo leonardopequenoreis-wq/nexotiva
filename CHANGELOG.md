@@ -4,6 +4,13 @@ Este arquivo resume, para quem usa o Nexotiva, o que muda em cada versão e o qu
 
 ## [Não lançado]
 
+- Correção: a estação que não registrou a liberação de custódia não consegue mais estornar a entrega que a sustenta. A liberação feita em outra estação passa a contar no saldo do cooperado e na **Posição em custódia**, e o aviso diz onde revogá-la.
+- Correção: uma venda entregue por outra estação não pode mais ser cancelada antes de a devolução ser registrada na estação que entregou. Antes, o cancelamento ignorava a entrega e o produto sumia do estoque. Se essa parte se perdeu ou não vai voltar, um Gestor ou Administrador pode cancelar com motivo, registrado na auditoria.
+- Correção: a adesão de uma estação nova não falha mais quando a Sede tem uma entrega corrigida (estornada e lançada de novo). Se o pacote estiver incompleto, a mensagem diz o que falta.
+- Correção: uma Sede que já era usada antes de ligar a sincronização volta a gravar depois de restaurar uma cópia. Antes, os lançamentos antigos eram dados como perdidos e a liberação era recusada para sempre.
+- Correção: uma estação com cópias protegidas por frase-senha consegue voltar à sincronização. Antes, a cópia de segurança obrigatória era dada como corrompida.
+- Correção: uma cópia danificada não conta mais como "em dia". O programa lê a mais nova até o fim; se estiver estragada, vale a anterior, e a cópia automática é refeita.
+- Correção: um pacote que não pôde ser gravado não conta mais como enviado.
 - O código passa a ser publicado no repositório público `nexotiva`, com análise estática pelo CodeQL e avaliação contínua pelo OpenSSF Scorecard.
 - O projeto recebeu o selo **passing** do [OpenSSF Best Practices](https://www.bestpractices.dev/projects/18466), mostrado no README.
 - O Ruff passa a verificar também regras de segurança, datas sem fuso, tratamento de exceções e código morto, além do estilo.

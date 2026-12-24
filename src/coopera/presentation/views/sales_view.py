@@ -41,10 +41,11 @@ from coopera.application.sale_delivery_service import SaleDeliveryService
 from coopera.application.sale_service import SaleService
 from coopera.application.session_context import SessionContext
 from coopera.application.stock_reservation_service import StockReservationService
-from coopera.domain.exceptions import CooperaDomainError
+from coopera.domain.exceptions import CooperaDomainError, DeliveredElsewhereError
 from coopera.domain.value_objects import PaymentMethod, PaymentStatus, Permission, SaleStatus
 from coopera.presentation.components.action_state import set_action_state
 from coopera.presentation.components.brand_logo import load_sidebar_icon
+from coopera.presentation.components.correction import ask_reason
 from coopera.presentation.components.date_field import DateField, dates_are_valid
 from coopera.presentation.components.lazy_tabs import LazyTabs
 from coopera.presentation.components.money_date import guard_money_date
@@ -934,7 +935,23 @@ class SalesView(QWidget):
             QMessageBox.StandardButton.No,
         )
         if resp == QMessageBox.StandardButton.Yes:
-            if try_save(self, self.sale_service.cancel_sale, sale_id, refused="Aviso"):
+            def cancel() -> None:
+                try:
+                    self.sale_service.cancel_sale(sale_id)
+                except DeliveredElsewhereError as exc:
+                    if not SessionContext.has_permission(Permission.SYNC_RESOLVE_CONFLICT):
+                        raise
+                    why = ask_reason(
+                        self,
+                        "Cancelar sem a Devolução",
+                        f"{exc}\n\nSe cancelar assim, essa parte não volta ao estoque.",
+                        action="Cancelar Venda",
+                    )
+                    if why is None:
+                        raise
+                    self.sale_service.cancel_sale(sale_id, not_returned_reason=why)
+
+            if try_save(self, cancel, refused="Aviso"):
                 QMessageBox.information(self, "Venda Cancelada", "A venda foi cancelada e os estoques estornados.")
                 refresh_after_save(self, self.refresh)
 

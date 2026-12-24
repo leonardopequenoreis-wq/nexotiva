@@ -44,8 +44,9 @@ from coopera.domain.entities import (
     SaleItem,
     sale_calendar_date,
 )
-from coopera.domain.exceptions import EntityNotFoundError, ValidationError
+from coopera.domain.exceptions import DeliveredElsewhereError, EntityNotFoundError, ValidationError
 from coopera.domain.money_dates import check_money_date
+from coopera.domain.stock_notes import DELIVERY_NOTE, REJECTION_NOTE, RETURN_NOTE
 from coopera.domain.value_objects import (
     AuditAction,
     ContributionAssessmentStatus,
@@ -61,6 +62,8 @@ from coopera.domain.value_objects import (
 from coopera.infrastructure.database.connection import get_session_factory
 from coopera.infrastructure.database.models import (
     ContributionAssessmentModel,
+    DeliveryRejectionDestinationModel,
+    InventoryMovementModel,
     SaleDeliveryModel,
 )
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
@@ -113,6 +116,43 @@ def stock_already_back(session: Session, sale_id: str) -> dict[str, Decimal]:
             change = destined - Decimal(str(row.quantity))
         back[row.product_id] = back.get(row.product_id, Decimal("0.000")) + change
     return back
+
+
+def moved_by_other_stations(session: Session, sale_id: str) -> dict[str, Decimal]:
+    """Quanto desta venda saiu em entregas de outras estações, por produto (S-01, 24/12/2026).
+
+    A entrega em partes não é sincronizada, mas a saída de estoque chega, com o início do código da venda
+    na observação. Fórmula: entregas - devoluções - recusas que voltaram ao estoque. Negativo quando lá
+    só houve devolução.
+    """
+    rows = session.execute(
+        select(
+            InventoryMovementModel.reference_type, InventoryMovementModel.reference_id,
+            InventoryMovementModel.product_id, InventoryMovementModel.quantity, InventoryMovementModel.notes,
+        ).where(
+            InventoryMovementModel.deleted_at.is_(None),
+            InventoryMovementModel.reference_type.in_(("SALE_DELIVERY", "SALE_RETURN", "SALE_REJECTION")),
+            InventoryMovementModel.reference_id.is_not(None),
+            InventoryMovementModel.reference_id.not_in(select(SaleDeliveryModel.id)),
+            InventoryMovementModel.reference_id.not_in(select(DeliveryRejectionDestinationModel.id)),
+        )
+    ).all()
+    out: dict[str, Decimal] = {}
+    deliveries: set[tuple[str, str]] = set()
+    for row in rows:
+        notes = row.notes or ""
+        if row.reference_type == "SALE_DELIVERY" and notes.startswith(f"{DELIVERY_NOTE} {sale_id[:8]} "):
+            deliveries.add((row.reference_id[:8], row.product_id))
+            out[row.product_id] = out.get(row.product_id, Decimal("0.000")) + row.quantity
+        elif row.reference_type == "SALE_RETURN" and notes.startswith(f"{RETURN_NOTE} {sale_id[:8]} "):
+            out[row.product_id] = out.get(row.product_id, Decimal("0.000")) - row.quantity
+    for row in rows:
+        if row.reference_type == "SALE_REJECTION" and any(
+            row.product_id == product and (row.notes or "").startswith(f"{REJECTION_NOTE} {delivery}")
+            for delivery, product in deliveries
+        ):
+            out[row.product_id] -= row.quantity
+    return out
 
 
 UNDO_FIRST = "Peça a um Gestor ou Administrador para usar \"Desfazer Aceite\" em \"Entregas\" e depois cancele a venda."
@@ -1268,8 +1308,15 @@ class SaleService:
         self,
         sale_id: str,
         session: Session | None = None,
+        *,
+        not_returned_reason: str | None = None,
     ) -> SaleDTO:
         """Cancela uma venda confirmada e estorna o estoque através de movimentações compensatórias.
+
+        S-01 (24/12/2026): o que outra estação entregou e não voltou impede o cancelamento
+        (``DeliveredElsewhereError``). O descarte de uma recusa não chega aqui, e a estação que entregou
+        pode não existir mais; por isso um Gestor ou Administrador pode cancelar com
+        ``not_returned_reason``: essa parte não volta ao estoque, e o motivo fica na auditoria.
 
         Decisão D1 (21/12/2026, rodada 5, R5-03): enquanto a venda tiver baixa ativa (sem estorno)
         nesta estação, o cancelamento é recusado e pede o estorno antes. Assim o caixa nunca guarda a
@@ -1279,6 +1326,11 @@ class SaleService:
         que estornar.
         """
         SessionContext.require_permission(Permission.SALES_WRITE)
+        why = (not_returned_reason or "").strip()
+        if not_returned_reason is not None:
+            SessionContext.require_permission(Permission.SYNC_RESOLVE_CONFLICT)  # Gestor ou Administrador
+            if not why:
+                raise ValidationError("Informe o motivo para cancelar sem a devolução.")
 
         operator_name = SessionContext.get_current_username()
         operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
@@ -1322,6 +1374,20 @@ class SaleService:
                     or sum(item.subtotal for item in items) != sale.total_amount):
                 raise ValidationError("Concilie as saídas de estoque da venda antes de cancelar.")
             _refuse_when_acceptance_counts(s, sale.id, items)
+            not_returned: dict[str, str] = {}
+            for product_id, quantity in moved_by_other_stations(s, sale.id).items():
+                if quantity > 0 and why:
+                    not_returned[product_id] = str(quantity)
+                    continue
+                if quantity > 0:
+                    item = next((i for i in items if i.product_id == product_id), None)
+                    raise DeliveredElsewhereError(
+                        f"Esta venda não pode ser cancelada aqui: outra estação entregou "
+                        f"{format_quantity(quantity, item.unit if item else '')} dela. Registre a devolução em "
+                        "\"Entregas\" na estação que entregou, sincronize e depois cancele a venda. Se essa parte se "
+                        "perdeu ou não vai voltar, um Gestor ou Administrador pode cancelar com motivo."
+                    )
+                came_back[product_id] = came_back.get(product_id, Decimal("0.000")) - quantity
 
             # Atualizar status da venda para CANCELLED
             updated_sale = self.sale_repo.update_status(
@@ -1370,7 +1436,10 @@ class SaleService:
                 entity_id=sale.id,
                 user=operator_name,
                 user_id=operator_id,
-                details={"action": "CANCEL_SALE", "sale_id": sale.id},
+                details={
+                    "action": "CANCEL_SALE", "sale_id": sale.id,
+                    **({"not_returned": not_returned, "reason": why} if not_returned else {}),
+                },
                 session=s,
             )
 

@@ -12,6 +12,7 @@ import json
 import logging
 import re
 import zipfile
+import zlib
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
@@ -156,6 +157,29 @@ class BackupArchive:
         """Lê só ``metadata.json`` do pacote validado, sem descompactar o banco (S06, Inc 158)."""
         with BackupArchive._open_validated_package(package_path) as zf:
             return BackupArchive._read_metadata_member(zf)[0]
+
+    @staticmethod
+    def verify_content(package_path: str | Path) -> dict[str, Any]:
+        """Lê o pacote inteiro e confere o banco com o resumo do manifesto, sem gravar nada (L-01, 24/12/2026).
+
+        ``read_metadata`` só mostra que o manifesto abre: um byte estragado na parte do banco passava.
+        """
+        with BackupArchive._open_validated_package(package_path) as zf:
+            metadata = BackupArchive._read_metadata_member(zf)[0]
+            digest = hashlib.sha256()
+            try:
+                for name in zf.namelist():  # ler até o fim faz o ZIP conferir o CRC de cada arquivo
+                    with zf.open(name, "r") as member:
+                        while chunk := member.read(1024 * 1024):
+                            if name == "database.sqlite":
+                                digest.update(chunk)
+            except (zlib.error, EOFError, NotImplementedError) as exc:
+                raise InvalidBackupArchiveError("A cópia de segurança está danificada.") from exc
+            database = metadata.get("database")
+            expected = database.get("sha256") if isinstance(database, dict) else None
+            if digest.hexdigest() != str(expected).strip().lower():
+                raise InvalidBackupArchiveError("O banco dentro da cópia não confere com o resumo dela.")
+            return metadata
 
     @staticmethod
     def extract_package(

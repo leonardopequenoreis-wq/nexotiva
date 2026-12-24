@@ -109,7 +109,7 @@ class RecoveryQuarantineApplier:
                    SyncEventModel.origin_device_id == self.local_device_id,
                    SyncEventModel.protocol_version == 1)
             .order_by(SyncEventModel.sequence.desc()).limit(1)
-        ) or 0
+        ) or (own_state.baseline_frontier_sequence if own_state else 0)  # nada lançado desde que ligou a sincronização
         if (own_state is None or journal_max != counter_before
                 or own_state.last_applied_contiguous_sequence != counter_before
                 or own_state.custody_contiguous_sequence != counter_before):
