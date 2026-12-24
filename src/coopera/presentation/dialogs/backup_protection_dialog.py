@@ -9,6 +9,7 @@ partir do papel. A proteção só liga no fim, com a frase redigitada abrindo um
 
 from __future__ import annotations
 
+import logging
 from datetime import date
 
 from PySide6.QtCore import Qt
@@ -38,6 +39,10 @@ from coopera.presentation.components.recovery_sheet import (
 )
 from coopera.presentation.components.responsive_layout import make_dialog_scrollable
 from coopera.presentation.styles.palette import palette
+
+logger = logging.getLogger(__name__)
+
+_UNEXPECTED = "Algo inesperado impediu a mudança. A proteção das cópias não foi alterada. Tente de novo."
 
 
 def notice_box(name: str, text: str, *, danger: bool = False) -> tuple[QFrame, QLabel]:
@@ -300,6 +305,11 @@ class BackupProtectionDialog(QDialog):
             QApplication.restoreOverrideCursor()
             QMessageBox.warning(self, "Proteção Não Alterada", str(exc))
             return
+        except Exception:
+            QApplication.restoreOverrideCursor()
+            logger.exception("Falha ao sortear a frase-senha das cópias de segurança")
+            QMessageBox.critical(self, "Proteção Não Alterada", _UNEXPECTED)
+            return
         QApplication.restoreOverrideCursor()
         self.lbl_sheet_code.setText(f"Código da folha: <b>{self._pending.sheet_code}</b>")
         self._clear_words()
@@ -361,6 +371,11 @@ class BackupProtectionDialog(QDialog):
         except (CooperaDomainError, OSError) as exc:
             QApplication.restoreOverrideCursor()
             self._show_error(str(exc))
+            return
+        except Exception:
+            QApplication.restoreOverrideCursor()
+            logger.exception("Falha ao ligar a proteção das cópias de segurança")
+            self._show_error(_UNEXPECTED)
             return
         QApplication.restoreOverrideCursor()
         self.sheet_code = status.sheet_code

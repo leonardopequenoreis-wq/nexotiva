@@ -74,11 +74,11 @@ class AuditService:
         return AuditLogDTO(
             id=log_entity.id,
             timestamp=log_entity.timestamp,
-            user=log_entity.user,
+            user=visible_text(log_entity.user) or "",
             user_id=log_entity.user_id,
             action=log_entity.action,
             entity_name=log_entity.entity_name,
-            entity_id=log_entity.entity_id,
+            entity_id=visible_text(log_entity.entity_id) or "",
             details_json=visible_text(log_entity.details_json),
         )
 
@@ -102,6 +102,7 @@ class AuditService:
             user=f.user,
             limit=f.limit,
             offset=f.offset,
+            shown_user=visible_text,
         )
         logs = [self._to_dto(e) for e in entities]
         if SessionContext.has_permission(Permission.PRIVATE_MEMBER_READ):
@@ -111,6 +112,7 @@ class AuditService:
                 log.details_json = PRIVATE_DETAILS_MASK
         return logs
 
+    @one_cpf_check()
     def count_logs(self, filter_dto: AuditLogFilterDTO | None = None) -> int:
         """Contabiliza registros de auditoria correspondentes aos filtros."""
         SessionContext.require_permission(Permission.AUDIT_READ)
@@ -123,6 +125,7 @@ class AuditService:
             action=f.action,
             entity_name=f.entity_name,
             user=f.user,
+            shown_user=visible_text,
         )
 
     def _prepare_export_logs(self, filter_dto: AuditLogFilterDTO | None) -> list[AuditLogDTO]:
@@ -146,10 +149,11 @@ class AuditService:
         )
         return self.query_logs(export_filter)
 
+    @one_cpf_check()
     def get_distinct_users(self) -> list[str]:
-        """Recupera lista de nomes de usuários com eventos registrados."""
+        """Recupera lista de nomes de usuários com eventos registrados, com CPF encoberto para quem não pode vê-lo."""
         SessionContext.require_permission(Permission.AUDIT_READ)
-        return self.audit_repo.get_distinct_users()
+        return sorted({visible_text(name) or "" for name in self.audit_repo.get_distinct_users()})
 
     def get_distinct_entities(self) -> list[str]:
         """Recupera lista de entidades do domínio auditadas."""
