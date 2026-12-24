@@ -48,7 +48,7 @@ def _sale(station: Station, buyer: str, product: str) -> str:
 def _seller(station: Station, place: str) -> tuple[str, str]:
     product = station.run("product", name=f"Açaí do {place}")["id"]
     buyer = station.run("buyer", name=f"Mercado do {place}")["id"]
-    assert "id" in station.run("stock_entry", product_id=product, quantity="100")
+    assert "id" in station.run("stock_entry", product_id=product, quantity="100", date=DAY)
     return buyer, product
 
 

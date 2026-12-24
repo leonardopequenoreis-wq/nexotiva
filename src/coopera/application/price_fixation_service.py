@@ -30,6 +30,7 @@ from coopera.application.fixation_rules import (
     fixed_quantity_of_member,
     fixed_quantity_of_receiving,
 )
+from coopera.application.origin_rules import refuse_if_price_was_sold
 from coopera.application.session_context import SessionContext
 from coopera.application.sync.local_mutation_coordinator import LocalSyncMutationCoordinator
 from coopera.application.title_service import TitleService
@@ -365,6 +366,7 @@ class PriceFixationService:
                         f"Esta fixação gerou {format_currency(Decimal(str(title.original_amount)))} a pagar ao cooperado. "
                         "Cancele o título em Financeiro, na aba Títulos: a fixação é cancelada junto."
                     )
+                refuse_if_price_was_sold(s, [row], subject="Esta fixação não pode ser cancelada")
 
                 now = utc_now()
                 row.status = PriceFixationStatus.CANCELLED.value

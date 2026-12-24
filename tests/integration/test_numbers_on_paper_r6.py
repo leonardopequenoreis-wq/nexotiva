@@ -69,16 +69,16 @@ class _Coop:
             ReceivingProposalDTO(
                 command_id=str(uuid4()), receipt_id=str(uuid4()), member_id=self.member, origin_id=self.origin,
                 product_id=product, unit="kg", measurement_mode="DIRECT", occurred_on=day,
-                measured_quantity=D(quantity),
+                measured_quantity=D(quantity), notes="" if day == TODAY else "Lançada depois",
             )
         )
         return service.confirm(ReceivingDecisionDTO(row.id, str(uuid4()), row.version, D(quantity), ""))
 
-    def release(self, product, quantity):
+    def release(self, product, quantity, day=TODAY):
         return self.svcs.custody_authorization_service.authorize_release(
             CustodyAuthorizationCreateDTO(
                 member_id=self.member, product_id=product, quantity=D(quantity), unit="kg",
-                authorization_date=TODAY, document_reference="Termo", command_id=str(uuid4()),
+                authorization_date=day, document_reference="Termo", command_id=str(uuid4()),
             )
         )
 

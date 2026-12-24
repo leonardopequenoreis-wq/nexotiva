@@ -143,12 +143,13 @@ Saldo de cada produto.
 - **Entradas** soma o que chegou ao armazém e **Saídas**, o que saiu. A liberação de custódia não entra nessas contas: o produto só muda de dono, sem sair do armazém.
 - **Com saldo disponível** conta os produtos que podem ser vendidos agora: o que é da cooperativa e não está reservado.
 - **Estoque baixo ou zerado** conta os produtos com até 10 (quilos, latas, sacas...) livres para vender, inclusive os que estão só em custódia ou todos reservados. O aviso **Estoque baixo** do Painel Inicial usa a mesma conta. Produto que nunca teve entrada não aparece.
-- **Contagem Física** confere o saldo com o que existe de fato no armazém. Se a contagem foi feita em outro dia, escolha essa data: o sistema compara com o saldo daquele dia e aplica só a diferença. Antes de gravar, ele mostra o que vai mudar em cada produto: confira se não sobrou ou faltou um algarismo.
+- **Contagem Física** confere o saldo com o que existe de fato no armazém. Se a contagem foi feita em outro dia, escolha essa data: o sistema compara com o saldo daquele dia e aplica só a diferença. Antes de gravar, ele mostra o que vai mudar em cada produto: confira se não sobrou ou faltou um algarismo. Lance as contagens na ordem em que foram feitas: a antiga é recusada quando já há outra, mais nova, do mesmo produto, para a mesma falta não ser descontada duas vezes.
+- Uma venda, perda ou entrega com **data antiga** só é aceita se havia produto naquele dia e em todos os dias seguintes. Se faltou registrar uma entrada, registre-a primeiro, com a data em que ela aconteceu.
 - **+ Apontar Perda / Ajuste** registra perdas e acertos, com a data em que aconteceram. Escolha primeiro o **tipo de operação**: nenhum vem marcado.
   - **Começando a usar o programa?** Lance o que já havia no armazém como **Ajuste de Estoque (Entrada / Sobra)**, com data anterior à primeira venda que você for registrar.
   - Produto estragado é **Perda**. O **Ajuste (Saída / Falta)** corrige a quantidade que chegou; com ele, o custo se divide pelo que restou.
 - A aba **Entradas e saídas** mostra cada movimento: **+** é entrada e **-** é saída.
-- As abas **Custódia** e **Reservas** mostram o produto de terceiros guardado e o produto reservado. A reserva com prazo vale até o fim daquele dia; depois ela aparece como **Expirada** e o estoque fica livre de novo.
+- As abas **Custódia** e **Reservas** mostram o produto de terceiros guardado e o produto reservado. A reserva com prazo vale até o fim daquele dia; depois ela aparece como **Expirada** e o estoque fica livre de novo. Na entrega de uma venda só aparecem as reservas do mesmo comprador ou sem comprador definido.
 - Na aba **Custódia**, **+ Autorizar Liberação** passa o produto guardado em nome do cooperado para o estoque da cooperativa, que pode ser vendido. Se já houver preço fixado com pagamento em aberto, a liberação só pode ser revogada depois de cancelar o título em **Financeiro → Títulos**. A liberação que já é origem de uma venda também não pode ser revogada: retire antes a origem em **Vendas → Entregas → Origem do Produto**.
 - Produto inativo que ainda tem saldo continua na lista, marcado como inativo.
 

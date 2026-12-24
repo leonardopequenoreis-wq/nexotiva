@@ -10,9 +10,16 @@ from coopera.domain.entities import Product, ensure_utc
 from coopera.domain.exceptions import SyncHeadMismatchError
 from coopera.domain.value_objects import SyncOperation, SyncStatus
 from coopera.infrastructure.database.models import (
+    CollectionScheduleModel,
+    CommercialContractItemModel,
+    CommercialOperationModel,
     InventoryMovementModel,
+    MemberSupplyCommitmentModel,
+    PriceFixationModel,
+    ProductionCostModel,
     ProductionRecordModel,
     ProductModel,
+    QualityInspectionModel,
     ReceivingModel,
     SaleItemModel,
 )
@@ -171,13 +178,24 @@ class ProductRepository(BaseRepository):
         return None
 
     def has_operational_history(self, product_id: str, session: Session | None = None) -> bool:
-        """Indica se o produto já possui movimentações, recebimentos, produção ou vendas."""
+        """Indica se algum registro já usa o produto e, com ele, a unidade.
+
+        S-15 (24/12/2026): contratos, compromissos, coletas, operações e custos também contam. Trocar a
+        unidade deixava o contrato sem poder receber vendas.
+        """
         sess = self._get_session(session)
         for model_cls in (
             InventoryMovementModel,
             ReceivingModel,
             ProductionRecordModel,
             SaleItemModel,
+            CommercialContractItemModel,
+            MemberSupplyCommitmentModel,
+            CollectionScheduleModel,
+            CommercialOperationModel,
+            PriceFixationModel,
+            QualityInspectionModel,
+            ProductionCostModel,
         ):
             stmt = (
                 select(model_cls.id)

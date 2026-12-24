@@ -48,7 +48,7 @@ def test_relaunch_guide_leaves_both_stations_consistent(tmp_path):
     _join(sede, barracao, "Sede", "Barracão")
     product = barracao.run("product", name="Açaí do Barracão")["id"]
     buyer = barracao.run("buyer", name="Mercado do Barracão")["id"]
-    assert "id" in barracao.run("stock_entry", product_id=product, quantity="100")
+    assert "id" in barracao.run("stock_entry", product_id=product, quantity="100", date=DAY)
     items = [{"product_id": product, "quantity": "2", "unit_price": "4.50"}]
     assert _deliver(barracao, sede, "lote-cadastros").get("rejected") == 0
 

@@ -143,10 +143,8 @@ class SaleDeliveryEventDialog(QDialog):
 
         self.res_combo = QComboBox()
         self.res_combo.setAccessibleName("Reserva de estoque a consumir")
-        self.res_combo.addItem("Não vincular a reserva", None)
-        for r in self.active_reservations:
-            qty_txt = _qty(r.quantity, r.unit)
-            self.res_combo.addItem(f"{r.reference_type} — {qty_txt}", r.id)
+        self._show_reservations_of_item()
+        self.item_combo.currentIndexChanged.connect(lambda _index: self._show_reservations_of_item())
         if self.delivery_type == SaleDeliveryType.DELIVERY and self.active_reservations:
             form.addRow("Consumir Reserva:", self.res_combo)
         else:
@@ -200,6 +198,18 @@ class SaleDeliveryEventDialog(QDialog):
             body_margins=(16, 16, 16, 12),
             footer_margins=(16, 10, 16, 14),
         )
+
+    def _show_reservations_of_item(self) -> None:
+        """Só as reservas do produto escolhido que são deste comprador ou de ninguém (L-03 e S-07)."""
+        item = self.item_combo.currentData()
+        self.res_combo.clear()
+        self.res_combo.addItem("Não vincular a reserva", None)
+        for r in self.active_reservations:
+            if item is None or r.product_id != item.product_id or r.buyer_id not in (None, self.sale.buyer_id):
+                continue
+            owner = self.sale.buyer_name if r.buyer_id else "sem comprador definido"
+            until = f", até {r.expires_on:%d/%m/%Y}" if r.expires_on else ""
+            self.res_combo.addItem(f"{r.reference_type} — {_qty(r.quantity, r.unit)} ({owner}{until})", r.id)
 
     def _on_save(self) -> None:
         item = self.item_combo.currentData()

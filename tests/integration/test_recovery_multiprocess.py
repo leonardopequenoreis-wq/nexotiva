@@ -481,7 +481,7 @@ def test_restore_recovery_with_sales_stock_and_receivings_between_processes(tmp_
     acai = r.run("product", name="Açaí sintético")["id"]
     castanha = r.run("product", name="Castanha sintética")["id"]
     mercado = r.run("buyer", name="Mercado sintético 1")["id"]
-    assert "id" in r.run("stock_entry", product_id=acai, quantity="100.250")
+    assert "id" in r.run("stock_entry", product_id=acai, quantity="100.250", date="2026-11-30")
     first = r.run("sale", buyer_id=mercado, date="2026-11-30",
                   items=[{"product_id": acai, "quantity": "10.125", "unit_price": "7.33"}])
     assert "id" in first, first
@@ -491,7 +491,7 @@ def test_restore_recovery_with_sales_stock_and_receivings_between_processes(tmp_
 
     # Depois do backup: comprador novo, estoque, venda com dois itens e entrega conferida em R.
     feira = r.run("buyer", name="Feira sintética 2")["id"]
-    assert "id" in r.run("stock_entry", product_id=castanha, quantity="50.000")
+    assert "id" in r.run("stock_entry", product_id=castanha, quantity="50.000", date="2026-12-01")
     second = r.run("sale", buyer_id=feira, date="2026-12-01",
                    items=[{"product_id": castanha, "quantity": "12.345", "unit_price": "19.99"},
                           {"product_id": acai, "quantity": "5.500", "unit_price": "7.33"}])
@@ -581,7 +581,7 @@ def test_restore_recovery_with_cancellations_and_reversals_between_processes(tmp
     member = r.run("member", name="Cooperada sintética do estorno")["id"]
     acai = r.run("product", name="Açaí sintético")["id"]
     mercado = r.run("buyer", name="Mercado sintético")["id"]
-    assert "id" in r.run("stock_entry", product_id=acai, quantity="100.000")
+    assert "id" in r.run("stock_entry", product_id=acai, quantity="100.000", date="2026-11-30")
     old_sale = r.run("sale", buyer_id=mercado, date="2026-11-30",
                      items=[{"product_id": acai, "quantity": "10.000", "unit_price": "7.50"}])
     old_receipt = r.run("receiving", member_id=member, product_id=acai, origin="Lote sintético antigo",

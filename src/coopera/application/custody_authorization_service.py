@@ -23,6 +23,7 @@ from coopera.application.dtos import CustodyAuthorizationCreateDTO, CustodyAutho
 from coopera.application.fixation_rules import end_fixations, fixations_of_authorization
 from coopera.application.origin_rules import origin_balance, sales_using_release
 from coopera.application.session_context import SessionContext
+from coopera.application.stock_on_date import refuse_exit_before_the_goods
 from coopera.application.sync.local_mutation_coordinator import LocalSyncMutationCoordinator
 from coopera.domain.custody import custody_key, releasable
 from coopera.domain.entities import InventoryMovement, utc_now
@@ -256,6 +257,10 @@ class CustodyAuthorizationService:
                         f"Saldo em custódia insuficiente para liberar {format_quantity(qty, unit)} "
                         f"(disponível em custódia: {format_quantity(custody_bal, unit)})."
                     )
+                refuse_exit_before_the_goods(
+                    self.inventory_repo, s, product_id=product.id, product_name=product.name, unit=unit,
+                    quantity=qty, day=dto.authorization_date, custody_regime="CUSTODY",
+                )
 
                 now = utc_now()
                 auth_id = str(uuid4())
@@ -393,6 +398,11 @@ class CustodyAuthorizationService:
                     raise ValidationError(
                         "Não é possível revogar a autorização: parte do saldo liberado já foi vendida ou reservada."
                     )
+                product = s.get(ProductModel, row.product_id)
+                refuse_exit_before_the_goods(
+                    self.inventory_repo, s, product_id=row.product_id,
+                    product_name=product.name if product else "produto", unit=row.unit, quantity=qty, day=rev_date,
+                )
 
                 exit_own = InventoryMovement(
                     product_id=row.product_id,

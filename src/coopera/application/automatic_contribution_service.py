@@ -65,6 +65,7 @@ from coopera.domain.value_objects import (
     CustodyAuthorizationStatus,
     Permission,
     PriceFixationStatus,
+    SaleDeliveryType,
     SaleStatus,
     SyncStatus,
     TitleStatus,
@@ -613,6 +614,16 @@ class AutomaticContributionService:
                 shares = accepted_shares(s, s.get(SaleItemModel, row.sale_item_id), _origins(s, row.sale_item_id))
                 # O máximo que ela já ocupou, e não o que sobrou das devoluções: a história não muda.
                 kept = min(total, _kilos(shares.peak.get(row.id, Fraction(0)), ROUND_UP))
+                if kept == total and any(
+                    back.delivery_type == SaleDeliveryType.RETURN.value
+                    for back in s.scalars(select(SaleDeliveryModel).where(
+                        SaleDeliveryModel.sale_item_id == row.sale_item_id, SaleDeliveryModel.deleted_at.is_(None)
+                    ))
+                ):
+                    raise ValidationError(
+                        "Este item já teve devolução, e a origem dele não muda mais. Para desfazer tudo, cancele a "
+                        "venda em Vendas e registre outra com o que ficou com o comprador."
+                    )
                 if kept == total:
                     raise ValidationError(
                         f"O comprador já aceitou os {format_quantity(total, row.unit)} desta origem. Use primeiro "

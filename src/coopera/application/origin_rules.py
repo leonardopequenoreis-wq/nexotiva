@@ -12,6 +12,7 @@ dívida, não o dono nem o lugar do produto. Por isso o limite é sempre o que e
 """
 
 from collections import defaultdict
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
@@ -21,6 +22,8 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from coopera.application.contract_fulfillment_service import left_with_buyer
+from coopera.domain.entities import sale_calendar_date
+from coopera.domain.exceptions import ValidationError
 from coopera.domain.value_objects import CustodyAuthorizationStatus, SaleDeliveryType, SaleStatus
 from coopera.infrastructure.database.models import (
     AuditLogModel,
@@ -32,6 +35,7 @@ from coopera.infrastructure.database.models import (
     SaleItemModel,
     SaleModel,
 )
+from coopera.utils.formatting import plural
 
 ZERO = Decimal("0.000")
 
@@ -134,6 +138,49 @@ def origin_balance(session: Session, member_id: str, product_id: str) -> OriginB
         if row.price_fixation_id:
             by_fixation[row.price_fixation_id] += quantity
     return OriginBalance(released, dict(used), dict(by_fixation), loose, tuple(claims))
+
+
+def refuse_if_price_was_sold(session: Session, fixations: Iterable[PriceFixationModel], *, subject: str) -> None:
+    """S-11 (24/12/2026): cancelar o preço deixava a venda apoiada num preço que não vale mais."""
+    ids = [fixation.id for fixation in fixations]
+    if not ids:
+        return
+    origin = SaleItemMemberOriginModel
+    delivered = (
+        select(SaleDeliveryModel.id)
+        .where(SaleDeliveryModel.sale_item_id == SaleItemModel.id, SaleDeliveryModel.deleted_at.is_(None))
+        .exists()
+    )
+    sales = session.execute(
+        select(SaleModel.id, SaleModel.sale_date, BuyerModel.name, func.max(delivered).label("delivered"))
+        .join(SaleItemModel, SaleItemModel.sale_id == SaleModel.id)
+        .join(origin, origin.sale_item_id == SaleItemModel.id)
+        .outerjoin(BuyerModel, BuyerModel.id == SaleModel.buyer_id)
+        .where(
+            origin.price_fixation_id.in_(ids),
+            origin.deleted_at.is_(None),
+            SaleModel.deleted_at.is_(None),
+            SaleModel.status != SaleStatus.CANCELLED.value,
+        )
+        .group_by(SaleModel.id, SaleModel.sale_date, BuyerModel.name)
+        .order_by(SaleModel.sale_date, SaleModel.id)
+    ).all()
+    if not sales:
+        return
+    shown = "; ".join(f"{sale_calendar_date(row.sale_date):%d/%m/%Y}, {row.name}" for row in sales[:3])
+    more = f" e mais {len(sales) - 3}" if len(sales) > 3 else ""
+    # Depois da primeira entrega a origem não pode ser informada de novo: retirá-la perderia a contribuição.
+    way_out = (
+        "Como já houve entrega, cancele a venda em Vendas, corrija o preço e registre a venda de novo, com as mesmas "
+        "datas."
+        if any(row.delivered for row in sales)
+        else "Abra a venda em Vendas → Entregas → Origem do Produto, use \"Retirar Origem\", corrija o preço e informe "
+        "a origem de novo."
+    )
+    raise ValidationError(
+        f"{subject}: o preço fixado já foi usado como origem em {len(sales)} "
+        f"{plural(len(sales), 'venda', 'vendas')} ({shown}{more}). {way_out}"
+    )
 
 
 def sales_using_release(session: Session, authorization_id: str) -> list[tuple[date, str]]:

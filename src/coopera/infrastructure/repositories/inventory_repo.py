@@ -3,6 +3,8 @@
 
 """Repositório de persistência para movimentações de estoque (Kardex) da cooperativa."""
 
+import json
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 
@@ -11,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from coopera.domain.entities import InventoryMovement, ensure_utc
 from coopera.domain.exceptions import ValidationError
+from coopera.domain.stock_notes import DELIVERY_NOTE, RELEASE_REFERENCE, REVOKE_REFERENCE
 from coopera.domain.value_objects import (
     MovementType,
     RejectionDestination,
@@ -20,6 +23,7 @@ from coopera.domain.value_objects import (
     SyncStatus,
 )
 from coopera.infrastructure.database.models import (
+    AuditLogModel,
     DeliveryRejectionDestinationModel,
     InventoryMovementModel,
     ProductModel,
@@ -48,6 +52,19 @@ def _shown_day() -> ColumnElement[date]:
     dia local em que foi gravado. Toda conta "até tal dia" usa esta regra (E8B-07)."""
     move = InventoryMovementModel
     return func.coalesce(move.movement_date, func.date(move.created_at, "localtime"))
+
+
+def _as_date(value: object) -> date:
+    return value if isinstance(value, date) else date.fromisoformat(str(value))
+
+
+@dataclass(frozen=True)
+class _Undone:
+    """Parte de um movimento que foi desfeita: em que dia, de que dia ela era e quanto (saída negativa)."""
+
+    day: date
+    original_day: date
+    quantity: Decimal
 
 
 class InventoryRepository(BaseRepository):
@@ -271,6 +288,119 @@ class InventoryRepository(BaseRepository):
         entries = Decimal(str(total_entries)) if total_entries is not None else Decimal("0.000")
         exits = Decimal(str(total_exits)) if total_exits is not None else Decimal("0.000")
         return (entries - exits).quantize(Decimal("0.001"))
+
+    def lowest_balance_since(
+        self, product_id: str, since: date, *, unit: str, custody_regime: str, session: Session | None = None
+    ) -> tuple[Decimal, date]:
+        """O menor saldo de fim de dia entre ``since`` e hoje, e o primeiro dia em que ele aconteceu (L-05).
+
+        Uma saída com data antiga diminui o saldo de todos os dias seguintes: ela só cabe se couber no menor.
+        O que voltou por venda cancelada ou liberação revogada conta desde o dia da saída desfeita: aquela
+        saída não valeu. Sem isso, corrigir uma venda de ontem era impossível.
+        """
+        sess = self._get_session(session)
+        balance = self.get_balance_by_product(
+            product_id, session=sess, unit=unit, custody_regime=custody_regime, until=since
+        )
+        move, day = InventoryMovementModel, _shown_day()
+        changes: dict[date, Decimal] = {}
+        for when, kind, quantity in sess.execute(
+            select(day, move.movement_type, move.quantity).where(
+                move.product_id == product_id, move.deleted_at.is_(None), move.custody_regime == custody_regime,
+                func.lower(func.trim(move.unit)) == unit.strip().lower(), day > since,
+            )
+        ):
+            key = _as_date(when)
+            changes[key] = changes.get(key, Decimal("0.000")) + (quantity if kind in _ENTRY_TYPES else -quantity)
+        for undo in self._undone(sess, product_id, custody_regime, unit):
+            if undo.day > since and undo.original_day < undo.day:
+                changes[undo.day] -= undo.quantity
+                if undo.original_day <= since:
+                    balance += undo.quantity
+                else:
+                    changes[undo.original_day] = changes.get(undo.original_day, Decimal("0.000")) + undo.quantity
+        lowest = (balance, since)
+        for when in sorted(changes):
+            balance += changes[when]
+            if balance < lowest[0]:
+                lowest = (balance, when)
+        return lowest
+
+    def _undone(self, sess: Session, product_id: str, custody_regime: str, unit: str) -> list[_Undone]:
+        """Vendas canceladas e liberações revogadas: o dia em que foram desfeitas e o do movimento original.
+
+        O cancelamento é um só por venda. Quando ela saiu em partes, ele desfaz primeiro as mais novas.
+        """
+        move = InventoryMovementModel
+        rows = sess.execute(
+            select(
+                move.reference_type, move.reference_id, move.movement_type, move.quantity, move.notes,
+                _shown_day().label("day"),
+            ).where(
+                move.product_id == product_id, move.deleted_at.is_(None), move.custody_regime == custody_regime,
+                func.lower(func.trim(move.unit)) == unit.strip().lower(), move.reference_id.is_not(None),
+                move.reference_type.in_(
+                    ("SALE_REVERSAL", "SALE", "SALE_DELIVERY", RELEASE_REFERENCE, REVOKE_REFERENCE)
+                ),
+            )
+        ).all()
+        exits: dict[str, list[tuple[date, Decimal]]] = {}
+        for row in rows:
+            if row.reference_type == "SALE":
+                key = row.reference_id
+            elif row.reference_type == "SALE_DELIVERY" and (row.notes or "").startswith(f"{DELIVERY_NOTE} "):
+                key = row.notes[len(DELIVERY_NOTE) + 1:][:8]
+            elif row.reference_type == RELEASE_REFERENCE:
+                key = f"{RELEASE_REFERENCE} {row.reference_id}"
+            else:
+                continue
+            exits.setdefault(key, []).append((_as_date(row.day), row.quantity))
+        found = []
+        for row in rows:
+            if row.reference_type == "SALE_REVERSAL":
+                keys = (row.reference_id, row.reference_id[:8])
+            elif row.reference_type == REVOKE_REFERENCE:
+                keys = (f"{RELEASE_REFERENCE} {row.reference_id}",)
+            else:
+                continue
+            sign = 1 if row.movement_type in _ENTRY_TYPES else -1
+            originals = sorted((pair for key in keys for pair in exits.get(key, ())), reverse=True)
+            left = row.quantity
+            for original_day, quantity in originals:
+                part = min(left, quantity)
+                if part > 0:
+                    found.append(_Undone(_as_date(row.day), original_day, sign * part))
+                    left -= part
+        return found
+
+    def undone_after(self, product_id: str, day: date, *, unit: str, session: Session | None = None) -> date | None:
+        """Dia em que se desfez, depois de ``day``, um movimento do estoque próprio feito até ``day``."""
+        found = self._undone(self._get_session(session), product_id, "OWN", unit)
+        return max((undo.day for undo in found if undo.original_day <= day < undo.day), default=None)
+
+    def later_count(self, product_id: str, after: date, session: Session | None = None) -> date | None:
+        """Data da contagem física mais nova deste produto depois de ``after``, se houver (L-02).
+
+        A contagem com diferença está nos movimentos, inclusive os de outra estação. A que bateu com o livro
+        só fica na auditoria desta estação.
+        """
+        sess = self._get_session(session)
+        move, log = InventoryMovementModel, AuditLogModel
+        days = {
+            _as_date(when)
+            for when in sess.scalars(select(_shown_day()).where(
+                move.product_id == product_id, move.reference_type == "PHYSICAL_COUNT",
+                move.deleted_at.is_(None), _shown_day() > after,
+            ))
+        }
+        for text in sess.scalars(select(log.details_json).where(
+            log.entity_name == "InventoryMovement", log.details_json.contains("counted_product_ids"),
+            log.details_json.contains(product_id),
+        )):
+            details = json.loads(text)
+            if product_id in details.get("counted_product_ids", ()):
+                days.add(date.fromisoformat(details["count_date"]))
+        return max((day for day in days if day > after), default=None)
 
     def own_balances(self, until: date) -> dict[str, Decimal]:
         """Saldo próprio no fim do dia ``until`` de cada produto com movimento, na unidade do cadastro."""

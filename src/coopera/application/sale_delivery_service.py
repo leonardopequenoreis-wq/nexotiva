@@ -37,6 +37,7 @@ from coopera.application.dtos import (
     SaleItemDeliverySummaryDTO,
 )
 from coopera.application.session_context import SessionContext
+from coopera.application.stock_on_date import refuse_exit_before_the_goods
 from coopera.application.sync.local_mutation_coordinator import LocalSyncMutationCoordinator
 from coopera.domain.entities import InventoryMovement, sale_calendar_date, utc_now
 from coopera.domain.exceptions import EntityNotFoundError, ValidationError
@@ -55,8 +56,10 @@ from coopera.domain.value_objects import (
 )
 from coopera.infrastructure.database.connection import get_session_factory
 from coopera.infrastructure.database.models import (
+    BuyerModel,
     DeliveryRejectionDestinationModel,
     InventoryMovementModel,
+    ProductModel,
     SaleDeliveryModel,
     SaleItemModel,
     SaleModel,
@@ -280,6 +283,13 @@ class SaleDeliveryService:
                             or res_row.product_id != item.product_id
                         ):
                             raise ValidationError("Reserva informada não está ativa para este produto.")
+                        if res_row.buyer_id is not None and res_row.buyer_id != sale.buyer_id:
+                            # L-03 e S-07 (24/12/2026): a entrega a um comprador gastava a reserva de outro.
+                            owner = s.get(BuyerModel, res_row.buyer_id)
+                            raise ValidationError(
+                                f"Esta reserva é de {owner.name if owner else 'outro comprador'}, e a venda é de outro "
+                                "comprador. Escolha uma reserva deste comprador ou libere a outra em Estoque → Reservas."
+                            )
                         if current_status(res_row.status, res_row.expires_on, date.today()) == StockReservationStatus.EXPIRED:
                             raise ValidationError(
                                 f"A reserva informada venceu em {format_date(res_row.expires_on)}. Entregue sem reserva "
@@ -301,6 +311,12 @@ class SaleDeliveryService:
                         raise ValidationError(
                             f"Estoque próprio disponível insuficiente para entrega ({format_quantity(free_bal, item.unit)})."
                         )
+                    product = s.get(ProductModel, item.product_id)
+                    refuse_exit_before_the_goods(
+                        self.inventory_repo, s, product_id=item.product_id,
+                        product_name=product.name if product else "produto", unit=item.unit, quantity=qty,
+                        day=dto.delivery_date,
+                    )
 
                     mov = InventoryMovement(
                         product_id=item.product_id,

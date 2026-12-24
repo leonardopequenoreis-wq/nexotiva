@@ -13,6 +13,7 @@ from decimal import Decimal
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
+from coopera.application.origin_rules import refuse_if_price_was_sold
 from coopera.domain.entities import utc_now
 from coopera.domain.exceptions import ValidationError
 from coopera.domain.value_objects import AuditAction, PriceFixationStatus, TitleStatus
@@ -95,6 +96,7 @@ def end_fixations(
             f"{format_currency(amount)} a pagar ao cooperado. Cancele antes o título em Financeiro, na aba "
             f"Títulos, e depois {then}."
         )
+    refuse_if_price_was_sold(session, fixations, subject=f"{subject} tem preço fixado em uso")
     for fixation in fixations:
         fixation.status = PriceFixationStatus.CANCELLED.value
         fixation.notes = note

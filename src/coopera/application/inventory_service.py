@@ -20,8 +20,9 @@ from coopera.application.dtos import (
     StockBalanceDTO,
 )
 from coopera.application.session_context import SessionContext
+from coopera.application.stock_on_date import refuse_exit_before_the_goods
 from coopera.application.sync.local_mutation_coordinator import LocalSyncMutationCoordinator
-from coopera.domain.entities import InventoryMovement
+from coopera.domain.entities import InventoryMovement, Product
 from coopera.domain.exceptions import EntityNotFoundError, ValidationError
 from coopera.domain.money_dates import check_money_date
 from coopera.domain.value_objects import AuditAction, MovementType, Permission
@@ -30,7 +31,7 @@ from coopera.infrastructure.database.models import AuditLogModel, InventoryMovem
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
 from coopera.infrastructure.repositories.inventory_repo import InventoryRepository
 from coopera.infrastructure.repositories.product_repo import ProductRepository
-from coopera.utils.formatting import format_quantity
+from coopera.utils.formatting import format_date, format_quantity
 from coopera.utils.validators import parse_decimal, parse_quantity
 
 # Tipos do lançamento avulso; os outros nascem da venda, do recebimento ou da liberação (E18).
@@ -147,6 +148,10 @@ class InventoryService:
                         f"Estoque insuficiente para registrar a saída de '{product.name}'. "
                         f"Saldo disponível: {avail_ptbr} {product.default_unit}, solicitado: {req_ptbr} {product.default_unit}."
                     )
+                refuse_exit_before_the_goods(
+                    self.inventory_repo, s, product_id=product.id, product_name=product.name, unit=unit,
+                    quantity=qty, day=dto.movement_date or date.today(),
+                )
 
             u_cost = None
             if dto.unit_cost is not None and str(dto.unit_cost).strip() != "":
@@ -502,6 +507,29 @@ class InventoryService:
             movements_created=len(movements),
         )
 
+    def _refuse_outdated_count(self, s: Session, product: Product, expected: Decimal, day: date) -> None:
+        """A contagem antiga que mudaria um saldo já conferido, ou que cobriria um furo de datas, não entra."""
+        later = self.inventory_repo.later_count(product.id, day, session=s)
+        if later is not None:
+            raise ValidationError(
+                f"'{product.name}' já tem uma contagem de {format_date(later)}, mais nova que esta. Lançar a antiga "
+                "agora descontaria ou somaria a mesma diferença duas vezes. Deixe este produto com o saldo da data, "
+                "ou conte de novo e lance com a data de hoje."
+            )
+        undone = self.inventory_repo.undone_after(product.id, day, unit=product.default_unit, session=s)
+        if undone is not None:
+            raise ValidationError(
+                f"Em {format_date(undone)} foi cancelada uma venda ou revogada uma liberação de '{product.name}' que "
+                f"ainda valia em {format_date(day)}. O saldo do livro naquele dia não serve para comparar. "
+                "Conte de novo e lance com a data de hoje."
+            )
+        if expected < 0 and day < date.today():
+            raise ValidationError(
+                f"Em {format_date(day)} o livro de '{product.name}' estava negativo "
+                f"({format_quantity(expected, product.default_unit)}): há uma saída com data anterior à da entrada. "
+                "Conte de novo e lance com a data de hoje."
+            )
+
     def apply_physical_count(
         self,
         *,
@@ -514,6 +542,9 @@ class InventoryService:
 
         E4 (22/12/2026): a contagem é comparada com o saldo do fim do dia em que foi feita, não com o de
         hoje. Diferença = contado − saldo naquela data; ela entra no saldo de hoje.
+
+        L-02 (decisão de 24/12/2026): a contagem antiga com diferença é recusada quando já há outra, mais
+        nova, do mesmo produto. As duas mediram a mesma falta, e ela seria descontada duas vezes.
         """
         SessionContext.require_permission(Permission.INVENTORY_WRITE)
 
@@ -589,6 +620,7 @@ class InventoryService:
                             raise ValidationError(
                                 "Informe o motivo ou observação da contagem física quando houver divergência."
                             )
+                        self._refuse_outdated_count(s, product, expected, ref_date)
                         if variance < Decimal("0.000"):
                             reserved = self.inventory_repo.get_active_reserved_by_product(product.id, session=s)
                             today_balance = self.inventory_repo.get_balance_by_product(
@@ -605,6 +637,16 @@ class InventoryService:
                                     f"A contagem de '{product.name}' ({format_quantity(counted, product.default_unit)}) "
                                     f"é menor que o saldo em reserva ativa ({format_quantity(reserved, product.default_unit)}). "
                                     "Libere a reserva antes de registrar a baixa de inventário."
+                                )
+                            lowest, when = self.inventory_repo.lowest_balance_since(
+                                product.id, ref_date, unit=product.default_unit, custody_regime="OWN", session=s
+                            )
+                            if ref_date < date.today() and lowest + variance < 0:
+                                raise ValidationError(
+                                    f"A diferença de '{product.name}' ({format_quantity(-variance, product.default_unit)}) é "
+                                    f"maior que o saldo de {format_date(when)} "
+                                    f"({format_quantity(lowest, product.default_unit)}). "
+                                    "Conte de novo e lance com a data de hoje."
                                 )
                             mov_type = MovementType.EXIT_INVENTORY_ADJUSTMENT
                             qty_abs = (-variance).quantize(Decimal("0.001"))
@@ -653,6 +695,7 @@ class InventoryService:
                         "reason": clean_reason,
                         "items_checked": len(adjustments),
                         "movements_created": movements_created,
+                        "counted_product_ids": sorted(seen_products),
                         "request_digest": digest,
                     },
                     session=s,

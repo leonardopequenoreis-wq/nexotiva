@@ -226,9 +226,9 @@ def test_count_is_compared_with_the_balance_of_its_own_day(coop, counted):
     assert _own(coop, counted) == D("70.000")  # antes: 100
     assert _count(coop, counted, "98", past).adjustments[0].variance == D("-2.000")
     assert _own(coop, counted) == D("68.000")
-    assert _count(coop, counted, "68", TODAY).movements_created == 0
     with pytest.raises(ValidationError, match="maior que o saldo de hoje"):
         _count(coop, counted, "20", past)
+    assert _count(coop, counted, "68", TODAY).movements_created == 0
     with pytest.raises(ValidationError, match="não pode estar no futuro"):
         _count(coop, counted, "68", TODAY + timedelta(days=400))
     assert _own(coop, counted) == D("68.000")

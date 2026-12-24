@@ -137,6 +137,7 @@ def cmd_buyer(args: dict) -> dict:
 
 
 def cmd_stock_entry(args: dict) -> dict:
+    from datetime import date
     from decimal import Decimal
 
     from coopera.application.dtos import InventoryMovementCreateDTO
@@ -147,6 +148,7 @@ def cmd_stock_entry(args: dict) -> dict:
         movement = InventoryService().register_movement(InventoryMovementCreateDTO(
             product_id=args["product_id"], movement_type=MovementType.ENTRY_INVENTORY_ADJUSTMENT,
             quantity=Decimal(args["quantity"]), unit="kg", notes="Ajuste sintético do ensaio",
+            movement_date=date.fromisoformat(args["date"]) if args.get("date") else None,
         ))
         return {"id": movement.id}
     except Exception as exc:  # noqa: BLE001
