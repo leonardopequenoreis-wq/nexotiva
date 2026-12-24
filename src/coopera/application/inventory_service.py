@@ -519,8 +519,8 @@ class InventoryService:
         undone = self.inventory_repo.undone_after(product.id, day, unit=product.default_unit, session=s)
         if undone is not None:
             raise ValidationError(
-                f"Em {format_date(undone)} foi cancelada uma venda ou revogada uma liberação de '{product.name}' que "
-                f"ainda valia em {format_date(day)}. O saldo do livro naquele dia não serve para comparar. "
+                f"Em {format_date(undone)} foi desfeita uma saída ou liberação de '{product.name}' que ainda valia em "
+                f"{format_date(day)}, por venda cancelada ou liberação revogada. O saldo do livro naquele dia não serve para comparar. "
                 "Conte de novo e lance com a data de hoje."
             )
         if expected < 0 and day < date.today():

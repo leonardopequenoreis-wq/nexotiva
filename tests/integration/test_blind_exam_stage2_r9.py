@@ -40,6 +40,7 @@ from coopera.domain.value_objects import (
     CostCategory,
     MovementType,
     PriceFixationStatus,
+    RejectionDestination,
     SaleDeliveryType,
     StockReservationStatus,
 )
@@ -244,9 +245,9 @@ def test_lowest_balance_matches_a_ledger_without_what_was_undone(coop, seed):
     rng, product = Random(seed), coop.product("Cacau")  # noqa: S311
     coop.arrive(product, "500", ago(20))
     coop.deliver(product, "200", ago(20))
-    valid, repo = [(ago(20), D(500))], InventoryRepository()
-    for _ in range(25):
-        day, kilos, kind = ago(rng.randint(0, 18)), D(rng.randint(1, 30)), rng.choice(["entra", "perde", "vende", "partes", "libera"])
+    valid, repo, backs = [(ago(20), D(500))], InventoryRepository(), 0
+    for _ in range(30):
+        day, kilos, kind = ago(rng.randint(0, 18)), D(rng.randint(1, 30)), rng.choice(["entra", "perde", "vende", "partes", "partes", "libera"])
         undo = rng.random() < 0.5
         try:
             if kind == "entra":
@@ -258,10 +259,13 @@ def test_lowest_balance_matches_a_ledger_without_what_was_undone(coop, seed):
                 if undo:
                     coop.svcs.custody_authorization_service.revoke_authorization(release.id, reason="Engano")
                     continue
+            elif kind == "partes":
+                moves, cancelled = _sale_with_ups_and_downs(coop, product, rng, undo)
+                backs += cancelled and any(q > 0 for _, q in moves)
+                valid += [] if cancelled else moves
+                continue
             else:
-                sale = coop.sell_on(product, kilos, day, later=kind == "partes")
-                if kind == "partes":
-                    coop.hand_over(sale, kilos, day)
+                sale = coop.sell_on(product, kilos, day)
                 if undo:
                     coop.svcs.sale_service.cancel_sale(sale.id)
                     continue
@@ -273,6 +277,67 @@ def test_lowest_balance_matches_a_ledger_without_what_was_undone(coop, seed):
         expected = min(sum(q for d, q in valid if d <= since + timedelta(days=n)) for n in range(back + 1))
         lowest, _when = repo.lowest_balance_since(product, since, unit="kg", custody_regime="OWN")
         assert lowest == expected, (seed, back)
+    assert backs  # houve venda cancelada depois de devolução ou recusa
+
+
+def test_returned_sale_can_be_cancelled_and_delivered_again_on_the_same_day(coop):
+    """O caminho que a mensagem do preço fixado indica: cancelar e registrar de novo, com as mesmas datas."""
+    product = coop.product("Cacau")
+    coop.arrive(product, "40", ago(9))
+    moves, cancelled = _deliver_and_return(coop, product, "40", ago(5), back="10")
+    assert cancelled and moves
+    coop.hand_over(coop.sell_on(product, "40", ago(5), later=True), "40", ago(5))
+    assert coop.own(product) == 0
+
+
+def _event(coop, sale, item, kind, quantity, day, accepted=None):
+    return coop.svcs.sale_delivery_service.record_event(SaleDeliveryCreateDTO(
+        command_id=str(uuid4()), sale_id=sale.id, sale_item_id=item.id, delivery_type=kind, quantity=quantity,
+        delivery_date=day, accepted_quantity=accepted,
+    ))
+
+
+def _cancel(coop, sale, deliveries):
+    for delivery in deliveries:
+        coop.svcs.sale_delivery_service.undo_acceptance(delivery.id, reason="Engano")
+    coop.svcs.sale_service.cancel_sale(sale.id)
+
+
+def _deliver_and_return(coop, product, quantity, day, back):
+    sale = coop.sell_on(product, quantity, day, later=True)
+    delivery = _event(coop, sale, sale.items[0], SaleDeliveryType.DELIVERY, D(quantity), day, D(quantity))
+    _event(coop, sale, sale.items[0], SaleDeliveryType.RETURN, D(back), TODAY)
+    _cancel(coop, sale, [delivery])
+    return [(day, -D(quantity)), (TODAY, D(back))], True
+
+
+def _sale_with_ups_and_downs(coop, product, rng, cancel):
+    """O mesmo produto em dois itens, cada um com entregas, recusa que volta e devolução em dias sorteados."""
+    sale = coop.svcs.sale_service.create_sale(
+        SaleCreateDTO(coop.buyer, ago(18), [SaleItemCreateDTO(product, D(40), "kg", D(10)) for _ in range(2)]),
+        defer_stock_exit=True,
+    )
+    moves, deliveries = [], []
+    for item in sale.items:
+        for _ in range(rng.randint(1, 2)):
+            back, kilos = rng.randint(1, 18), D(rng.randint(4, 20))
+            refused = D(rng.choice([0, 2]))
+            delivery = _event(coop, sale, item, SaleDeliveryType.DELIVERY, kilos, ago(back), kilos - refused)
+            deliveries.append(delivery)
+            moves.append((ago(back), -kilos))
+            later = ago(rng.randint(0, back))
+            if refused:
+                coop.svcs.sale_delivery_service.register_rejection_destination(
+                    command_id=str(uuid4()), delivery_id=delivery.id, quantity=refused, destination_date=later,
+                    destination=RejectionDestination.RETURNED_TO_STOCK,
+                )
+                moves.append((later, refused))
+            if rng.random() < 0.5:
+                _event(coop, sale, item, SaleDeliveryType.RETURN, D(1), later)
+                moves.append((later, D(1)))
+    if cancel:
+        _cancel(coop, sale, deliveries)
+    return moves, cancel
 
 
 # ------------------------------------------------------------------ L-02: contagens fora de ordem
@@ -334,7 +399,7 @@ def test_old_count_is_refused_when_a_sale_of_that_day_was_cancelled(coop):
     product = coop.product("Cacau")
     coop.arrive(product, "100", ago(10))
     coop.svcs.sale_service.cancel_sale(coop.sell_on(product, "100", ago(3)).id)
-    with pytest.raises(ValidationError, match="foi cancelada uma venda"):
+    with pytest.raises(ValidationError, match="foi desfeita uma saída"):
         coop.count(product, "90", ago(2))
     coop.count(product, "90")
     assert coop.own(product) == D("90.000")

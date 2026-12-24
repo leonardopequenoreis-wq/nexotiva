@@ -13,7 +13,13 @@ from sqlalchemy.orm import Session
 
 from coopera.domain.entities import InventoryMovement, ensure_utc
 from coopera.domain.exceptions import ValidationError
-from coopera.domain.stock_notes import DELIVERY_NOTE, RELEASE_REFERENCE, REVOKE_REFERENCE
+from coopera.domain.stock_notes import (
+    DELIVERY_NOTE,
+    REJECTION_NOTE,
+    RELEASE_REFERENCE,
+    RETURN_NOTE,
+    REVOKE_REFERENCE,
+)
 from coopera.domain.value_objects import (
     MovementType,
     RejectionDestination,
@@ -329,7 +335,8 @@ class InventoryRepository(BaseRepository):
     def _undone(self, sess: Session, product_id: str, custody_regime: str, unit: str) -> list[_Undone]:
         """Vendas canceladas e liberações revogadas: o dia em que foram desfeitas e o do movimento original.
 
-        O cancelamento é um só por venda. Quando ela saiu em partes, ele desfaz primeiro as mais novas.
+        Da venda cancelada, contam também a devolução e a recusa que já tinham voltado ao estoque. Cada volta
+        desfaz as saídas mais novas feitas até aquele dia, e cada saída é desfeita uma vez só.
         """
         move = InventoryMovementModel
         rows = sess.execute(
@@ -339,37 +346,60 @@ class InventoryRepository(BaseRepository):
             ).where(
                 move.product_id == product_id, move.deleted_at.is_(None), move.custody_regime == custody_regime,
                 func.lower(func.trim(move.unit)) == unit.strip().lower(), move.reference_id.is_not(None),
-                move.reference_type.in_(
-                    ("SALE_REVERSAL", "SALE", "SALE_DELIVERY", RELEASE_REFERENCE, REVOKE_REFERENCE)
-                ),
+                move.reference_type.in_((
+                    "SALE_REVERSAL", "SALE", "SALE_DELIVERY", "SALE_RETURN", "SALE_REJECTION",
+                    RELEASE_REFERENCE, REVOKE_REFERENCE,
+                )),
             )
         ).all()
-        exits: dict[str, list[tuple[date, Decimal]]] = {}
+        cancelled = {
+            sale_id[:8] for sale_id in sess.scalars(
+                select(SaleModel.id).join(SaleItemModel, SaleItemModel.sale_id == SaleModel.id).where(
+                    SaleModel.status == SaleStatus.CANCELLED.value, SaleItemModel.product_id == product_id
+                )
+            )
+        }
+
+        def cited(row, note: str) -> str:
+            """O começo do código da venda ou da entrega, que a observação do movimento traz (stock_notes)."""
+            text = row.notes or ""
+            return text[len(note) + 1:][:8] if text.startswith(f"{note} ") else ""
+
+        exits: dict[str, list[list]] = {}  # venda ou liberação -> [dia, quanto falta desfazer]
+        sale_of_delivery: dict[str, str] = {}
         for row in rows:
             if row.reference_type == "SALE":
-                key = row.reference_id
-            elif row.reference_type == "SALE_DELIVERY" and (row.notes or "").startswith(f"{DELIVERY_NOTE} "):
-                key = row.notes[len(DELIVERY_NOTE) + 1:][:8]
+                key = row.reference_id[:8]
+            elif row.reference_type == "SALE_DELIVERY":
+                key = sale_of_delivery[row.reference_id[:8]] = cited(row, DELIVERY_NOTE)
             elif row.reference_type == RELEASE_REFERENCE:
-                key = f"{RELEASE_REFERENCE} {row.reference_id}"
+                key = row.reference_id
             else:
                 continue
-            exits.setdefault(key, []).append((_as_date(row.day), row.quantity))
+            exits.setdefault(key, []).append([_as_date(row.day), row.quantity])
+        for pending in exits.values():
+            pending.sort(key=lambda pair: pair[0], reverse=True)
         found = []
-        for row in rows:
+        for row in sorted(rows, key=lambda row: _as_date(row.day)):
             if row.reference_type == "SALE_REVERSAL":
-                keys = (row.reference_id, row.reference_id[:8])
+                key = row.reference_id[:8]
+            elif row.reference_type == "SALE_RETURN":
+                key = cited(row, RETURN_NOTE)
+            elif row.reference_type == "SALE_REJECTION":
+                key = sale_of_delivery.get(cited(row, REJECTION_NOTE), "")
             elif row.reference_type == REVOKE_REFERENCE:
-                keys = (f"{RELEASE_REFERENCE} {row.reference_id}",)
+                key = row.reference_id
             else:
                 continue
+            if row.reference_type != REVOKE_REFERENCE and key not in cancelled:
+                continue
+            day, left = _as_date(row.day), row.quantity
             sign = 1 if row.movement_type in _ENTRY_TYPES else -1
-            originals = sorted((pair for key in keys for pair in exits.get(key, ())), reverse=True)
-            left = row.quantity
-            for original_day, quantity in originals:
-                part = min(left, quantity)
-                if part > 0:
-                    found.append(_Undone(_as_date(row.day), original_day, sign * part))
+            for original in exits.get(key, ()):
+                part = min(left, original[1])
+                if part > 0 and original[0] <= day:
+                    found.append(_Undone(day, original[0], sign * part))
+                    original[1] -= part
                     left -= part
         return found
 
