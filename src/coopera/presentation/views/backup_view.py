@@ -196,6 +196,9 @@ class RestoreWorker(QThread):
             self.finished_success.emit(result)
         except Exception as exc:
             self.finished_error.emit(str(exc))
+        finally:
+            # S-26 (24/12/2026): a tela guarda o objeto da tarefa; a senha e a frase não ficam junto.
+            self.operator_password = self.recovery_phrase = None
 
 
 class BackupView(QWidget):

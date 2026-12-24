@@ -43,6 +43,7 @@ class _Node:
     content: bytes | None
     is_decision: bool
     origin: str | None
+    from_snapshot: bool = False
 
 
 def state_content(payload: Mapping[str, Any]) -> bytes:
@@ -66,7 +67,7 @@ class EntityHistory:
         for event in events:
             self._add(event)
         if current not in self._nodes:
-            self._nodes[current] = _Node(frozenset(), state_content(current_payload), False, None)
+            self._nodes[current] = _Node(frozenset(), state_content(current_payload), False, None, True)
         self._twins = self._recorded_twins(events)
         self._ancestors_cache: dict[Revision, frozenset[Revision]] = {}
         self._included_cache: dict[Revision, frozenset[Revision]] = {}
@@ -97,6 +98,14 @@ class EntityHistory:
 
     def knows(self, revision: Revision) -> bool:
         return revision in self._nodes
+
+    def follows_the_snapshot(self, received: Revision) -> bool:
+        """S-21 (24/12/2026): se a versão daqui é a da adesão, sem mudança depois, e a recebida vem de uma desconhecida.
+
+        O posto que entra na rede recebe o retrato da Sede sem o histórico: não sabe quais versões iguais ela já
+        tinha juntado. Como a Sede só repassa o que aceitou depois do retrato, a mudança já o inclui.
+        """
+        return self._nodes[self.current].from_snapshot and not all(map(self.knows, self._ancestors(received)))
 
     def _ancestors(self, revision: Revision) -> frozenset[Revision]:
         """A própria versão e todas as anteriores a ela."""

@@ -334,7 +334,8 @@ def test_full_path_from_the_wizard_to_another_computer(
         if messages[-1][0] == "Restauração Concluída":
             break
     assert messages[-1][0] == "Restauração Concluída" and code in messages[-1][1]
-    assert encryption.active_key().label == code  # o computador novo segue protegendo
+    with SessionContext.scope_user(UserDTO(id="a", username="admin.novo", full_name="Admin", role=UserRole.ADMINISTRADOR)):
+        assert encryption.active_key().label == code  # o computador novo segue protegendo
 
 
 def test_giving_up_or_damaged_copy_restores_nothing(

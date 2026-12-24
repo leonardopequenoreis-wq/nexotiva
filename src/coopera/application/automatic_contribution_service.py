@@ -758,7 +758,12 @@ class AutomaticContributionService:
                     return self._op_delivery_dto(prior)
 
                 op = s.get(CommercialOperationModel, dto.operation_id)
-                if op is None or op.deleted_at is not None:
+                # S-13 (24/12/2026): a venda particular que o operador não pode ver responde como inexistente.
+                hidden = (
+                    op is not None and op.modality == CommercialModality.PRIVATE_MEMBER.value
+                    and not SessionContext.has_permission(Permission.PRIVATE_MEMBER_READ)
+                )
+                if op is None or op.deleted_at is not None or hidden:
                     raise EntityNotFoundError("Operação comercial não encontrada.")
                 if op.modality != CommercialModality.MEDIATED_DIRECT.value:
                     raise ValidationError("Entrega aceita só se registra em operação mediada.")
@@ -875,6 +880,8 @@ class AutomaticContributionService:
         """Confirma o preço de uma entrega aceita e conclui a apuração pendente (uma vez só)."""
         SessionContext.require_permission(Permission.SALES_WRITE)
         price = self._parse_price(unit_price)
+        if price is None:  # S-22 (24/12/2026): sem valor, estourava erro de programa no meio da gravação
+            raise ValidationError("Informe o preço a confirmar.")
         operator_name = SessionContext.get_current_username()
         operator_id = SessionContext.get_current_user_id()
         with self._create_session() as s:

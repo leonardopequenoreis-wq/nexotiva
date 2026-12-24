@@ -189,6 +189,7 @@ class PriceFixationService:
                             "Esta entrega não está aceita (foi recusada, estornada ou ainda não foi conferida). Só a "
                             "entrega aceita pode ter o preço fixado."
                         )
+                    unit = rec.unit  # S-22 (24/12/2026): a quantidade é a da entrega; não há conversão
                     self._refuse_date_before(dto.fixation_date, rec.occurred_on, "a entrega")
                     left = Decimal(str(rec.accepted_quantity or 0)) - fixed_quantity_of_receiving(s, rec.id)
                     if qty > left:

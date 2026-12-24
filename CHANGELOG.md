@@ -25,6 +25,14 @@ Este arquivo resume, para quem usa o Nexotiva, o que muda em cada versão e o qu
 - Correção: a **Auditoria** passa a mostrar quem decidiu um conflito de sincronização e quem recuperou a identidade da estação. Antes, a linha saía como "sistema". As linhas antigas não mudam.
 - Segurança: o log técnico esconde a frase-senha com todas as palavras, também quando ela está entre aspas. Sem aspas, esconde até o fim da linha. Antes, só a primeira palavra era escondida.
 - Correção: a instalação pelo `requirements.txt` passa a trazer a biblioteca `cryptography`, usada na sincronização e nas cópias protegidas, e o `NOTICE` a cita.
+- Correção: um posto que entra na rede depois de a Sede juntar versões iguais de um registro recebe as mudanças seguintes. Antes, abria um conflito que ninguém tinha causado, ou ficava esperando com o dado antigo.
+- Correção: a Sede restaurada não fica mais sem saída quando dois postos devolvem versões diferentes de um lançamento que ela perdeu. **Aplicar eventos guardados** avisa e oferece deixar essas versões de fora, junto com o que depende delas; tudo sai na planilha de **Recomeçar em nova geração**, para relançar o que valer. Também passa a ser possível recuperar uma cópia feita com um conflito de sincronização ainda aberto.
+- Correção: **Estornar Última Baixa** pula a contribuição retida no acerto e estorna a última baixa de verdade. Antes, com uma retenção por último, a baixa anterior não podia ser estornada.
+- Correção: um estorno do caixa não pode mais ser usado como pagamento de um custo, e um custo não passa mais para um produto inativo.
+- Correção: um lançamento de caixa só aceita categoria do próprio tipo (entrada ou saída). Lançamentos antigos com a categoria trocada continuam podendo ser corrigidos.
+- Correção: o preço fixado sobre uma entrega usa sempre a unidade da entrega, e confirmar um preço em branco mostra uma mensagem em vez de erro.
+- Correção: é possível mudar a função de um administrador já inativo quando só resta um ativo.
+- Segurança: para quem não pode ver vendas particulares, uma venda particular responde como a que não existe. A chave das cópias protegidas só é entregue a quem faz ou restaura cópias, e a senha e a frase-senha saem da memória da tela ao fim da restauração. Uma estação não pode mais assumir a identidade de outra.
 - O código passa a ser publicado no repositório público `nexotiva`, com análise estática pelo CodeQL e avaliação contínua pelo OpenSSF Scorecard.
 - O projeto recebeu o selo **passing** do [OpenSSF Best Practices](https://www.bestpractices.dev/projects/18466), mostrado no README.
 - O Ruff passa a verificar também regras de segurança, datas sem fuso, tratamento de exceções e código morto, além do estilo.

@@ -26,6 +26,7 @@ from coopera.domain.value_objects import (
 )
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
 from coopera.infrastructure.repositories.cost_repo import ProductionCostRepository
+from coopera.infrastructure.repositories.finance_repo import reversal_transaction_ids
 from coopera.infrastructure.repositories.product_repo import ProductRepository
 from coopera.utils.formatting import format_currency
 from coopera.utils.validators import parse_decimal
@@ -82,6 +83,9 @@ class CostService:
         """R37: um pagamento pode cobrir vários custos, mas nunca mais do que saiu do caixa."""
         if not cost.financial_transaction_id:
             return
+        if cost.financial_transaction_id in reversal_transaction_ids(self.cost_repo.session):
+            # S-16 (24/12/2026): a devolução ao comprador já desfaz a entrada; como custo, contaria duas vezes.
+            raise ValidationError("Este lançamento é um estorno: devolve um valor, não paga um custo.")
         found = self.cost_repo.payment_use(cost.financial_transaction_id, exclude_cost_id=cost.id)
         if found is None:
             raise EntityNotFoundError("Lançamento de caixa não encontrado para este custo.")
@@ -94,6 +98,17 @@ class CostService:
                 f"Este custo, de {format_currency(cost.amount)}, não cabe nele."
             )
 
+    def _require_active_product(self, product_id: str | None) -> None:
+        if not product_id:
+            return
+        product = self.product_repo.get_by_id(product_id)
+        if not product:
+            raise EntityNotFoundError(f"Produto com ID '{product_id}' não encontrado.")
+        if not product.is_active:
+            raise ValidationError(
+                f"O produto '{product.name}' está inativo e não pode receber novos lançamentos de custo."
+            )
+
     def create_cost(
         self,
         dto: ProductionCostCreateDTO,
@@ -104,15 +119,7 @@ class CostService:
         operator_name = SessionContext.get_current_username()
         operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
 
-        if dto.product_id:
-            product = self.product_repo.get_by_id(dto.product_id)
-            if not product:
-                raise EntityNotFoundError(f"Produto com ID '{dto.product_id}' não encontrado.")
-            if not product.is_active:
-                raise ValidationError(
-                    f"O produto '{product.name}' está inativo e não pode receber novos lançamentos de custo."
-                )
-
+        self._require_active_product(dto.product_id)
         check_money_date(dto.cost_date, date.today(), what="do custo")
         cost = ProductionCost(
             product_id=dto.product_id,
@@ -168,6 +175,8 @@ class CostService:
                 raise EntityNotFoundError(f"Custo {dto.id} não encontrado.")
             before = self._audit_snapshot(existing)
             paid_before, link_before = existing.amount, existing.financial_transaction_id
+            if dto.product_id != existing.product_id:  # S-16: o custo que já era do produto inativo pode ser corrigido
+                self._require_active_product(dto.product_id)
             existing.product_id = dto.product_id
             existing.cost_date = check_money_date(dto.cost_date, date.today(), what="do custo")
             existing.category = dto.category

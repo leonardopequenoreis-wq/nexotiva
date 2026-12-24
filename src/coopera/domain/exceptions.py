@@ -127,6 +127,14 @@ class SyncEquivocationError(SyncCausalError):
         self.sequence = sequence
 
 
+class SyncPeersDisagreeError(SyncCausalError):
+    """Dispositivos devolveram versões diferentes de ``count`` lançamentos que faltam nesta base (S-21)."""
+
+    def __init__(self, message: str, *, count: int) -> None:
+        super().__init__(message)
+        self.count = count
+
+
 class SyncOriginSuspendedError(SyncCausalError):
     """Fluxo da origem suspenso nesta estação; novos lotes dela são recusados."""
 

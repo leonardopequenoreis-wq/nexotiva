@@ -20,7 +20,6 @@ from coopera.domain.exceptions import SyncCausalError, SyncDeviceIdentityError, 
 from coopera.domain.value_objects import AuditAction, Permission, SyncPairingStatus
 from coopera.infrastructure.database.models import (
     SyncGenerationModel,
-    SyncOriginStateModel,
     SyncPairingModel,
     SyncSequenceCounterModel,
 )
@@ -155,14 +154,12 @@ class DeviceRecoveryService:
             .select_from(SyncSequenceCounterModel)
             .where(SyncSequenceCounterModel.origin_device_id == clean_id)
         ).scalar_one()
-        in_origins = self.session.execute(
-            select(func.count())
-            .select_from(SyncOriginStateModel)
-            .where(SyncOriginStateModel.origin_device_id == clean_id)
-        ).scalar_one()
-        if (in_counters + in_origins) == 0:
+        # S-18 (24/12/2026): só a numeração própria prova a identidade. As filas de origem guardam também as outras
+        # estações, e assumir o identificador de uma delas faria duas lançarem com os mesmos números.
+        if in_counters == 0:
             raise SyncCausalError(
-                f"Device ID '{clean_id}' não encontrado no histórico local (sync_sequence_counters / sync_origin_state)."
+                f"Device ID '{clean_id}' não encontrado no histórico local como identidade deste computador "
+                "(sync_sequence_counters)."
             )
 
         previous_content = device_id_file.read_text(encoding="utf-8") if device_id_file.is_file() else None

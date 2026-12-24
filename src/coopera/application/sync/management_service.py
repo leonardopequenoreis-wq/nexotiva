@@ -51,8 +51,11 @@ from coopera.application.sync.reconciliation_service import (
     is_sqlite_contention,
 )
 from coopera.application.sync.recovery_apply import (
+    WAITING_STATUSES,
     RecoveryApplyResultDTO,
     RecoveryQuarantineApplier,
+    dependents_of,
+    known_state,
 )
 from coopera.application.sync.recovery_apply import summary_details as apply_summary_details
 from coopera.application.sync.recovery_evidence import (
@@ -88,7 +91,6 @@ from coopera.application.sync.recovery_readiness import (
     OTHER_DIVERGENCES,
     OWN_DIVERGENCES,
     PEER_DIVERGENCE,
-    QUARANTINE_NOT_APPLIED,
     PeerConfirmationFacts,
     PeerFacts,
     RecoveryReadinessDTO,
@@ -115,6 +117,7 @@ from coopera.domain.exceptions import (
     SyncOperationAlreadyDoneError,
     SyncOriginSuspendedError,
     SyncPairingNotActiveError,
+    SyncPeersDisagreeError,
     SyncRecoveryBlockedError,
     ValidationError,
 )
@@ -242,6 +245,14 @@ def _is_legacy_copy(path: Path) -> bool:
     from coopera.infrastructure.sync.package_transport import is_legacy_package
 
     return is_legacy_package(path)
+
+
+def _left_out_slots(applications, generation_id: str) -> set[tuple[str, int]]:
+    """Posições que o administrador deixou de fora ao aplicar a quarentena desta geração."""
+    return {
+        slot for _, details in applications if details and details.get("generation_id") == generation_id
+        for slot in expand_slots(details.get("excluded_divergent") or {}) or ()
+    }
 
 
 def divergence_refusal(divergent: int) -> str:
@@ -1122,6 +1133,14 @@ class SyncManagementService:
             ]
             quarantined -= journal
             other_quarantined -= set(_known_events(session, generation_id))
+            # S-21 (24/12/2026): posição que o administrador deixou de fora e que não existe aqui (os pares
+            # discordaram dela) é divergência, e não cópia por aplicar; senão a recuperação não tinha saída.
+            left_out = _left_out_slots(self._audit_details(session, RECOVERY_APPLY_ENTITY), generation_id)
+            own_left_out = {seq for origin, seq in left_out if origin == local_id} & quarantined
+            divergent |= own_left_out
+            quarantined -= own_left_out
+            other_divergent |= other_quarantined & left_out
+            other_quarantined -= left_out
             highest = max([counter, *journal, *sighted, *declared], default=0)
             return RecoveryCoverageDTO(
                 generation_id=generation_id,
@@ -1131,7 +1150,8 @@ class SyncManagementService:
                 highest_known_sequence=highest,
                 quarantined_sequences=tuple(sorted(quarantined)),
                 missing_sequences=tuple(
-                    seq for seq in range(baseline + 1, highest + 1) if seq not in journal and seq not in quarantined
+                    seq for seq in range(baseline + 1, highest + 1)
+                    if seq not in journal and seq not in quarantined and seq not in own_left_out
                 ),
                 divergent_sequences=tuple(sorted(divergent)),
                 quarantine_packages=len(packages),
@@ -1150,9 +1170,9 @@ class SyncManagementService:
 
         ``exclude_divergent`` (decisão do responsável pelo produto em 4/12/2026, "Nova geração"): o
         administrador decide manter a versão desta base. As versões divergentes (posição que aqui
-        tem outro lançamento, ou que pares devolveram com versões diferentes entre si) ficam de fora
-        e continuam guardadas como evidência; as posições excluídas vão para a auditoria. O resto
-        continua tudo ou nada: se algo depender de uma versão excluída, nada é aplicado. É o
+        tem outro lançamento, ou que pares devolveram com versões diferentes entre si) ficam de fora,
+        com o que se apoia nelas (``dependents_of``), e continuam guardadas como evidência; as posições
+        excluídas vão para a auditoria e saem na planilha do recomeço. O resto continua tudo ou nada. É o
         primeiro passo para recomeçar numa nova geração (``rotate_generation_after_divergence``).
 
         Pré-condições (falha fechada, nada é gravado): permissão de gestão do dispositivo; base em
@@ -1201,6 +1221,8 @@ class SyncManagementService:
             known = _known_events(session, generation_id)
             recovered: dict[tuple[str, int], SyncEventV1] = {}
             excluded: set[tuple[str, int]] = set()
+            disputed: set[tuple[str, int]] = set()  # não há nenhuma das versões aqui, e os pares discordam
+            left_out: list[SyncEventV1] = []
             digests: list[str] = []
             for _, details in self._audit_details(session, RECOVERY_QUARANTINE_ENTITY):
                 if details is None or details.get("generation_id") != generation_id:
@@ -1220,12 +1242,14 @@ class SyncManagementService:
                 for event in package.events:
                     slot = (event.origin_device_id, event.sequence)
                     local = known.get(slot)
-                    if slot in excluded:
+                    if slot in excluded or slot in disputed:
+                        left_out.append(event)
                         continue
                     if local is not None:
                         if local != (event.event_id, event.event_fingerprint):
                             if exclude_divergent:
                                 excluded.add(slot)
+                                left_out.append(event)
                                 continue
                             raise SyncCausalError(
                                 f"Divergência em {slot[0]}:{slot[1]} encontrada ao reabrir a quarentena. "
@@ -1234,14 +1258,24 @@ class SyncManagementService:
                         continue
                     previous = recovered.get(slot)
                     if previous is not None and previous.event_fingerprint != event.event_fingerprint:
-                        if exclude_divergent:
-                            excluded.add(slot)
-                            recovered.pop(slot)
-                            continue
-                        raise SyncCausalError(
-                            f"Pares devolveram versões diferentes de {slot[0]}:{slot[1]}. Nada foi aplicado."
-                        )
+                        disputed.add(slot)
+                        left_out += [recovered.pop(slot), event]
+                        continue
                     recovered[slot] = event
+            if disputed and not exclude_divergent:
+                first = min(disputed)
+                raise SyncPeersDisagreeError(
+                    f"Pares devolveram versões diferentes de {first[0]}:{first[1]}. Nada foi aplicado.",
+                    count=len(disputed),
+                )
+            excluded |= disputed
+            if left_out:
+                # S-21 (24/12/2026): o que se apoia numa versão deixada de fora sai junto, para a mesma planilha.
+                for slot in dependents_of(
+                    left_out, recovered, known_slots=known, **known_state(session, generation_id),
+                ):
+                    del recovered[slot]
+                    excluded.add(slot)
             if set(recovered) != expected_slots - excluded:
                 raise SyncCausalError(
                     "A quarentena reaberta não coincide com o que foi registrado na guarda. Nada foi aplicado."
@@ -1258,7 +1292,7 @@ class SyncManagementService:
                 generation_id=generation_id, generation_status=generation.status,
                 applied_own_sequences=tuple(own), applied_other=tuple(other), packages_used=len(digests),
                 counter_before=before, counter_after=after, nothing_to_apply=False,
-                excluded_slots=tuple(sorted(excluded)),
+                excluded_slots=tuple(sorted(excluded)), waiting_slots=tuple(applier.waiting),
             )
             self._audit(session, RECOVERY_APPLY_ENTITY, str(uuid.uuid4()), apply_summary_details(result, digests))
             session.commit()
@@ -1281,9 +1315,8 @@ class SyncManagementService:
         numeração do zero; as outras estações aderem de novo, com código.
 
         Só com a base em recuperação e com pelo menos uma divergência. Os únicos impedimentos que a
-        troca supera são os de divergência e, para posições que o administrador já deixou de fora
-        ao aplicar (``apply_recovery_quarantine(exclude_divergent=True)``), o de quarentena não
-        aplicada. Todo o resto continua exigido: em especial, cada par confirmou depois da última
+        troca supera são os de divergência, entre eles as posições que o administrador já deixou de fora
+        ao aplicar (``apply_recovery_quarantine(exclude_divergent=True)``). Todo o resto continua exigido: em especial, cada par confirmou depois da última
         aplicação e não tem lançamentos que faltem aqui, porque ao aderir de novo a estação começa
         vazia. A numeração própria precisa estar coerente. Exige motivo escrito. Banco, planilha e
         auditoria ``SyncGenerationRotation`` são gravados juntos; qualquer falha desfaz tudo.
@@ -1309,17 +1342,10 @@ class SyncManagementService:
                     "Não há divergência. Use “Liberar sincronização”; recomeçar em nova geração é só para "
                     "divergências. Nada foi alterado."
                 )
-            coverage = readiness.coverage
             generation = session.get(SyncGenerationModel, readiness.generation_id)
             generation_id = generation.generation_id
-            excluded: set[tuple[str, int]] = set()
-            for _, details in self._audit_details(session, RECOVERY_APPLY_ENTITY):
-                if details and details.get("generation_id") == generation_id:
-                    excluded.update(expand_slots(details.get("excluded_divergent") or {}) or ())
+            excluded = _left_out_slots(self._audit_details(session, RECOVERY_APPLY_ENTITY), generation_id)
             local_id = config.sync.device_id
-            pending = {(local_id, seq) for seq in coverage.quarantined_sequences} | set(coverage.other_quarantined)
-            if QUARANTINE_NOT_APPLIED in codes and pending <= excluded:
-                codes.discard(QUARANTINE_NOT_APPLIED)
             remaining = codes - divergence_codes
             if remaining:
                 raise SyncRecoveryBlockedError(
@@ -1374,6 +1400,14 @@ class SyncManagementService:
                     if (differs or slot in excluded) and (peer_id, event.event_id) not in seen:
                         seen.add((peer_id, event.event_id))
                         discarded.append(DiscardedVersion(returned_by=peer_id, event=event))
+            # O recebido que ainda esperava uma decisão não está na base e não passa para a geração nova.
+            listed = {version.event.event_id for version in discarded}
+            for row in session.scalars(select(SyncInboxEventModel).where(
+                SyncInboxEventModel.sync_generation_id == generation_id,
+                SyncInboxEventModel.status.in_(WAITING_STATUSES),
+            )):
+                if row.event_id not in listed:
+                    discarded.append(DiscardedVersion(returned_by=row.origin_device_id, event=_inbox_to_event_v1(row)))
             peer_divergences = tuple(sorted(
                 (blocker.peer_device_id or "", blocker.count) for blocker in readiness.blockers
                 if blocker.code == PEER_DIVERGENCE

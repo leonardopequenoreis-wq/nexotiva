@@ -984,6 +984,11 @@ class SyncReconciliationService:
                     relation = history.compare(history.revision(row))
                     if follows_delivery and relation is Relation.CONCURRENT:
                         relation = Relation.COVERED if hub_id == config.sync.device_id else Relation.ADVANCES
+                    if (
+                        relation is Relation.CONCURRENT and hub_id != config.sync.device_id
+                        and history.follows_the_snapshot(history.revision(row)) and self._can_enter(row)
+                    ):
+                        relation = Relation.ADVANCES
                     covered_by = None
                     if relation is Relation.COVERED:
                         covered_by = head.event_id or row.event_id

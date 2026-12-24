@@ -55,11 +55,13 @@ sqlite3.register_adapter(date, _adapt_sqlite_date)
 # CodeQL py/redos).
 _SQL_BLOCK_COMMENT = r"/\*[^*]*\*+(?:[^/*][^*]*\*+)*/"
 _SQL_LEADING_COMMENTS = rf"^\s*(?:--[^\n]*\n\s*|{_SQL_BLOCK_COMMENT}\s*)*"
+_SQL_GAP = rf"(?:\s|--[^\n]*\n|{_SQL_BLOCK_COMMENT})+"
 _DML_LEADING_PATTERN = re.compile(
     _SQL_LEADING_COMMENTS
-    + r"(?:(?:INSERT|UPDATE|DELETE|REPLACE|CREATE|ALTER|DROP|BEGIN\s+(?:IMMEDIATE|EXCLUSIVE)"
-    # R5-08 (21/12/2026): VACUUM, ATTACH e PRAGMA de escrita na forma "nome = valor".
-    + r"|VACUUM|ATTACH)\b|PRAGMA\s+(?:\w+\s*\.\s*)?\w+\s*=)",
+    + r"(?:(?:INSERT|UPDATE|DELETE|REPLACE|CREATE|ALTER|DROP|BEGIN" + _SQL_GAP + r"(?:IMMEDIATE|EXCLUSIVE)"
+    # R5-08 (21/12/2026): VACUUM, ATTACH e PRAGMA de escrita na forma "nome = valor". S-27 (24/12/2026): as outras
+    # instruções que escrevem no arquivo, e comentário entre as palavras.
+    + r"|VACUUM|ATTACH|DETACH|ANALYZE|REINDEX)\b|PRAGMA" + _SQL_GAP + r"(?:\w+\s*\.\s*)?\w+\s*=)",
     re.IGNORECASE,
 )
 _CTE_LEADING_PATTERN = re.compile(_SQL_LEADING_COMMENTS + r"WITH\b", re.IGNORECASE)
