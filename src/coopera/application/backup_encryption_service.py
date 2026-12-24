@@ -19,6 +19,8 @@ import hmac
 import secrets
 import sys
 import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -53,6 +55,19 @@ KEY_UNAVAILABLE_MESSAGE = (
     "A proteção das cópias de segurança está ligada, mas a chave guardada neste computador não abriu. "
     "Nenhuma cópia foi gravada. Peça a um Administrador para definir uma frase-senha nova."
 )
+VAULT_FAILED_MESSAGE = (
+    "O Windows não conseguiu guardar ou ler a chave da proteção neste computador. A proteção não foi alterada. "
+    "Reinicie o computador e tente de novo."
+)
+
+
+@contextmanager
+def _changing_the_vault() -> Iterator[None]:
+    """Falha da guarda de chaves do Windows vira um aviso que a tela sabe mostrar (J-E01)."""
+    try:
+        yield
+    except KeyStoreUnavailableError as exc:
+        raise BackupKeyUnavailableError(VAULT_FAILED_MESSAGE) from exc
 
 
 @dataclass(frozen=True)
@@ -133,7 +148,8 @@ class BackupEncryptionService:
             replacing = previous is not None
         except (KeyStoreUnavailableError, OSError, ValueError):
             previous, replacing = None, True
-        self._store(key)
+        with _changing_the_vault():
+            self._store(key)
         self._record(
             AuditAction.UPDATE if replacing else AuditAction.ACTIVATE,
             key.label,
@@ -148,7 +164,8 @@ class BackupEncryptionService:
     def disable(self) -> BackupEncryptionStatusDTO:
         """Desliga a proteção das cópias novas. As chaves ficam guardadas para as cópias já feitas."""
         self._require_administrator()
-        current = self._active_key_id()
+        with _changing_the_vault():
+            current = self._active_key_id()
         if current is not None:
             self._record(
                 AuditAction.DEACTIVATE,
@@ -257,7 +274,8 @@ class BackupEncryptionService:
                 session=session,
             )
             session.flush()
-            apply()
+            with _changing_the_vault():
+                apply()
             session.commit()
         except Exception:
             session.rollback()

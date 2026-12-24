@@ -105,7 +105,9 @@ def test_pdf_document_never_loads_external_resources(tmp_path):
 
     safe = module.SafeTextDocument()
     for target in (url, QUrl("http://exemplo.invalid/x.png"), QUrl("file://servidor/compartilhado/x.png")):
-        assert safe.loadResource(QTextDocument.ResourceType.ImageResource, target) is None
+        blank = safe.loadResource(QTextDocument.ResourceType.ImageResource.value, target)
+        assert (blank.width(), blank.height(), blank.pixelColor(0, 0).alpha()) == (1, 1, 0)
+        assert safe.loadResource(QTextDocument.ResourceType.StyleSheetResource.value, target) is None
 
 
 def test_pdf_renderer_uses_the_safe_document(tmp_path, monkeypatch):

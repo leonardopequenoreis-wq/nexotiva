@@ -8,6 +8,7 @@ conformidade contábil e transparência para cooperativas.
 """
 
 import json
+from collections.abc import Callable
 from datetime import date, datetime
 from typing import Any
 
@@ -202,8 +203,12 @@ class AuditRepository(BaseRepository):
         action: AuditAction | str | None = None,
         entity_name: str | None = None,
         user: str | None = None,
+        shown_user: Callable[[str], str | None] | None = None,
     ):
-        """Aplica filtros compostos na consulta de auditoria (retorna None se nenhum operador casa)."""
+        """Aplica filtros compostos na consulta de auditoria (retorna None se nenhum operador casa).
+
+        A busca por operador compara com o nome como ele aparece para quem busca (``shown_user``).
+        """
         # Dia local do operador, no mesmo fuso usado para mostrar a hora na tela.
         if start_date:
             if isinstance(start_date, date) and not isinstance(start_date, datetime):
@@ -230,7 +235,8 @@ class AuditRepository(BaseRepository):
             needle = fold_search_text(user)
             if needle:
                 distinct_users = self.get_distinct_users()
-                matched = [u for u in distinct_users if needle in fold_search_text(u)]
+                shown = shown_user or (lambda name: name)
+                matched = [u for u in distinct_users if needle in fold_search_text(shown(u) or "")]
                 if not matched:
                     return None
                 if len(matched) <= 500:
@@ -250,6 +256,7 @@ class AuditRepository(BaseRepository):
         user: str | None = None,
         limit: int = 100,
         offset: int = 0,
+        shown_user: Callable[[str], str | None] | None = None,
     ) -> list[AuditLog]:
         """Consulta avançada na trilha de auditoria com filtros compostos."""
         stmt = self._apply_filters(
@@ -259,6 +266,7 @@ class AuditRepository(BaseRepository):
             action=action,
             entity_name=entity_name,
             user=user,
+            shown_user=shown_user,
         )
         if stmt is None:
             return []
@@ -274,6 +282,7 @@ class AuditRepository(BaseRepository):
         action: AuditAction | str | None = None,
         entity_name: str | None = None,
         user: str | None = None,
+        shown_user: Callable[[str], str | None] | None = None,
     ) -> int:
         """Retorna o número total de registros que satisfazem aos filtros informados."""
         stmt = self._apply_filters(
@@ -283,6 +292,7 @@ class AuditRepository(BaseRepository):
             action=action,
             entity_name=entity_name,
             user=user,
+            shown_user=shown_user,
         )
         if stmt is None:
             return 0

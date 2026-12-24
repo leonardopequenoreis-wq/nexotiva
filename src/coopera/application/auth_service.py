@@ -212,12 +212,13 @@ class AuthService:
 
             if not password_ok:
                 self.user_repo.record_login_failure(username_key, datetime.now(UTC))
+                shown_user = user.username if user else self._shortened(clean_user)
                 self.audit_repo.log(
                     action=AuditAction.LOGIN_FAILED,
                     entity_name="Auth",
-                    entity_id=clean_user,
-                    user=clean_user,
-                    details={"username": clean_user, "reason": "invalid_credentials"},
+                    entity_id=shown_user,
+                    user=shown_user,
+                    details={"username": shown_user, "reason": "invalid_credentials"},
                     session=session,
                 )
             else:
@@ -264,6 +265,14 @@ class AuthService:
             except Exception:  # noqa: S110 - falha ao auditar o logout não impede sair
                 pass
         SessionContext.clear()
+
+    @staticmethod
+    def _shortened(typed: str) -> str:
+        """Só o começo de um nome que não é de nenhum operador (J-E03, 23/12/2026).
+
+        A pessoa pode ter digitado ali o próprio CPF ou a senha, e a auditoria não se apaga.
+        """
+        return (typed[:2] if len(typed) >= 6 else "") + "***"
 
     @staticmethod
     def _failure_key(username: str) -> str:
