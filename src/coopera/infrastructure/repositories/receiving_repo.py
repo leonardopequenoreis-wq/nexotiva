@@ -10,10 +10,13 @@ from decimal import Decimal
 from sqlalchemy import select
 
 from coopera.domain.custody import CustodyLot, CustodyRelease, custody_key
+from coopera.domain.stock_notes import OWNER_SEPARATOR, RELEASE_REFERENCE, REVOKE_REFERENCE
 from coopera.domain.value_objects import SyncConflictStatus, SyncOperation
 from coopera.infrastructure.database.models import (
     CooperativeModel,
     CustodyAuthorizationModel,
+    InventoryMovementModel,
+    MemberModel,
     ProductionOriginModel,
     ReceivingModel,
     SyncConflictModel,
@@ -89,7 +92,7 @@ class ReceivingRepository(BaseRepository):
     def active_releases(
         self, *, member_id: str | None = None, product_id: str | None = None
     ) -> list[CustodyRelease]:
-        """Liberações de custódia ativas (as revogadas não contam)."""
+        """Liberações de custódia ativas (as revogadas não contam), daqui e das outras estações."""
         auth = CustodyAuthorizationModel
         stmt = select(
             auth.member_id, auth.product_id, auth.unit, auth.quantity, auth.receiving_id
@@ -98,10 +101,67 @@ class ReceivingRepository(BaseRepository):
             stmt = stmt.where(auth.member_id == member_id)
         if product_id is not None:
             stmt = stmt.where(auth.product_id == product_id)
-        return [
+        own = [
             CustodyRelease(custody_key(row.member_id, row.product_id, row.unit), row.quantity, row.receiving_id)
             for row in self.session.execute(stmt)
         ]
+        return own + self.releases_from_other_stations(member_id=member_id, product_id=product_id)
+
+    def releases_from_other_stations(
+        self, *, member_id: str | None = None, product_id: str | None = None, in_doubt: bool = False
+    ) -> list[CustodyRelease]:
+        """Liberações que outra estação registrou, lidas das saídas de estoque dela (S-01, 24/12/2026).
+
+        A autorização não é sincronizada, mas a saída da custódia chega, com o nome do cooperado no fim da
+        observação. Fórmula, por autorização desconhecida aqui: saídas - retornos por revogação.
+
+        O nome serve quando só um cooperado o usa (hoje ou em alguma entrega). ``in_doubt`` devolve as
+        outras, em nome de ``member_id``: as que podem ser dele, porque o nome é de mais de um ou de ninguém.
+        """
+        movement, auth = InventoryMovementModel, CustodyAuthorizationModel
+        stmt = select(
+            movement.reference_id, movement.product_id, movement.unit, movement.quantity,
+            movement.reference_type, movement.notes,
+        ).where(
+            movement.deleted_at.is_(None),
+            movement.custody_regime == "CUSTODY",
+            movement.reference_type.in_((RELEASE_REFERENCE, REVOKE_REFERENCE)),
+            movement.reference_id.is_not(None),
+            movement.reference_id.not_in(select(auth.id)),
+        )
+        if product_id is not None:
+            stmt = stmt.where(movement.product_id == product_id)
+        rows = self.session.execute(stmt).all()
+        if not rows:
+            return []
+        quantities: dict[tuple[str, str, str], Decimal] = {}
+        notes: dict[str, str] = {}
+        for row in rows:
+            released = row.reference_type == RELEASE_REFERENCE
+            key = (row.reference_id, row.product_id, row.unit or "")
+            quantities[key] = quantities.get(key, Decimal("0.000")) + (row.quantity if released else -row.quantity)
+            if released:
+                notes[row.reference_id] = (row.notes or "").strip().casefold()
+        people: dict[str, set[str]] = {}
+        for source in (
+            select(MemberModel.id, MemberModel.name),
+            select(ReceivingModel.member_id, ReceivingModel.member_name).distinct(),
+        ):
+            for person, name in self.session.execute(source):
+                if name and name.strip():
+                    people.setdefault(OWNER_SEPARATOR + name.strip().casefold(), set()).add(person)
+        result = []
+        for (reference, product, unit), quantity in quantities.items():
+            if quantity <= 0:
+                continue
+            endings = [ending for ending in people if notes.get(reference, "").endswith(ending)]
+            owners = people[max(endings, key=len)] if endings else set()
+            if in_doubt:
+                if member_id is not None and len(owners) != 1 and (not owners or member_id in owners):
+                    result.append(CustodyRelease(custody_key(member_id, product, unit), quantity))
+            elif len(owners) == 1 and (member_id is None or member_id in owners):
+                result.append(CustodyRelease(custody_key(next(iter(owners)), product, unit), quantity))
+        return result
 
     def accepted_lots(
         self,

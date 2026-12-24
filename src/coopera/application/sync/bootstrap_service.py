@@ -18,6 +18,7 @@ from coopera.application.sync.activation_service import (
 from coopera.application.sync.audit_trail import log_sync_write
 from coopera.application.sync.contracts import RevisionRefV1
 from coopera.application.sync.reconciliation_service import validate_sale_ledger_snapshot_record
+from coopera.application.sync.snapshot_links import check_links_at_the_end, require_complete_links
 from coopera.domain.exceptions import ValidationError
 from coopera.domain.value_objects import (
     AuditAction,
@@ -210,6 +211,7 @@ class SyncBootstrapService:
             self.session.flush()
 
             # 6. Inserir entidades do snapshot
+            check_links_at_the_end(self.session)
             model_map = dict(SYNCABLE_ENTITY_MODELS)
             for entity_type, raw_records in package.snapshot_entities.items():
                 model_cls = model_map.get(entity_type)
@@ -220,7 +222,7 @@ class SyncBootstrapService:
                     validate_sale_ledger_snapshot_record(entity_type, record_dict)
                     inst = model_cls(**record_dict)
                     self.session.add(inst)
-            self.session.flush()
+            require_complete_links(self.session)
 
             # 7. Validar hash de estado contra a geração ativa recebida
             current_desc = package.generation_ancestry[-1]

@@ -254,6 +254,16 @@ def read_summary(path: str | Path, recovery: RecoveryKey) -> bytes:
         return _split_summary(next(blocks))[0]
 
 
+def verify_file(path: str | Path, recovery: RecoveryKey) -> bytes:
+    """Confere todos os blocos, sem gravar nada, e devolve o resumo."""
+    with Path(path).open("rb") as source:
+        _header, blocks = _open_blocks(source, recovery)
+        summary = _split_summary(next(blocks))[0]
+        for _block in blocks:
+            pass
+        return summary
+
+
 def decrypt_file(
     source_path: str | Path,
     destination_path: str | Path,

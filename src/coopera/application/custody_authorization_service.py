@@ -28,6 +28,7 @@ from coopera.domain.custody import custody_key, releasable
 from coopera.domain.entities import InventoryMovement, utc_now
 from coopera.domain.exceptions import EntityNotFoundError, ValidationError
 from coopera.domain.money_dates import check_money_date
+from coopera.domain.stock_notes import OWNER_SEPARATOR
 from coopera.domain.value_objects import (
     AuditAction,
     CustodyAuthorizationStatus,
@@ -158,9 +159,11 @@ class CustodyAuthorizationService:
         """C1 (22/12/2026): só sai da custódia o que está guardado em nome do próprio cooperado."""
         repo = ReceivingRepository(session=s)
         scope = {"member_id": member.id, "product_id": product.id}
+        # S-01 (24/12/2026): a liberação de outra estação que pode ser deste cooperado conta contra ele.
+        in_doubt = repo.releases_from_other_stations(**scope, in_doubt=True)
         free = releasable(
             repo.accepted_lots(suspended=repo.open_conflicts() | repo.correction_conflicts(), **scope),
-            repo.active_releases(**scope),
+            [*repo.active_releases(**scope), *in_doubt],
             custody_key(member.id, product.id, unit),
             receiving_id,
         )
@@ -169,6 +172,11 @@ class CustodyAuthorizationService:
             raise ValidationError(
                 f"Saldo em custódia insuficiente para liberar {format_quantity(qty, unit)}: {member.name} "
                 f"tem {format_quantity(free, unit)} de {product.name} em custódia{where}."
+                + (
+                    " Outra estação liberou este produto, e o nome na liberação não identifica um só cooperado. "
+                    "Libere na estação que registrou essa liberação."
+                    if in_doubt else ""
+                )
             )
 
     def authorize_release(self, dto: CustodyAuthorizationCreateDTO) -> CustodyAuthorizationDTO:
@@ -260,7 +268,7 @@ class CustodyAuthorizationService:
                     movement_date=dto.authorization_date,
                     reference_type="CUSTODY_AUTHORIZATION",
                     reference_id=auth_id,
-                    notes=f"Liberação comercial de custódia ({doc_ref}) — {member.name}",
+                    notes=f"Liberação comercial de custódia ({doc_ref}){OWNER_SEPARATOR}{member.name}",
                     responsible_user=operator_name,
                     custody_regime="CUSTODY",
                 )

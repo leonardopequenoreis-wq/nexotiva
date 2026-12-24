@@ -525,13 +525,28 @@ class ReceivingService:
     def _ensure_reversible(repo: ReceivingRepository, row: ReceivingModel, accepted: Decimal) -> None:
         """C2 (22/12/2026): estornar entrega já liberada deixava a custódia negativa e o produto à venda."""
         scope = {"member_id": row.member_id, "product_id": row.product_id}
-        blocked = release_blocking_reversal(repo.accepted_lots(**scope), repo.active_releases(**scope), row.id)
+        # S-01 (24/12/2026): a liberação de outra estação conta igual. Quando não dá para saber de quem
+        # ela é, vale o pior caso: pode ser deste cooperado.
+        elsewhere = repo.releases_from_other_stations(**scope)
+        in_doubt = repo.releases_from_other_stations(**scope, in_doubt=True)
+        blocked = release_blocking_reversal(
+            repo.accepted_lots(**scope), [*repo.active_releases(**scope), *in_doubt], row.id
+        )
         if blocked > 0:
+            where = (
+                "Uma das liberações só está registrada em outra estação: revogue a liberação na estação que a "
+                "registrou, em Estoque → Custódia, sincronize e tente de novo. Se essa estação não existe mais ou "
+                "foi restaurada de uma cópia antiga, procure o responsável técnico."
+                if elsewhere or in_doubt
+                else "Revogue a liberação em Estoque → Custódia e tente de novo."
+            )
+            may = "podem depender" if in_doubt else "dependem"
+            doubt = " O nome na liberação não identifica um só cooperado." if in_doubt else ""
             raise ValidationError(
                 f"Esta entrega não pode ser estornada: {format_quantity(blocked, row.unit)} já liberados para "
-                "venda dependem dela. Revogue a liberação em Estoque → Custódia e tente de novo."
+                f"venda {may} dela.{doubt} {where}"
             )
-        # Segunda trava: liberação feita em outra estação só aparece aqui nos movimentos do estoque.
+        # Segunda trava: a custódia do produto nunca fica negativa, seja qual for o motivo.
         in_stock = InventoryRepository(session=repo.session).get_balance_by_product(
             row.product_id, session=repo.session, unit=row.unit, custody_regime="CUSTODY"
         )
@@ -791,7 +806,7 @@ class ReceivingService:
         """Produtos cuja custódia no estoque não bate com a soma dos cooperados.
 
         Acontece em base anterior a 22/12/2026 (liberação sem entrega que a cubra) ou quando outra
-        estação liberou: a autorização não é sincronizada, só os movimentos de estoque. Entregas em
+        estação liberou e não dá para saber, pelo movimento, de qual cooperado. Entregas em
         conciliação contam, pois o produto está no armazém. Quem só vê as próprias entregas não compara.
         """
         SessionContext.require_permission(Permission.RECEIVING_READ)

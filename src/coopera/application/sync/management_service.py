@@ -275,6 +275,14 @@ def _restored_at(recovery_metadata_json: str | None) -> datetime | None:
     return parsed.astimezone(UTC)
 
 
+def _own_baseline(session: Session, generation_id: str, local_id: str) -> int:
+    """Numeração que este computador já tinha quando esta geração começou nele (zero, se nada havia)."""
+    return session.scalar(select(SyncOriginStateModel.baseline_frontier_sequence).where(
+        SyncOriginStateModel.sync_generation_id == generation_id,
+        SyncOriginStateModel.origin_device_id == local_id,
+    )) or 0
+
+
 def _known_events(session: Session, generation_id: str) -> dict[tuple[str, int], tuple[str, str]]:
     """Posições que esta estação tem (journal e inbox, qualquer situação) e suas identidades."""
     known: dict[tuple[str, int], tuple[str, str]] = {}
@@ -1037,7 +1045,9 @@ class SyncManagementService:
         Fórmula: ``maior_conhecida = max(contador, journal, sequências registradas em guardas
         auditadas (mesmo com a cópia danificada), maior sequência própria declarada por pares em
         comparações autenticadas)``;
-        ``lacunas = {1..maior_conhecida} - journal - quarentena_íntegra``. Pacotes cujo arquivo
+        ``lacunas = {base+1..maior_conhecida} - journal - quarentena_íntegra``. ``base`` é a numeração que
+        este computador já tinha quando ligou a sincronização: esses lançamentos entraram no retrato inicial
+        e não faltam (S-03, 24/12/2026: a Sede restaurada nunca mais gravava). Pacotes cujo arquivo
         sumiu ou mudou não contam. Não decide se a cobertura basta para retomar.
         """
         self._require_sync_view_access()
@@ -1052,6 +1062,7 @@ class SyncManagementService:
                 SyncSequenceCounterModel.origin_device_id == local_id,
                 SyncSequenceCounterModel.sync_generation_id == generation_id,
             )) or 0
+            baseline = _own_baseline(session, generation_id, local_id)
             journal = set(session.scalars(select(SyncEventModel.sequence).where(
                 SyncEventModel.origin_device_id == local_id,
                 SyncEventModel.sync_generation_id == generation_id,
@@ -1120,7 +1131,7 @@ class SyncManagementService:
                 highest_known_sequence=highest,
                 quarantined_sequences=tuple(sorted(quarantined)),
                 missing_sequences=tuple(
-                    seq for seq in range(1, highest + 1) if seq not in journal and seq not in quarantined
+                    seq for seq in range(baseline + 1, highest + 1) if seq not in journal and seq not in quarantined
                 ),
                 divergent_sequences=tuple(sorted(divergent)),
                 quarantine_packages=len(packages),
@@ -1328,7 +1339,7 @@ class SyncManagementService:
             journal_max = session.scalar(select(func.max(SyncEventModel.sequence)).where(
                 SyncEventModel.sync_generation_id == generation_id, SyncEventModel.origin_device_id == local_id,
                 SyncEventModel.protocol_version == 1,
-            )) or 0
+            )) or _own_baseline(session, generation_id, local_id)
             own_state = session.scalar(select(SyncOriginStateModel).where(
                 SyncOriginStateModel.sync_generation_id == generation_id,
                 SyncOriginStateModel.origin_device_id == local_id,
@@ -1513,7 +1524,7 @@ class SyncManagementService:
                 SyncEventModel.sync_generation_id == generation.generation_id,
                 SyncEventModel.origin_device_id == local_id,
                 SyncEventModel.protocol_version == 1,
-            )) or 0
+            )) or _own_baseline(session, generation.generation_id, local_id)
             own_state = session.scalar(select(SyncOriginStateModel).where(
                 SyncOriginStateModel.sync_generation_id == generation.generation_id,
                 SyncOriginStateModel.origin_device_id == local_id,
@@ -2189,20 +2200,22 @@ class SyncManagementService:
     @staticmethod
     def _backup_before_rejoin(session: Session, backup_dir: Path) -> Path:
         """Backup completo da base desta sessão, conferido antes de qualquer troca."""
-        from coopera.application.backup_service import BackupService
-        from coopera.infrastructure.backup.archive import BackupArchive
+        from coopera.application.backup_service import BackupService, verify_copy
         from coopera.infrastructure.repositories.cooperative_repo import CooperativeRepository
 
         db_path = session.get_bind().url.database
         # Hora local no nome do arquivo, como o operador vê no relógio (o conteúdo guarda UTC).
         stamp = datetime.now(formatting.local_timezone()).strftime("%Y%m%d_%H%M%S_%f")
-        backup = BackupService(
+        service = BackupService(
             audit_repo=AuditRepository(session=session), coop_repo=CooperativeRepository(session=session),
             db_path=db_path,
-        ).create_backup(destination_dir=backup_dir, custom_filename=f"antes_da_readesao_{stamp}.coopera-backup")
+        )
+        backup = service.create_backup(destination_dir=backup_dir, custom_filename=f"antes_da_readesao_{stamp}.coopera-backup")
         path = Path(backup.file_path)
         try:
-            BackupArchive.validate_structure(path)
+            # S-04 (24/12/2026): a cópia protegida por frase-senha não é um ZIP e era dada como corrompida.
+            if verify_copy(path, service.encryption)[0] is None:
+                raise ValidationError("a chave da proteção não está neste computador")
         except Exception as exc:
             raise ValidationError(f"O backup feito antes da readesão não passou na conferência ({exc}). "
                                   "Nada foi trocado.") from exc
@@ -2270,15 +2283,18 @@ class SyncManagementService:
         SessionContext.require_permission(Permission.SYNC_EXECUTE)
         session, should_close = self._get_session()
         try:
+            # S-17 (24/12/2026): só conta como enviado depois que o arquivo existe.
             relay, remaining = SyncBatchExportService(session).export_relay_for_peer(
                 peer_id=peer_id,
                 limit=MAX_PACKAGE_EVENTS,
+                commit=False,
             )
             dest = SyncPackageTransport(session, self._keystore).export_relay_package(
                 relay=relay,
                 peer_id=peer_id,
                 output_path=output_path,
             )
+            session.commit()
             return SyncPackageResultDTO(
                 operation="EXPORT_BATCH",
                 package_path=str(dest),
@@ -2286,6 +2302,9 @@ class SyncManagementService:
                 relayed_count=sum(b.events_count for b in relay.batches if b.origin_device_id != b.sender_device_id),
                 remaining_count=remaining,
             )
+        except Exception:
+            session.rollback()
+            raise
         finally:
             if should_close:
                 session.close()

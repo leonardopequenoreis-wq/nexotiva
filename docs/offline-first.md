@@ -238,7 +238,8 @@ computador restaurado cancela a venda e estorna a entrega recuperadas, e o par r
 adotada: todo dispositivo que já teve pareamento estabelecido nesta geração precisa confirmar,
 respondendo a um pedido feito **depois** da restauração; só a revogação registrada na auditoria
 dispensa um dispositivo. Também bloqueiam: divergências, lançamentos de outros dispositivos que só o
-par tem e que não estão aqui nem em quarentena (a retomada não garante reenvio), lacunas sem cópia, quarentena danificada ou ainda não
+par tem e que não estão aqui nem em quarentena (a retomada não garante reenvio), lacunas sem cópia (contadas a partir do início da
+sincronização; os lançamentos anteriores fazem parte do retrato inicial), quarentena danificada ou ainda não
 aplicada, registros ilegíveis e registro de restauração ilegível. Uma estação sem nenhum par exigido
 só é liberada por declaração do administrador (veja abaixo). Depois de **Aplicar eventos guardados**, cada dispositivo
 exigido precisa confirmar de novo, respondendo a um pedido feito **depois** da aplicação. O relatório

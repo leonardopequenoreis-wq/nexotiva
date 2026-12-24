@@ -42,6 +42,7 @@ from coopera.domain.entities import InventoryMovement, sale_calendar_date, utc_n
 from coopera.domain.exceptions import EntityNotFoundError, ValidationError
 from coopera.domain.money_dates import check_money_date
 from coopera.domain.reservations import current_status
+from coopera.domain.stock_notes import DELIVERY_NOTE, REJECTION_NOTE, RETURN_NOTE
 from coopera.domain.value_objects import (
     AuditAction,
     MovementType,
@@ -309,7 +310,7 @@ class SaleDeliveryService:
                         movement_date=dto.delivery_date,
                         reference_type="SALE_DELIVERY",
                         reference_id=event_id,
-                        notes=f"Entrega parcial da venda {sale.id[:8]} ({dto.document_reference or 'sem doc.'})",
+                        notes=f"{DELIVERY_NOTE} {sale.id[:8]} ({dto.document_reference or 'sem doc.'})",
                         responsible_user=operator_name,
                         custody_regime="OWN",
                     )
@@ -363,7 +364,7 @@ class SaleDeliveryService:
                         movement_date=dto.delivery_date,
                         reference_type="SALE_RETURN",
                         reference_id=event_id,
-                        notes=f"Devolução da venda {sale.id[:8]} ({dto.document_reference or 'sem doc.'})",
+                        notes=f"{RETURN_NOTE} {sale.id[:8]} ({dto.document_reference or 'sem doc.'})",
                         responsible_user=operator_name,
                         custody_regime="OWN",
                     )
@@ -708,7 +709,7 @@ class SaleDeliveryService:
                         movement_date=destination_date,
                         reference_type="SALE_REJECTION",
                         reference_id=dest_id,
-                        notes=f"Retorno ao estoque de quantidade recusada na entrega {row.id[:8]}",
+                        notes=f"{REJECTION_NOTE} {row.id[:8]}",
                         responsible_user=operator_name,
                         custody_regime="OWN",
                     )

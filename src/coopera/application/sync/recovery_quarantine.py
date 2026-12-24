@@ -113,8 +113,8 @@ class RecoveryQuarantineResultDTO:
 class RecoveryCoverageDTO:
     """Cobertura das próprias sequências desta estação na geração atual.
 
-    ``missing_sequences`` são sequências até ``highest_known_sequence`` que não estão no journal
-    nem numa quarentena íntegra. Lista vazia significa apenas que nenhuma lacuna foi observada
+    ``missing_sequences`` são sequências posteriores às do início da sincronização e até
+    ``highest_known_sequence`` que não estão no journal nem numa quarentena íntegra. Lista vazia significa apenas que nenhuma lacuna foi observada
     a partir do que os pares consultados declararam ou devolveram; não prova completude.
     """
 

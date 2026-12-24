@@ -66,6 +66,7 @@ from coopera.application.sync.reconciliation_service import (
     validate_sale_ledger_snapshot_record,
     validate_sale_payment,
 )
+from coopera.application.sync.snapshot_links import check_links_at_the_end, require_complete_links
 from coopera.domain.exceptions import SyncCausalError, SyncJoinReissueRequiredError, ValidationError
 from coopera.domain.value_objects import (
     OOBVerificationMethod,
@@ -1167,6 +1168,7 @@ class SpokeJoinImporter:
                 row.closure_reason, row.recovery_metadata_json = desc.closure_reason, desc.recovery_metadata_json
             session.flush()
 
+        check_links_at_the_end(session)
         order = {name: index for index, (name, _model) in enumerate(SYNCABLE_ENTITY_MODELS)}
         model_map = dict(SYNCABLE_ENTITY_MODELS)
         entities = data.get("entities") or []
@@ -1201,6 +1203,7 @@ class SpokeJoinImporter:
                     setattr(instance, field, now)
             session.add(instance)
             session.flush()
+        require_complete_links(session)
 
         recomputed, records = compute_canonical_dataset_state_hash(session)
         if recomputed != data.get("snapshot_state_hash"):

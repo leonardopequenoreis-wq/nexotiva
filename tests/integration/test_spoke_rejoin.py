@@ -372,14 +372,14 @@ def test_backup_that_fails_its_check_stops_everything(
     issued = _issue(st, tmp_path)
     before = _p_state(st)
 
-    original = BackupArchive.validate_structure
+    original = BackupArchive.verify_content
 
     def bad_backup(path):  # só o arquivo final, já na pasta escolhida, "falha" na conferência
         if Path(path).parent == tmp_path / "backups":
             raise ValueError("estrutura inválida simulada")
         return original(path)
 
-    monkeypatch.setattr(BackupArchive, "validate_structure", staticmethod(bad_backup))
+    monkeypatch.setattr(BackupArchive, "verify_content", staticmethod(bad_backup))
     with pytest.raises(ValidationError, match="não passou na conferência"):
         _rejoin(st, monkeypatch, issued, tmp_path)
     monkeypatch.undo()

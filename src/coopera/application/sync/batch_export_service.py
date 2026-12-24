@@ -192,9 +192,12 @@ class SyncBatchExportService:
             ).order_by(SyncOriginStateModel.origin_device_id)
         ))
 
-    def export_relay_for_peer(self, *, peer_id: str, limit: int) -> tuple[SyncRelayV1, int]:
-        """Os lançamentos desta estação e os repassados, até ``limit``, e quantos ficaram para depois."""
-        own = self.export_batch_for_peer(peer_id=peer_id, limit=limit)
+    def export_relay_for_peer(self, *, peer_id: str, limit: int, commit: bool = True) -> tuple[SyncRelayV1, int]:
+        """Os lançamentos desta estação e os repassados, até ``limit``, e quantos ficaram para depois.
+
+        Com ``commit=False``, quem chama grava o avanço do envio (ou o desfaz, se o arquivo não saiu).
+        """
+        own = self.export_batch_for_peer(peer_id=peer_id, limit=limit, commit=commit)
         batches, room = [own] if own.events_count else [], limit - own.events_count
         not_applied: dict[str, str] = {}
         origins = self.relayed_origins(peer_id)
@@ -203,7 +206,9 @@ class SyncBatchExportService:
                 break
             if not self.count_pending_events_for_peer(peer_id=peer_id, origin_device_id=origin):
                 continue
-            batch = self.export_batch_for_peer(peer_id=peer_id, origin_device_id=origin, limit=room)
+            batch = self.export_batch_for_peer(
+                peer_id=peer_id, origin_device_id=origin, limit=room, commit=commit
+            )
             room -= batch.events_count
             batches.append(batch)
             not_applied.update({row.event_id: row.status for row in self.session.scalars(select(SyncInboxEventModel).where(
@@ -341,6 +346,7 @@ class SyncBatchExportService:
         since_sequence: int | None = None,
         limit: int = 500,
         sender_device_id: str | None = None,
+        commit: bool = True,
     ) -> SyncBatchV1:
         """Extrai lote v1 para um peer autorizado e atualiza last_sent_sequence atomicamente."""
         SessionContext.require_permission(Permission.SYNC_EXECUTE)
@@ -423,7 +429,10 @@ class SyncBatchExportService:
                     },
                 )
 
-            self.session.commit()
+            if commit:
+                self.session.commit()
+            else:
+                self.session.flush()
             return SyncBatchV1(
                 protocol_version=1,
                 schema_version=config.sync.schema_version,
