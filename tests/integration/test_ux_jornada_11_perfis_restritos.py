@@ -379,7 +379,7 @@ def _seed_cooperative_scenario(monkeypatch, tmp_path: Path) -> dict:
             movement_type=MovementType.ENTRY_INVENTORY_ADJUSTMENT,
             quantity=D("120.000"),
             unit="kg",
-            movement_date=today,
+            movement_date=today - timedelta(days=40),  # antes da venda mais antiga
             notes="Entrada de estoque próprio Açaí",
         )
     )
@@ -389,7 +389,7 @@ def _seed_cooperative_scenario(monkeypatch, tmp_path: Path) -> dict:
             movement_type=MovementType.ENTRY_INVENTORY_ADJUSTMENT,
             quantity=D("80.000"),
             unit="kg",
-            movement_date=today,
+            movement_date=today - timedelta(days=40),  # antes da venda mais antiga
             notes="Entrada de estoque próprio Castanha",
         )
     )
@@ -399,7 +399,7 @@ def _seed_cooperative_scenario(monkeypatch, tmp_path: Path) -> dict:
             movement_type=MovementType.ENTRY_INVENTORY_ADJUSTMENT,
             quantity=D("5.000"),
             unit="L",
-            movement_date=today,
+            movement_date=today - timedelta(days=40),  # antes da venda mais antiga
             notes="Saldo inicial baixo para alerta",
         )
     )

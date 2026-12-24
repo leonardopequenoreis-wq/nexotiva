@@ -174,6 +174,7 @@ _AUDIT_FIELD_LABELS: dict[str, str] = {
     "installment": "Parcela",
     "installment_count": "Número de recebimentos",
     "items_checked": "Produtos conferidos",
+    "counted_product_ids": "Códigos dos produtos contados",
     "kind": "Tipo",
     "ledger_already": "Já registrado em Baixas",
     "legal_name": "Razão social",

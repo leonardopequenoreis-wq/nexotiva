@@ -34,6 +34,7 @@ from coopera.application.dtos import (
 )
 from coopera.application.receiving_contracts import receiving_text
 from coopera.application.session_context import SessionContext
+from coopera.application.stock_on_date import refuse_exit_before_the_goods
 from coopera.application.sync.local_mutation_coordinator import LocalSyncMutationCoordinator
 from coopera.domain.calculations import calculate_line_amount
 from coopera.domain.entities import (
@@ -386,6 +387,10 @@ class SaleService:
                             f"Disponível: {avail_ptbr} {prod.default_unit}, solicitado: {req_ptbr} {prod.default_unit}."
                             f"{extra_notes}"
                         )
+                    refuse_exit_before_the_goods(
+                        self.inventory_repo, s, product_id=prod_id, product_name=prod.name, unit=prod.default_unit,
+                        quantity=total_needed, day=sale_calendar_date(dto.sale_date),
+                    )
 
             # 5. Montar entidade Sale
             # Inc 219 (decisão de 20/12/2026, "Criar a baixa junto"): venda nova paga é gravada como

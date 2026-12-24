@@ -407,7 +407,17 @@ class BooksCheckService:
 
     def _origins(self, session: Session) -> BooksCheckItemDTO:
         problems, _ = self._over_claimed(session)
-        return BooksCheckItemDTO("Origem do produto vendido", len(self._claims(session)[0]), tuple(problems))
+        origins, _proof, items = self._claims(session)
+        void = {
+            row.id for row in _alive(session, PriceFixationModel) if row.status == PriceFixationStatus.CANCELLED.value
+        }
+        problems += [
+            f"Venda {items[row.sale_item_id].sale_id[:8]}: {format_quantity(row.quantity, row.unit)} têm como origem um "
+            "preço fixado que foi cancelado."
+            for row in origins
+            if row.price_fixation_id in void
+        ]
+        return BooksCheckItemDTO("Origem do produto vendido", len(origins), tuple(problems))
 
     def _expected_shares(self, session: Session, skip: set[str]) -> tuple[dict[tuple[str, str], Decimal], set[str]]:
         """Quilos de cada cooperado aceitos e não devolvidos, por item de venda, refeitos desde a primeira entrega.

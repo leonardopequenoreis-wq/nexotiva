@@ -61,7 +61,7 @@ from coopera.infrastructure.database.models import (
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
 from coopera.infrastructure.repositories.inventory_repo import InventoryRepository
 from coopera.infrastructure.repositories.receiving_repo import ReceivingRepository
-from coopera.utils.formatting import format_quantity
+from coopera.utils.formatting import format_date, format_quantity
 
 
 def _today() -> date:
@@ -555,6 +555,17 @@ class ReceivingService:
                 f"Esta entrega não pode ser estornada: o estoque em custódia deste produto "
                 f"({format_quantity(in_stock, row.unit)}) é menor que a entrega "
                 f"({format_quantity(accepted, row.unit)}). Confira as liberações em Estoque → Custódia."
+            )
+        # Etapa 2 do exame (24/12/2026): nem em algum dia passado. A base que já era negativa não piora por isso.
+        lowest, when = InventoryRepository(session=repo.session).lowest_balance_since(
+            row.product_id, row.occurred_on, unit=row.unit, custody_regime="CUSTODY", session=repo.session
+        )
+        if 0 <= lowest < accepted:
+            raise ValidationError(
+                f"Esta entrega não pode ser estornada: em {format_date(when)} só havia "
+                f"{format_quantity(lowest, row.unit)} em custódia, e ela é de {format_quantity(accepted, row.unit)}. "
+                "Uma liberação daquela época depende dela. Revogue a liberação em Estoque → Custódia, estorne a "
+                "entrega e libere de novo com a data certa."
             )
 
     @staticmethod

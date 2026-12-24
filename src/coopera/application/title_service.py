@@ -22,6 +22,7 @@ from coopera.application.dtos import (
     ProjectedCashFlowDTO,
     SaleReceivableDTO,
 )
+from coopera.application.origin_rules import refuse_if_price_was_sold
 from coopera.application.session_context import SessionContext
 from coopera.application.sync.local_mutation_coordinator import LocalSyncMutationCoordinator
 from coopera.domain.entities import FinancialCategory, FinancialTransaction, utc_now
@@ -879,6 +880,14 @@ class TitleService:
                     raise ValidationError(
                         "Não é possível cancelar um título que já possui baixa registrada. Estorne as baixas primeiro."
                     )
+                fixations = s.execute(
+                    select(PriceFixationModel).where(
+                        PriceFixationModel.payable_title_id == title.id,
+                        PriceFixationModel.status == PriceFixationStatus.CONFIRMED.value,
+                        PriceFixationModel.deleted_at.is_(None),
+                    )
+                ).scalars().all()
+                refuse_if_price_was_sold(s, fixations, subject="Este título não pode ser cancelado")
 
                 title.status = TitleStatus.CANCELLED.value
                 title.notes = f"{title.notes} | Cancelado: {clean_reason}" if title.notes else f"Cancelado: {clean_reason}"
@@ -900,13 +909,7 @@ class TitleService:
                 )
                 self._release_contribution(s, title, clean_reason, operator_name, operator_id)
                 # E3 (22/12/2026): sem a dívida, o preço fixado que a gerou também deixa de valer.
-                for fixation in s.execute(
-                    select(PriceFixationModel).where(
-                        PriceFixationModel.payable_title_id == title.id,
-                        PriceFixationModel.status == PriceFixationStatus.CONFIRMED.value,
-                        PriceFixationModel.deleted_at.is_(None),
-                    )
-                ).scalars():
+                for fixation in fixations:
                     fixation.status = PriceFixationStatus.CANCELLED.value
                     fixation.notes = f"Título cancelado: {clean_reason}"
                     fixation.updated_at = title.updated_at

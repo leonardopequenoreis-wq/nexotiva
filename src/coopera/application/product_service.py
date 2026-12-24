@@ -109,7 +109,7 @@ class ProductService:
                 and self.product_repo.has_operational_history(product.id)
             ):
                 raise ValidationError(
-                    "Não é possível alterar a unidade padrão de um produto que já possui histórico operacional. "
+                    "Não é possível alterar a unidade padrão de um produto que já possui histórico operacional, como estoque, contrato ou custo. "
                     "Cadastre um novo produto para trabalhar com outra unidade."
                 )
 

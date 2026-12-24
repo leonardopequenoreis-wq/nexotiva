@@ -11,6 +11,11 @@ Este arquivo resume, para quem usa o Nexotiva, o que muda em cada versão e o qu
 - Correção: uma estação com cópias protegidas por frase-senha consegue voltar à sincronização. Antes, a cópia de segurança obrigatória era dada como corrompida.
 - Correção: uma cópia danificada não conta mais como "em dia". O programa lê a mais nova até o fim; se estiver estragada, vale a anterior, e a cópia automática é refeita.
 - Correção: um pacote que não pôde ser gravado não conta mais como enviado.
+- Correção: uma venda, perda, entrega ou liberação com data antiga é recusada quando não havia produto naquele dia, ou quando faltaria produto em algum dia depois. A mensagem mostra o dia e pede para registrar antes a entrada que falta. Antes, só o saldo de hoje era conferido. Venda cancelada e liberação revogada deixam de contar desde o dia em que foram feitas, para poderem ser lançadas de novo com a data certa. O estorno de uma entrega de cooperado segue a mesma regra na custódia.
+- Correção: lançar uma **Contagem Física** antiga depois de outra mais nova do mesmo produto não desconta mais a mesma falta duas vezes: a antiga é recusada. Também é recusada a contagem de um dia em que valia uma venda depois cancelada. As contagens sem diferença feitas antes desta versão, ou em outra estação, não entram nessa verificação.
+- Correção: a entrega de uma venda não gasta mais a reserva de outro comprador. A lista mostra só as reservas daquele produto que são do comprador da venda ou de ninguém, com o nome e o prazo.
+- Correção: um preço fixado que já é origem de uma venda não pode mais ser cancelado, nem pelo título. A mensagem diz qual é a venda e o que desfazer antes: retirar a origem ou, se já houve entrega, cancelar a venda. **Conferir Números** passa a apontar os casos antigos.
+- Correção: a unidade de um produto não muda mais depois que ele entra num contrato, compromisso, coleta ou custo.
 - O código passa a ser publicado no repositório público `nexotiva`, com análise estática pelo CodeQL e avaliação contínua pelo OpenSSF Scorecard.
 - O projeto recebeu o selo **passing** do [OpenSSF Best Practices](https://www.bestpractices.dev/projects/18466), mostrado no README.
 - O Ruff passa a verificar também regras de segurança, datas sem fuso, tratamento de exceções e código morto, além do estilo.

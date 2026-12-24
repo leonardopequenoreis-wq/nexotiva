@@ -72,9 +72,10 @@ class _Shop(_Coop):
             **({"defer_stock_exit": True} if later else {}),
         )
 
-    def stock_up(self, product, quantity):
-        self.deliver(product, quantity)
-        self.release(product, quantity)
+    def stock_up(self, product, quantity, day=date(2026, 1, 1)):
+        """O padrão é antes de toda venda destes testes: não se vende o que ainda não chegou (L-05)."""
+        self.deliver(product, quantity, day)
+        self.release(product, quantity, day)
 
     def month(self, product, period):
         start = period[0].replace(day=1)
@@ -181,12 +182,11 @@ def _margins(coop, product, *periods):
 def test_each_harvest_is_charged_once(coop, january, february):
     """Colheu e vendeu tudo em cada mês: cada mês desconta o seu custo, nem mais nem menos (juiz, casos A e B)."""
     product = coop.product("Cacau")
-    coop.stock_up(product, "200")
     for (day, _), cost in ((JAN, january), (FEB, february)):
+        coop.stock_up(product, "100", day)
         coop.harvest_on(product, "100", day)
         coop.cost_on(product, cost, day)
         coop.sell_on(product, "100", "20", day)
-    # A entrega no armazém tem a data de hoje; até lá vale a colheita.
     assert _margins(coop, product, JAN, FEB) == [(D(january), 0), (D(february), 0)]
     assert coop.indicator(product).cost_of_sold == D(january) + D(february)
 

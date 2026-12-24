@@ -368,13 +368,17 @@ def test_a_price_fixed_on_the_delivery_needs_released_goods(shop):
         shop.revoke(release)
 
 
-def test_cancelling_the_price_does_not_change_who_owned_the_goods(shop):
+def test_correcting_the_price_does_not_change_who_owned_the_goods(shop):
+    """S-11 (24/12/2026): o preço usado numa venda só cai depois de retirar a origem, e ela é informada de novo."""
     release = shop.released("10")
     fixation = shop.fix("10", release=release, title=True)
     sale = shop.later_sale("10")
-    shop.inform(sale, "10", fixation=fixation)
+    origin = shop.inform(sale, "10", fixation=fixation)
+    with pytest.raises(ValidationError, match="Retirar Origem"):
+        shop.svcs.title_service.cancel_title(fixation.payable_title_id, reason="preço errado")
+    shop.svcs.automatic_contribution_service.withdraw_sale_item_origin(origin.id, reason="preço errado")
     shop.svcs.title_service.cancel_title(fixation.payable_title_id, reason="preço errado")
-    shop.fix("10", release=release)
+    shop.inform(sale, "10", fixation=shop.fix("10", release=release))
     with pytest.raises(ValidationError, match="Retirar Origem"):
         shop.revoke(release)
     shop.event(sale, DELIVERY, "10", accepted="10")
