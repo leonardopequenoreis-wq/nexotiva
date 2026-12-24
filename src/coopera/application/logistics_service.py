@@ -198,7 +198,7 @@ class LogisticsService:
         SessionContext.require_any_permission(
             Permission.PRODUCTION_WRITE, Permission.INVENTORY_WRITE, Permission.SALES_WRITE
         )
-        qty = parse_quantity(dto.planned_quantity)
+        qty = parse_quantity(dto.planned_quantity, exact=True)
         if qty <= ZERO_QTY:
             raise ValidationError("O volume previsto na programação deve ser maior que zero.")
         unit = (dto.unit or "").strip()[:30]
@@ -279,7 +279,7 @@ class LogisticsService:
         SessionContext.require_any_permission(
             Permission.PRODUCTION_WRITE, Permission.INVENTORY_WRITE, Permission.SALES_WRITE
         )
-        qty = parse_quantity(actual_quantity)
+        qty = parse_quantity(actual_quantity, exact=True)
         if qty < ZERO_QTY:
             raise ValidationError("A quantidade efetiva não pode ser negativa.")
 

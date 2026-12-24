@@ -219,12 +219,12 @@ class ContractSupplyService:
                     prod = s.get(ProductModel, it.product_id)
                     if prod is None or prod.deleted_at is not None:
                         raise EntityNotFoundError("Produto não encontrado para item do contrato.")
-                    qty = parse_quantity(it.committed_quantity)
+                    qty = parse_quantity(it.committed_quantity, exact=True)
                     if qty <= ZERO_QTY:
                         raise ValidationError("A quantidade contratada deve ser maior que zero.")
                     agreed = None
                     if it.agreed_unit_price is not None:
-                        agreed = parse_decimal(it.agreed_unit_price)
+                        agreed = parse_decimal(it.agreed_unit_price, exact=True)
                         if agreed < Decimal("0.00"):
                             raise ValidationError("O preço unitário acordado não pode ser negativo.")
                     unit = (it.unit or prod.default_unit or "un.").strip()[:30]
@@ -282,7 +282,7 @@ class ContractSupplyService:
     ) -> CommercialContractDTO:
         """Registra entrega parcial/total cumprida para um item de contrato (sem baixar estoque duas vezes)."""
         SessionContext.require_permission(Permission.SALES_WRITE)
-        qty = parse_quantity(delivered_quantity)
+        qty = parse_quantity(delivered_quantity, exact=True)
         if qty <= ZERO_QTY:
             raise ValidationError("A quantidade entregue no contrato deve ser maior que zero.")
 
@@ -408,7 +408,7 @@ class ContractSupplyService:
     ) -> MemberSupplyCommitmentDTO:
         """Registra oferta/previsão de entrega de um cooperado (F29)."""
         SessionContext.require_any_permission(Permission.SALES_WRITE, Permission.PRODUCTION_WRITE)
-        qty = parse_quantity(dto.expected_quantity)
+        qty = parse_quantity(dto.expected_quantity, exact=True)
         if qty <= ZERO_QTY:
             raise ValidationError("A quantidade prevista pelo cooperado deve ser maior que zero.")
         try:

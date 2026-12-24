@@ -96,7 +96,7 @@ def test_row_limit_is_ten_thousand_entries():
 
 def test_ofx_with_more_entries_than_the_limit_is_refused(monkeypatch):
     monkeypatch.setattr(bank, "MAX_STATEMENT_ROWS", 3)
-    assert len(bank.parse_ofx_content(HEADER + "".join(_sgml_block(i) for i in range(3)))) == 3
+    assert len(bank.parse_ofx_content(HEADER + "".join(_sgml_block(i) for i in range(3)) + "</OFX>")) == 3
     with pytest.raises(ValidationError, match="lançamentos demais"):
         bank.parse_ofx_content(HEADER + "".join(_sgml_block(i) for i in range(4)))
 

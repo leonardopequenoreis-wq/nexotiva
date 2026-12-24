@@ -43,6 +43,13 @@ def holding_stock(today: date) -> tuple[ColumnElement[bool], ...]:
     )
 
 
+def _shown_day() -> ColumnElement[date]:
+    """O dia do movimento que a tela mostra: a data própria ou, no registro anterior à versão 010 do banco, o
+    dia local em que foi gravado. Toda conta "até tal dia" usa esta regra (E8B-07)."""
+    move = InventoryMovementModel
+    return func.coalesce(move.movement_date, func.date(move.created_at, "localtime"))
+
+
 class InventoryRepository(BaseRepository):
     """Repositório para registro e consulta do livro razão Kardex de estoque físico."""
 
@@ -190,10 +197,7 @@ class InventoryRepository(BaseRepository):
                 stmt = stmt.where(creation_test)
 
         # Pela data que a tela mostra; a hora do registro só desempata movimentos do mesmo dia.
-        shown_date = func.coalesce(
-            InventoryMovementModel.movement_date, func.date(InventoryMovementModel.created_at, "localtime")
-        )
-        stmt = stmt.order_by(shown_date.desc(), InventoryMovementModel.created_at.desc())
+        stmt = stmt.order_by(_shown_day().desc(), InventoryMovementModel.created_at.desc())
         models = sess.execute(stmt).scalars().all()
         return [self._to_domain(m) for m in models]
 
@@ -243,8 +247,8 @@ class InventoryRepository(BaseRepository):
             stmt_entries = stmt_entries.where(InventoryMovementModel.custody_regime == custody_regime)
             stmt_exits = stmt_exits.where(InventoryMovementModel.custody_regime == custody_regime)
         if until is not None:
-            stmt_entries = stmt_entries.where(InventoryMovementModel.movement_date <= until)
-            stmt_exits = stmt_exits.where(InventoryMovementModel.movement_date <= until)
+            stmt_entries = stmt_entries.where(_shown_day() <= until)
+            stmt_exits = stmt_exits.where(_shown_day() <= until)
 
         if unit is not None:
             unknown_stmt = select(InventoryMovementModel.id).where(
@@ -268,6 +272,22 @@ class InventoryRepository(BaseRepository):
         exits = Decimal(str(total_exits)) if total_exits is not None else Decimal("0.000")
         return (entries - exits).quantize(Decimal("0.001"))
 
+    def own_balances(self, until: date) -> dict[str, Decimal]:
+        """Saldo próprio no fim do dia ``until`` de cada produto com movimento, na unidade do cadastro."""
+        move = InventoryMovementModel
+        unknown_exit = (
+            select(move.id)
+            .join(ProductModel, ProductModel.id == move.product_id)
+            .where(
+                ProductModel.is_active.is_(True), ProductModel.deleted_at.is_(None), move.deleted_at.is_(None),
+                move.movement_type.in_(_EXIT_TYPES), move.unit.is_(None), move.custody_regime == "OWN",
+            )
+        )
+        if self.session.scalar(unknown_exit.limit(1)) is not None:
+            raise ValidationError("Confirme a unidade das saídas legadas antes de movimentar o saldo deste produto.")
+        totals = self.get_entries_and_exits_by_product(match_catalog_unit=True, custody_regime="OWN", until=until)
+        return {product_id: entries - exits for product_id, (entries, exits) in totals.items()}
+
     def get_entries_and_exits_by_product(
         self,
         product_id: str | None = None,
@@ -275,8 +295,9 @@ class InventoryRepository(BaseRepository):
         *,
         match_catalog_unit: bool = False,
         custody_regime: str | None = None,
+        until: date | None = None,
     ) -> dict[str, tuple[Decimal, Decimal]]:
-        """Retorna {product_id: (total_entradas, total_saidas)} em uma única consulta SQL agregada."""
+        """Retorna {product_id: (total_entradas, total_saidas)}, hoje ou no fim do dia ``until``, numa só consulta."""
         sess = self._get_session(session)
         if not match_catalog_unit:
             self._assert_scalar_units(sess, product_id)
@@ -293,6 +314,8 @@ class InventoryRepository(BaseRepository):
             stmt = stmt.where(InventoryMovementModel.product_id == product_id)
         if custody_regime is not None:
             stmt = stmt.where(InventoryMovementModel.custody_regime == custody_regime)
+        if until is not None:
+            stmt = stmt.where(_shown_day() <= until)
         if match_catalog_unit:
             stmt = stmt.join(ProductModel, ProductModel.id == InventoryMovementModel.product_id).where(
                 func.lower(func.trim(InventoryMovementModel.unit))

@@ -80,7 +80,7 @@ class StockReservationService:
         cmd_id = (dto.command_id or "").strip()
         if not cmd_id:
             raise ValidationError("O identificador do comando de reserva é obrigatório.")
-        qty = parse_quantity(dto.quantity)
+        qty = parse_quantity(dto.quantity, exact=True)
         if qty <= ZERO_QTY:
             raise ValidationError("A quantidade reservada deve ser maior que zero.")
         if dto.expires_on is not None and dto.expires_on < date.today():
@@ -101,10 +101,16 @@ class StockReservationService:
                     )
                 ).scalar_one_or_none()
                 if prior is not None:
-                    if (
-                        prior.product_id != dto.product_id
-                        or Decimal(str(prior.quantity)).quantize(Decimal("0.001")) != qty
-                    ):
+                    asked = (
+                        dto.product_id, qty, (dto.unit or prior.unit).strip().lower(),
+                        (dto.reference_type or "SALE_ORDER").strip(), dto.reference_id, dto.buyer_id,
+                        dto.expires_on, (dto.notes or "").strip() or None,
+                    )
+                    saved = (
+                        prior.product_id, Decimal(str(prior.quantity)).quantize(Decimal("0.001")), prior.unit.lower(),
+                        prior.reference_type, prior.reference_id, prior.buyer_id, prior.expires_on, prior.notes,
+                    )
+                    if asked != saved:  # E8B-05: também o prazo, o comprador e a observação
                         raise ValidationError("O identificador da reserva já foi utilizado com outros dados.")
                     return self._to_dto(prior)
 

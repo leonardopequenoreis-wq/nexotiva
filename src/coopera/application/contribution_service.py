@@ -221,7 +221,7 @@ class ContributionService:
         modality = (dto.applicable_modality or "").strip().upper()
         if modality not in VALID_POLICY_MODALITIES:
             raise ValidationError("Modalidade aplicável inválida para a política de contribuição.")
-        rate = parse_percent(dto.rate_percent)
+        rate = parse_percent(dto.rate_percent, exact=True)
         if rate < ZERO or rate > HUNDRED:
             raise ValidationError("O percentual de contribuição deve estar entre 0,00% e 100,00%.")
         if type(dto.effective_from) is not date:
@@ -363,7 +363,7 @@ class ContributionService:
         cmd_id = (command_id or "").strip()
         if not cmd_id:
             raise ValidationError("O identificador do comando de apuração é obrigatório.")
-        base = parse_decimal(base_amount)
+        base = parse_decimal(base_amount, exact=True)
         if base < ZERO:
             raise ValidationError("A base de cálculo da contribuição não pode ser negativa.")
         if type(operation_date) is not date:

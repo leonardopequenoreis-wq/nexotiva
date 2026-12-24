@@ -175,11 +175,13 @@ def _parse_numeric_decimal(
     quant: Decimal,
     label: str,
     invalid: str = "inválido",
+    exact: bool = False,
 ) -> Decimal:
     """Converte para ``Decimal`` na escala do campo.
 
     Texto passa por ``_read_typed_number`` (recusa casa a mais). ``Decimal``, ``int`` e ``float``
-    vêm de conta interna e são arredondados com ROUND_HALF_UP.
+    de conta interna são arredondados com ROUND_HALF_UP; com ``exact=True``, para o que uma pessoa
+    informou, a casa a mais também é recusada nesses tipos (E8B-09).
     """
     if isinstance(value, Decimal):
         dec = value
@@ -193,27 +195,32 @@ def _parse_numeric_decimal(
     if not dec.is_finite():
         raise ValueError(f"{label} {invalid}: informe um número finito.")
     try:
-        return dec.quantize(quant, rounding=ROUND_HALF_UP)
+        rounded = dec.quantize(quant, rounding=ROUND_HALF_UP)
     except InvalidOperation as err:
         raise ValueError(f"{label} {invalid}: o número excede o limite máximo suportado.") from err
+    if exact and rounded != dec:
+        places = -int(quant.as_tuple().exponent)
+        raise ValueError(f"{label} {invalid}: use no máximo {places} casas depois da vírgula.")
+    return rounded
 
 
 _MAX_MONETARY_AMOUNT = Decimal("9999999999.99")
 _MAX_QUANTITY_AMOUNT = Decimal("999999999.999")
 
 
-def parse_decimal(value: str | float | Decimal) -> Decimal:
+def parse_decimal(value: str | float | Decimal, *, exact: bool = False) -> Decimal:
     """Converte com segurança valores para Decimal monetário com 2 casas decimais.
 
     Suporta notação pt-BR com separador de milhar (ex.: 'R$ 2.000', '1.250,50')
     e respeita o teto de Numeric(12, 2) (9.999.999.999,99). Texto com mais de 2 casas é recusado;
-    ``Decimal`` calculado internamente é arredondado (ROUND_HALF_UP).
+    ``Decimal`` calculado internamente é arredondado (ROUND_HALF_UP), a menos que ``exact=True``.
     Lança ValueError se a conversão for inválida ou exceder o limite suportado.
     """
     dec = _parse_numeric_decimal(
         value,
         quant=Decimal("0.01"),
         label="Valor monetário",
+        exact=exact,
     )
     if abs(dec) > _MAX_MONETARY_AMOUNT:
         raise ValueError(
@@ -222,18 +229,18 @@ def parse_decimal(value: str | float | Decimal) -> Decimal:
     return dec
 
 
-def parse_percent(value: str | float | Decimal) -> Decimal:
+def parse_percent(value: str | float | Decimal, *, exact: bool = False) -> Decimal:
     """Converte um percentual (alíquota, umidade, impureza) para Decimal com 2 casas decimais.
 
     Mesma leitura pt-BR de ``parse_decimal``; muda só o nome do campo na mensagem de erro.
     A faixa válida (ex.: 0 a 100) é conferida por quem chama.
     """
     return _parse_numeric_decimal(
-        value, quant=Decimal("0.01"), label="Percentual"
+        value, quant=Decimal("0.01"), label="Percentual", exact=exact
     )
 
 
-def parse_quantity(value: str | float | Decimal) -> Decimal:
+def parse_quantity(value: str | float | Decimal, *, exact: bool = False) -> Decimal:
     """Converte com segurança quantidades físicas para Decimal com 3 casas decimais.
 
     Segue a mesma convenção pt-BR de ``parse_decimal`` para separadores de milhar
@@ -247,6 +254,7 @@ def parse_quantity(value: str | float | Decimal) -> Decimal:
         quant=Decimal("0.001"),
         label="Quantidade",
         invalid="inválida",
+        exact=exact,
     )
     if abs(dec) > _MAX_QUANTITY_AMOUNT:
         raise ValueError(

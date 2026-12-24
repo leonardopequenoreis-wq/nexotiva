@@ -105,19 +105,19 @@ class QualityInspectionService:
 
         moisture = None
         if dto.moisture_pct is not None:
-            moisture = parse_percent(dto.moisture_pct)
+            moisture = parse_percent(dto.moisture_pct, exact=True)
             if moisture < ZERO or moisture > HUNDRED:
                 raise ValidationError("A umidade (%) deve estar entre 0,00 e 100,00.")
 
         impurity = None
         if dto.impurity_pct is not None:
-            impurity = parse_percent(dto.impurity_pct)
+            impurity = parse_percent(dto.impurity_pct, exact=True)
             if impurity < ZERO or impurity > HUNDRED:
                 raise ValidationError("A impureza (%) deve estar entre 0,00 e 100,00.")
 
         sample_qty = None
         if dto.sample_quantity is not None:
-            sample_qty = parse_quantity(dto.sample_quantity)
+            sample_qty = parse_quantity(dto.sample_quantity, exact=True)
             if sample_qty <= Decimal("0.000"):
                 raise ValidationError("A quantidade de amostra deve ser maior que zero.")
 

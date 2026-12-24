@@ -350,7 +350,7 @@ class AutomaticContributionService:
         SessionContext.require_any_permission(Permission.SALES_READ, Permission.FINANCE_READ)
         if type(operation_date) is not date:
             raise ValidationError("Informe uma data válida para a previsão.")
-        base = parse_decimal(base_amount)
+        base = parse_decimal(base_amount, exact=True)
         with self._create_session() as s:
             state, policy = resolve_policy_in_session(s, modality, operation_date)
         rate = policy.rate_percent if policy is not None else None
@@ -396,7 +396,7 @@ class AutomaticContributionService:
         if not cmd_id:
             raise ValidationError("O identificador do comando de origem é obrigatório.")
         try:
-            qty = parse_quantity(quantity)
+            qty = parse_quantity(quantity, exact=True)
         except ValueError as exc:
             raise ValidationError("Informe uma quantidade válida para a origem.") from exc
         if qty <= ZERO_QTY:
@@ -689,7 +689,7 @@ class AutomaticContributionService:
         if value is None:
             return None
         try:
-            price = parse_decimal(value)
+            price = parse_decimal(value, exact=True)
         except ValueError as exc:
             raise ValidationError("Informe um preço válido.") from exc
         if price <= ZERO:
@@ -711,8 +711,8 @@ class AutomaticContributionService:
             raise ValidationError("O identificador do comando da entrega é obrigatório.")
         check_money_date(dto.delivery_date, date.today(), what="da entrega")
         try:
-            delivered = parse_quantity(dto.delivered_quantity)
-            accepted = parse_quantity(dto.accepted_quantity)
+            delivered = parse_quantity(dto.delivered_quantity, exact=True)
+            accepted = parse_quantity(dto.accepted_quantity, exact=True)
         except ValueError as exc:
             raise ValidationError("Informe quantidades válidas para a entrega.") from exc
         if delivered <= ZERO_QTY:

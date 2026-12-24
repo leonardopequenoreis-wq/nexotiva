@@ -206,6 +206,9 @@ def test_stock_reservation_blocks_oversell_and_revocation_until_released(db_sess
             command_id=cmd_res,
             product_id=product.id,
             quantity=Decimal("40.000"),
+            buyer_id=buyer.id,
+            reference_type="PNAE_CONTRACT",
+            notes="Reserva chamada pública",
         )
     ).id == res.id
 

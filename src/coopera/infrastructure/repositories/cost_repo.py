@@ -142,8 +142,12 @@ class ProductionCostRepository(BaseRepository):
 
     def payment_use(self, tx_id: str, *, exclude_cost_id: str) -> tuple[str, Decimal, Decimal] | None:
         """Tipo e valor do lançamento de caixa, e quanto dele os outros custos já usam."""
-        tx = self.session.get(FinancialTransactionModel, tx_id)
-        if tx is None or tx.deleted_at is not None:
+        tx = self.session.execute(  # colunas, não o objeto: a sessão guarda objetos lidos antes
+            select(FinancialTransactionModel.transaction_type, FinancialTransactionModel.amount).where(
+                FinancialTransactionModel.id == tx_id, FinancialTransactionModel.deleted_at.is_(None)
+            )
+        ).first()
+        if tx is None:
             return None
         used = self.session.scalars(
             select(ProductionCostModel.amount).where(
@@ -156,7 +160,7 @@ class ProductionCostRepository(BaseRepository):
 
     def get_by_id(self, cost_id: str) -> ProductionCost | None:
         """Retorna um custo pelo ID (ignora soft-deleted)."""
-        stmt = select(ProductionCostModel).where(
+        stmt = select(ProductionCostModel).execution_options(populate_existing=True).where(
             ProductionCostModel.id == cost_id,
             ProductionCostModel.deleted_at.is_(None),
         )
