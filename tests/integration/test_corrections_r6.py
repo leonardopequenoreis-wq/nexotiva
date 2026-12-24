@@ -322,7 +322,7 @@ def test_harvest_screen_corrects_and_annuls(coop, boxes, monkeypatch):
         dialog.quantity_input.setText("90")
         dialog.save_btn.click()
         assert dialog.result() == 0
-        assert boxes.pop() == "Escreva o motivo da correção."
+        assert boxes.pop() == "Escreva o motivo da correção. Use pelo menos 3 letras."
         dialog.reason_input.setText("Um zero a mais")
         dialog.save_btn.click()
         return dialog.result()

@@ -25,7 +25,11 @@ from coopera.application.inventory_service import InventoryService
 from coopera.application.save_watch import SaveWatch
 from coopera.domain.exceptions import CooperaDomainError
 from coopera.presentation.components.responsive_layout import install_responsive_dialog_fit
-from coopera.presentation.components.screen_feedback import report_failure
+from coopera.presentation.components.screen_feedback import (
+    reads_screen,
+    refresh_after_save,
+    report_failure,
+)
 from coopera.presentation.components.table_utils import (
     configure_responsive_table,
     finalize_table_display,
@@ -129,6 +133,16 @@ class LegacyUnitDialog(QDialog):
         self.table.clearSelection()
         self._selection_changed()
 
+    def clear_unread(self) -> None:
+        """Leitura que falhou: sem lista antiga na tela, não há como confirmar um produto pela contagem velha."""
+        self.pending = []
+        self.table.setRowCount(0)
+        self._selection_changed()
+
+    @reads_screen
+    def reload(self) -> None:
+        self.load()
+
     def _selected(self) -> LegacyUnitPendingDTO | None:
         rows = self.table.selectionModel().selectedRows()
         return self.pending[rows[0].row()] if rows else None
@@ -174,7 +188,7 @@ class LegacyUnitDialog(QDialog):
             )
         except CooperaDomainError as exc:
             QMessageBox.warning(self, self.windowTitle(), str(exc))
-            self.load()
+            self.reload()
             return
         except Exception:
             report_failure(self, watch)
@@ -185,7 +199,7 @@ class LegacyUnitDialog(QDialog):
             self.windowTitle(),
             self.regularized_text(count, item.product_name, self.unit.currentData()),
         )
-        self.load()
+        refresh_after_save(self, self.reload)
 
     @staticmethod
     def regularized_text(count: int, product_name: str, unit: str) -> str:

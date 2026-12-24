@@ -218,6 +218,7 @@ _AUDIT_FIELD_LABELS: dict[str, str] = {
     "schema_version": "Versão do banco",
     "sequence": "Sequência",
     "skipped_duplicates": "Repetidos ignorados",
+    "request_digest": "Código de conferência",
     "source_filename": "Arquivo",
     "source_format": "Formato",
     "state": "UF",
@@ -363,10 +364,15 @@ def _format_audit_value(key: str, value: object) -> str:
         if re.fullmatch(r"-?\d+\.\d+", text) and "version" not in key:
             return _format_audit_number(key, Decimal(text))
         return text
+    if isinstance(value, int) and abs(value) >= 10_000:  # abaixo disso pode ser um ano
+        return f"{value:,}".replace(",", ".")
+    if isinstance(value, float) and "version" not in key:
+        return _format_audit_number(key, Decimal(str(value)))
     if isinstance(value, list):
         if not value:
             return "Nenhum"
-        return ", ".join(_format_audit_value(key, item) for item in value[:5])
+        shown = ", ".join(_format_audit_value(key, item) for item in value[:5])
+        return f"{shown} e mais {len(value) - 5}" if len(value) > 5 else shown
     if isinstance(value, dict) and set(value) == {"before", "after"}:
         return f"antes {_format_audit_value(key, value['before'])}, agora {_format_audit_value(key, value['after'])}"
     if isinstance(value, dict):

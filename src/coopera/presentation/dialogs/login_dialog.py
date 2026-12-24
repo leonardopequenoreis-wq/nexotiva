@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+import logging
+
 from PySide6.QtCore import QEventLoop, Qt, QTimer
 from PySide6.QtWidgets import (
     QDialog,
@@ -21,10 +23,15 @@ from coopera.application.session_context import SessionContext
 from coopera.config import config
 from coopera.domain.exceptions import AccountLockedError, InvalidCredentialsError
 from coopera.presentation.components.brand_logo import BrandLogo
-from coopera.presentation.components.password_visibility import create_show_password_checkbox
+from coopera.presentation.components.password_visibility import (
+    create_show_password_checkbox,
+    forget_passwords,
+)
 from coopera.presentation.components.responsive_layout import make_dialog_scrollable
 from coopera.presentation.dialogs.force_change_password_dialog import ForceChangePasswordDialog
 from coopera.presentation.styles.tokens import ACTIVE_THEME
+
+logger = logging.getLogger(__name__)
 
 
 class LoginDialog(QDialog):
@@ -95,6 +102,7 @@ class LoginDialog(QDialog):
         form_layout.addWidget(lbl_pass)
         form_layout.addWidget(self.input_password)
 
+        self.finished.connect(lambda _code: forget_passwords(self))
         self.chk_show_password = create_show_password_checkbox(
             self,
             [self.input_password],
@@ -227,6 +235,7 @@ class LoginDialog(QDialog):
             )
             self.input_password.setFocus()  # a espera desligou os campos e tirou o foco
         except Exception:
+            logger.exception("Falha inesperada no login.")
             SessionContext.clear()
             self.authenticated_user = None
             QMessageBox.critical(

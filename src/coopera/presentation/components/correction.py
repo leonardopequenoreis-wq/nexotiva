@@ -3,9 +3,19 @@
 
 """Pedido de motivo ao corrigir ou anular um lançamento (C7, 22/12/2026)."""
 
-from PySide6.QtWidgets import QInputDialog, QLineEdit, QWidget
+from PySide6.QtWidgets import QDialogButtonBox, QInputDialog, QLineEdit, QWidget
+
+from coopera.application.corrections import MIN_REASON_LENGTH
 
 REASON_PLACEHOLDER = "Ex.: digitei 900 em vez de 90"
+
+
+REASON_MISSING = f"Escreva o motivo da correção. Use pelo menos {MIN_REASON_LENGTH} letras."
+
+
+def reason_is_missing(text: str) -> bool:
+    """A mesma regra do serviço, conferida antes de fechar o formulário (J-E16)."""
+    return len(text.strip()) < MIN_REASON_LENGTH
 
 
 def reason_field() -> QLineEdit:
@@ -32,8 +42,14 @@ def ask_reason(parent: QWidget, title: str, explanation: str, *, action: str) ->
     """Explica o que vai acontecer e pede o motivo. ``None`` quando a pessoa desiste."""
     dialog = QInputDialog(parent)
     dialog.setWindowTitle(title)
-    dialog.setLabelText(f"{explanation}\n\nMotivo:")
+    dialog.setLabelText(f"{explanation}\n\nMotivo (pelo menos {MIN_REASON_LENGTH} letras):")
     # "Cancelar" ao lado de "anular" confunde: os botões dizem o que cada um faz.
     dialog.setOkButtonText(action)
     dialog.setCancelButtonText("Voltar")
+    # O botão só acende com um motivo que o serviço aceita: antes a janela fechava e o texto se perdia.
+    box = dialog.findChild(QDialogButtonBox)
+    confirm = box.button(QDialogButtonBox.StandardButton.Ok) if box is not None else None
+    if confirm is not None:
+        confirm.setEnabled(False)
+        dialog.textValueChanged.connect(lambda text: confirm.setEnabled(not reason_is_missing(text)))
     return dialog.textValue().strip() if dialog.exec() else None

@@ -64,6 +64,8 @@ class InventoryDialog(QDialog):
         # Tipo de Movimento
         self.type_combo = QComboBox()
         self.type_combo.setAccessibleName("Tipo de Operação de Estoque")
+        # Sem tipo escolhido de antemão: um Enter na quantidade gravava "Perda" sem querer (J-E18).
+        self.type_combo.addItem("Selecione o tipo de operação", None)
         for m_type, label in MOVEMENT_OPTIONS:
             self.type_combo.addItem(label, m_type)
         form_layout.addRow("Tipo de Operação *:", self.type_combo)
@@ -144,6 +146,11 @@ class InventoryDialog(QDialog):
     def _on_save(self) -> None:
         if not self.prod_combo.currentData():
             QMessageBox.warning(self, "Aviso", "Selecione um produto.")
+            return
+
+        if self.type_combo.currentData() is None:
+            QMessageBox.warning(self, "Aviso", "Selecione o tipo de operação: perda, ajuste ou entrada.")
+            self.type_combo.setFocus()
             return
 
         try:

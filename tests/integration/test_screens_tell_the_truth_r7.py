@@ -161,7 +161,9 @@ def _buyer(ui):
 
 def _user(ui):
     dto = d.UserCreateDTO(username="novo", full_name="Nova Pessoa", password="senha-segura-12345", role=UserRole.CONSULTA)
-    form = _form(ui, users_view, "UserFormDialog", result_create_dto=dto)
+    form = _form(
+        ui, users_view, "UserFormDialog", result_create_dto=dto, findChildren=lambda _t: [], deleteLater=lambda: None
+    )
     return "users", form, ui.window.view_users._create_user, m.UserModel
 
 

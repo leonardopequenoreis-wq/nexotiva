@@ -55,6 +55,8 @@ def make_table(name: str, headers: list[str]) -> QTableWidget:
     configure_responsive_table(table, dict.fromkeys(range(len(headers)), 120), stretch_col=0)
     return table
 
+_DETAIL_TITLE = "Lançamentos de origem"
+
 
 class ManagementView(QWidget):
     def __init__(self, service: ManagementService, parent=None):
@@ -129,7 +131,7 @@ class ManagementView(QWidget):
         filters.addWidget(self.kind)
         filters.addWidget(self.clear_month)
         content.addLayout(filters)
-        self.detail_label = QLabel("Lançamentos de origem")
+        self.detail_label = QLabel(_DETAIL_TITLE)
         content.addWidget(self.detail_label)
         self.details = make_table(
             "Lançamentos que compõem os indicadores",
@@ -238,6 +240,7 @@ class ManagementView(QWidget):
         self.filtered = []
         self.status.clear()
         self.summary.clear()
+        self.detail_label.setText(_DETAIL_TITLE)
         self.chart.set_points(())
         for table in (self.months, self.ranking, self.details):
             table.setRowCount(0)

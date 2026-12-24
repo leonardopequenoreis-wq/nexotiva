@@ -25,7 +25,11 @@ from coopera.application.dtos import (
     ProductionCostUpdateDTO,
 )
 from coopera.domain.value_objects import AllocationMethod, CostCategory
-from coopera.presentation.components.correction import reason_field
+from coopera.presentation.components.correction import (
+    REASON_MISSING,
+    reason_field,
+    reason_is_missing,
+)
 from coopera.presentation.components.date_field import DateField, dates_are_valid
 from coopera.presentation.components.responsive_layout import make_dialog_scrollable
 from coopera.presentation.components.searchable_combo import (
@@ -276,8 +280,8 @@ class CostDialog(QDialog):
             return
         cost_date = self.date_input.date().toPython()
 
-        if self._editing and not self.reason_input.text().strip():
-            QMessageBox.warning(self, "Campo obrigatório", "Escreva o motivo da correção.")
+        if self._editing and reason_is_missing(self.reason_input.text()):
+            QMessageBox.warning(self, "Campo obrigatório", REASON_MISSING)
             self.reason_input.setFocus()
             return
 

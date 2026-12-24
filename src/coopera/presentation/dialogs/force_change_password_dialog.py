@@ -4,6 +4,7 @@
 """Diálogo compulsório para alteração de senha de operador no primeiro acesso ou após redefinição."""
 
 import html
+import logging
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -25,9 +26,14 @@ from coopera.domain.exceptions import (
     WeakPasswordError,
 )
 from coopera.presentation.components.brand_logo import load_sidebar_icon
-from coopera.presentation.components.password_visibility import create_show_password_checkbox
+from coopera.presentation.components.password_visibility import (
+    create_show_password_checkbox,
+    forget_passwords,
+)
 from coopera.presentation.components.responsive_layout import make_dialog_scrollable
 from coopera.presentation.styles.palette import palette
+
+logger = logging.getLogger(__name__)
 
 
 class ForceChangePasswordDialog(QDialog):
@@ -138,6 +144,7 @@ class ForceChangePasswordDialog(QDialog):
         form_layout.addWidget(lbl_confirm)
         form_layout.addWidget(self.input_confirm)
 
+        self.finished.connect(self._forget_passwords)
         self.chk_show_password = create_show_password_checkbox(
             self,
             [self.input_old, self.input_new, self.input_confirm],
@@ -154,7 +161,7 @@ class ForceChangePasswordDialog(QDialog):
         self.btn_cancel.setObjectName("secondaryBtn")
         self.btn_cancel.setAutoDefault(False)
         self.btn_cancel.setDefault(False)
-        self.btn_cancel.clicked.connect(self._handle_cancel)
+        self.btn_cancel.clicked.connect(self.reject)
         btn_box.addWidget(self.btn_cancel)
 
         self.btn_submit = QPushButton("Gravar Nova Senha")
@@ -181,9 +188,14 @@ class ForceChangePasswordDialog(QDialog):
             f"QLineEdit:focus {{ border: 2px solid {palette.border_focus}; }}"
         )
 
-    def _handle_cancel(self) -> None:
-        self.auth_service.logout()
-        self.reject()
+    def _forget_passwords(self, _code: int = 0) -> None:
+        self._known_current_password = None
+        forget_passwords(self)
+
+    def reject(self) -> None:
+        """Botão, Esc e fechar a janela passam por aqui: sem senha nova, a sessão termina e fica na auditoria."""
+        self.auth_service.logout()  # sem sessão aberta (limite de tentativas), não registra de novo
+        super().reject()
 
     def _handle_submit(self) -> None:
         old_pwd = self._known_current_password or self.input_old.text()
@@ -232,6 +244,7 @@ class ForceChangePasswordDialog(QDialog):
         except (WeakPasswordError, ValidationError) as val_err:
             QMessageBox.warning(self, "Senha Inválida", str(val_err))
         except Exception:
+            logger.exception("Falha inesperada na troca de senha.")
             QMessageBox.critical(
                 self, "Erro", "Não foi possível atualizar a senha. Encerre a sessão e tente novamente."
             )

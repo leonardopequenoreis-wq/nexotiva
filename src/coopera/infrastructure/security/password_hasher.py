@@ -40,6 +40,8 @@ class PasswordHasher:
     MIN_SALT_BYTES = 16
     MAX_SALT_BYTES = 64
     MAX_SCRYPT_MEM = 128 * 1024 * 1024  # 128 MiB
+    # O OpenSSL conta também os blocos de trabalho, 128 * r * (p + 2) bytes: sem a folga, o custo máximo era recusado.
+    OPENSSL_MAXMEM = MAX_SCRYPT_MEM + 1024 * 1024
 
     # Hash dummy pré-computado (constante pública não-secreta) para equalização CWE-208 em custo 1x desde a 1ª chamada
     _dummy_hash_cache: str | None = (
@@ -94,7 +96,7 @@ class PasswordHasher:
             n=n,
             r=r,
             p=p,
-            maxmem=cls.MAX_SCRYPT_MEM,
+            maxmem=cls.OPENSSL_MAXMEM,
             dklen=dklen,
         )
 
@@ -164,7 +166,7 @@ class PasswordHasher:
                 n=n,
                 r=r,
                 p=p,
-                maxmem=cls.MAX_SCRYPT_MEM,
+                maxmem=cls.OPENSSL_MAXMEM,
                 dklen=dklen,
             )
 

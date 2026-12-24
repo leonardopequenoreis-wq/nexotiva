@@ -25,6 +25,7 @@ from coopera.domain.exceptions import (
 )
 from coopera.domain.value_objects import Permission
 from coopera.presentation.components.action_state import set_action_state
+from coopera.presentation.components.password_visibility import forget_passwords
 from coopera.presentation.components.screen_feedback import (
     reads_screen,
     refresh_after_save,
@@ -285,6 +286,10 @@ class UsersView(QWidget):
                 refresh_after_save(self, self.refresh)
                 break
 
+        dialog.result_create_dto = None  # traz a senha
+        forget_passwords(dialog)
+        dialog.deleteLater()
+
     def _edit_user(self) -> None:
         user = self._get_selected_user()
         if not user:
@@ -319,6 +324,10 @@ class UsersView(QWidget):
                         "No próximo acesso, o operador será obrigado a definir uma nova senha.",
                     )
                     refresh_after_save(self, self.refresh)
+
+        dialog.temporary_password = None
+        forget_passwords(dialog)
+        dialog.deleteLater()
 
     def _toggle_active(self) -> None:
         user = self._get_selected_user()

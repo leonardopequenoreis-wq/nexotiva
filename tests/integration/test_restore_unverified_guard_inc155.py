@@ -193,6 +193,9 @@ def test_backup_view_passes_accounts_and_password_along(monkeypatch, restore_coo
         def exec(self):
             return QDialog.DialogCode.Accepted
 
+        def findChildren(self, _type):  # noqa: N802
+            return []
+
     candidate = RestoreCandidateDTO(metadata={"database": {"sha256": "ab" * 32}}, archive_sha256="cd" * 32, accounts=ACCOUNTS)
     monkeypatch.setattr(module, "ConfirmRestoreDialog", FakeDialog)
     monkeypatch.setattr(restore_coordinator, "inspect_restore_candidate", lambda _p: candidate)

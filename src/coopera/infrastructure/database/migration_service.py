@@ -10,6 +10,7 @@ falhando de modo seguro (fail-closed) sem efetuar migrações automáticas nem c
 
 import sqlite3
 import sys
+from contextlib import closing
 from pathlib import Path
 
 from alembic import command
@@ -74,10 +75,8 @@ def get_current_schema_revision(
         else:
             conn = sqlite3.connect(target_url.replace("sqlite:///", ""))
 
-        cursor = conn.cursor()
-        cursor.execute("SELECT version_num FROM alembic_version LIMIT 1;")
-        row = cursor.fetchone()
-        conn.close()
+        with closing(conn):  # num banco sem a tabela, a conexão ficava aberta e prendia o arquivo
+            row = conn.execute("SELECT version_num FROM alembic_version LIMIT 1;").fetchone()
         return row[0] if row else None
     except Exception:
         return None
@@ -133,10 +132,12 @@ def get_alembic_config(db_url: str | None = None) -> Config:
     alembic_ini_path, migrations_dir = resolve_alembic_paths()
 
     cfg = Config(str(alembic_ini_path))
+    # ConfigParser exige %% quando o caminho contém um sinal de porcentagem literal. O Alembic põe a pasta
+    # do ini em "here" sem esse cuidado, e a migração lê a seção inteira.
+    cfg.file_config.defaults()["here"] = alembic_ini_path.absolute().parent.as_posix().replace("%", "%%")
     cfg.set_main_option("path_separator", "os")
-    cfg.set_main_option("script_location", str(migrations_dir))
+    cfg.set_main_option("script_location", str(migrations_dir).replace("%", "%%"))
     target_url = db_url or config.database_url
-    # ConfigParser exige %% quando o caminho contém um sinal de porcentagem literal.
     cfg.set_main_option("sqlalchemy.url", target_url.replace("%", "%%"))
     return cfg
 

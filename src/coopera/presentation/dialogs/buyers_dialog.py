@@ -19,12 +19,12 @@ from PySide6.QtWidgets import (
 )
 
 from coopera.application.buyer_service import BuyerService
-from coopera.application.dtos import BuyerDTO, BuyerUpdateDTO
+from coopera.application.dtos import BuyerDTO
 from coopera.application.session_context import SessionContext
 from coopera.domain.value_objects import Permission
 from coopera.presentation.components.action_state import set_action_state
 from coopera.presentation.components.responsive_layout import install_responsive_dialog_fit
-from coopera.presentation.components.screen_feedback import try_save
+from coopera.presentation.components.screen_feedback import refresh_after_save, try_save
 from coopera.presentation.dialogs.buyer_dialog import BuyerDialog
 
 _COLUMNS = ("Nome", "Tipo", "CPF / CNPJ", "Telefone", "Situação")
@@ -118,7 +118,7 @@ class BuyersDialog(QDialog):
         dialog = BuyerDialog(parent=self)
         while dialog.exec() == QDialog.DialogCode.Accepted:
             if try_save(self, lambda: self.buyer_service.create_buyer(dialog.get_create_dto()), refused="Aviso"):
-                self.refresh()
+                refresh_after_save(self, self.refresh)
                 return
 
     def _edit(self) -> None:
@@ -128,7 +128,7 @@ class BuyersDialog(QDialog):
         dialog = BuyerDialog(buyer, parent=self)
         while dialog.exec() == QDialog.DialogCode.Accepted:
             if try_save(self, lambda: self.buyer_service.update_buyer(dialog.get_update_dto()), refused="Aviso"):
-                self.refresh(keep=buyer.id)
+                refresh_after_save(self, lambda: self.refresh(keep=buyer.id))
                 return
 
     def _toggle(self) -> None:
@@ -148,11 +148,6 @@ class BuyersDialog(QDialog):
                 return
             save = lambda: self.buyer_service.deactivate_buyer(buyer.id)  # noqa: E731
         else:
-            save = lambda: self.buyer_service.update_buyer(  # noqa: E731
-                BuyerUpdateDTO(
-                    id=buyer.id, name=buyer.name, buyer_type=buyer.buyer_type, document=buyer.document,
-                    phone=buyer.phone, email=buyer.email, address=buyer.address, is_active=True, notes=buyer.notes,
-                )
-            )
+            save = lambda: self.buyer_service.activate_buyer(buyer.id)  # noqa: E731
         if try_save(self, save, refused="Aviso"):
-            self.refresh(keep=buyer.id)
+            refresh_after_save(self, lambda: self.refresh(keep=buyer.id))

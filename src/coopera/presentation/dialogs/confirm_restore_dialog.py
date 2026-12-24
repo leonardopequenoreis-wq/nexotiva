@@ -110,7 +110,7 @@ class ConfirmRestoreDialog(QDialog):
         warn_layout.setContentsMargins(8, 6, 8, 6)
         warn_text = QLabel(
             "<b>ATENÇÃO:</b> Os dados atuais do sistema serão substituídos integralmente "
-            "pelos dados contidos nesta cópia de segurança.\n"
+            "pelos dados contidos nesta cópia de segurança.<br>"
             "Uma cópia de emergência dos dados atuais será "
             "criada imediatamente antes da substituição para viabilizar reversão em caso de anomalia."
         )

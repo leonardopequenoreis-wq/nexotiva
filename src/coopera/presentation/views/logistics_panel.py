@@ -13,7 +13,6 @@ from PySide6.QtWidgets import (
     QDialog,
     QFormLayout,
     QHBoxLayout,
-    QInputDialog,
     QLabel,
     QLineEdit,
     QMessageBox,
@@ -46,6 +45,7 @@ from coopera.domain.value_objects import (
     Permission,
 )
 from coopera.presentation.components.action_state import set_action_state
+from coopera.presentation.components.correction import ask_reason
 from coopera.presentation.components.date_field import DateField, dates_are_valid
 from coopera.presentation.components.responsive_layout import (
     install_responsive_dialog_fit,
@@ -774,12 +774,13 @@ class LogisticsPanel(QWidget):
         sc = self._selected_schedule()
         if sc is None:
             return
-        reason, ok = QInputDialog.getText(
+        reason = ask_reason(
             self,
             "Cancelar Programação",
-            "Motivo do cancelamento:",
+            "A coleta programada deixa de valer. O registro continua guardado, com o motivo.",
+            action="Cancelar a coleta",
         )
-        if not ok:
+        if reason is None:
             return
         if try_save(self, self.logistics_service.cancel_schedule, sc.id, reason):
             refresh_after_save(self, self.refresh)

@@ -24,6 +24,7 @@ from coopera.application.session_context import SessionContext
 from coopera.domain.receiving import ReceivingStatus
 from coopera.domain.reservations import current_status
 from coopera.domain.value_objects import (
+    BankEntryDirection,
     BankReconciliationStatus,
     ContributionAssessmentStatus,
     CustodyAuthorizationStatus,
@@ -618,8 +619,14 @@ class BooksCheckService:
         return BooksCheckItemDTO("Contratos e contribuições de vendas canceladas", len(cancelled), tuple(problems))
 
     def _bank(self, session: Session) -> BooksCheckItemDTO:
-        """Item conciliado precisa apontar para dinheiro que ainda vale, no mesmo valor."""
-        cash = {row.id: row.amount for row in _alive(session, FinancialTransactionModel)}
+        """Item conciliado precisa apontar para dinheiro que ainda vale, no mesmo valor e no mesmo sentido."""
+        cash = {
+            row.id: (row.amount, row.transaction_type == TransactionType.ENTRADA.value)
+            for row in _alive(session, FinancialTransactionModel)
+        }
+        receivable = {
+            row.id for row in _alive(session, FinancialTitleModel) if row.title_type == TitleType.RECEIVABLE.value
+        }
         settlements = {row.id: row for row in _alive(session, FinancialTitleSettlementModel)}
         payments = {row.id: row.financial_transaction_id for row in _alive(session, SalePaymentModel)}
         undone = {row.reversed_settlement_id for row in settlements.values() if row.is_reversal}
@@ -635,12 +642,19 @@ class BooksCheckService:
         for row in entries:
             name = f"Extrato de {row.occurred_on:%d/%m/%Y}, {format_currency(row.amount)}"
             settlement = settlements.get(row.matched_title_settlement_id)
-            found = [settlement.amount if settlement else None] if row.matched_title_settlement_id else []
+            settled = (settlement.amount, settlement.title_id in receivable) if settlement else None
+            found = [settled] if row.matched_title_settlement_id else []
             found += [cash.get(row.matched_transaction_id)] if row.matched_transaction_id else []
             if not found or None in found or {row.matched_title_settlement_id, row.matched_transaction_id} & (undone - {None}):
                 problems.append(f"{name}: está conciliado com dinheiro estornado ou anulado. Use Desvincular na Conciliação.")
-            elif any(amount != row.amount for amount in found):
-                problems.append(f"{name}: está conciliado com {format_currency(found[0])}. Use Desvincular na Conciliação.")
+            elif any(amount != row.amount for amount, _income in found):
+                problems.append(f"{name}: está conciliado com {format_currency(found[0][0])}. Use Desvincular na Conciliação.")
+            elif any(income != (row.direction == BankEntryDirection.CREDIT.value) for _amount, income in found):
+                # E8B-06: o sentido é conferido ao conciliar; aqui, acusa o que mudou depois.
+                in_bank = "entrada" if row.direction == BankEntryDirection.CREDIT.value else "saída"
+                problems.append(
+                    f"{name}: no banco é uma {in_bank}, e no caixa é o contrário. Use Desvincular na Conciliação."
+                )
         return BooksCheckItemDTO("Extrato do banco conciliado", len(entries), tuple(problems))
 
     @staticmethod

@@ -113,6 +113,7 @@ FORMS = {
         ({"member_combo": "Ninguém"}, "Selecione um cooperado válido da lista ou escolha 'Nenhum /"), ({"member_combo": 0}, "A descrição do lançamento é obrigatória."), ({"desc_input": "Venda na feira"}, "Informe o valor do lançamento."),
         ({"amount_input": "abc"}, "“abc” não é um número"), ({"amount_input": "0,125"}, "use no máximo 2 casas depois da vírgula"), ({"amount_input": "0"}, "O valor deve ser maior que zero."), ({"amount_input": "10,00"}, "Escolha a categoria do lançamento."), ({"category_combo": 0}, None)]),
     "movimento de estoque": (lambda w: InventoryDialog(_products(w)), "save_btn", [
+        ({}, "Selecione o tipo de operação"), ({"type_combo": 1}, "Informe uma quantidade válida maior que zero."),
         ({"qty_input": "abc"}, "Informe uma quantidade válida maior que zero."), ({"qty_input": "0"}, "Informe uma quantidade válida maior que zero."), ({"qty_input": "5", "cost_input": "abc"}, "Informe um custo por unidade válido maior ou igual a zero"),
         ({"cost_input": "-1"}, "Informe um custo por unidade válido maior ou igual a zero"), ({"cost_input": "2,50"}, None)]),
     "operador": (lambda w: UserFormDialog(), "btn_save", [

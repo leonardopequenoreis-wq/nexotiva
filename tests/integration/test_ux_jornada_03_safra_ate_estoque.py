@@ -573,6 +573,7 @@ def test_jornada03_atrito_j3_04_estoque_e_reserva_validam_antes_de_erro_critico(
     _, product = _seed_member_and_product(services)
     calls.clear()
     dlg_inv = InventoryDialog(products=[product])
+    dlg_inv.type_combo.setCurrentIndex(1)
     dlg_inv.qty_input.setText("10,000")
     dlg_inv.cost_input.setText("abc")
     dlg_inv._on_save()
