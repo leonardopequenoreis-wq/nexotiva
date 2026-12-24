@@ -5,6 +5,7 @@
 
 import hashlib
 import json
+import logging
 import sqlite3
 import uuid
 from collections.abc import Iterable
@@ -31,10 +32,12 @@ from coopera.application.sync.audit_trail import log_sync_write
 from coopera.application.sync.contracts import (
     ResolutionMetadataV1,
     RevisionRefV1,
+    SyncHubViewV1,
     _parse_utc_iso,
     jcs_canonical_bytes,
 )
-from coopera.application.sync.entity_history import EntityHistory, Relation
+from coopera.application.sync.entity_history import EntityHistory, Relation, state_content
+from coopera.application.sync.hub_view import WAITING_STATUSES
 from coopera.application.sync.inbox_service import DECIDED_AT_HUB_CODES
 from coopera.application.sync.local_mutation_coordinator import (
     LocalSyncMutationCoordinator,
@@ -93,6 +96,8 @@ from coopera.infrastructure.repositories.sync_repo import SyncEventRepository
 from coopera.infrastructure.sync.generation_guard import require_operational_generation
 from coopera.utils.formatting import plural
 from coopera.utils.validators import exact_decimal_for_column
+
+logger = logging.getLogger(__name__)
 
 ENTITY_MODEL_MAP: dict[str, Any] = dict(SYNCABLE_ENTITY_MODELS)
 
@@ -1215,6 +1220,89 @@ class SyncReconciliationService:
         except Exception:
             self.session.rollback()
             raise
+
+    def follow_hub(self, view: SyncHubViewV1 | None, *, peer_id: str) -> int:
+        """Segue a versão que ficou valendo na Sede; devolve quantos registros mudaram de conteúdo aqui.
+
+        Só quando a Sede já tinha decidido sobre cada lançamento do registro que há aqui, inclusive os
+        próprios, e nenhum espera nesta estação. Fora disso, vale o próximo pacote dela, que repete a lista.
+        """
+        if view is None or peer_id == config.sync.device_id or peer_id != self._hub_device_id():
+            return 0
+        LocalSyncMutationCoordinator(self.session).acquire_begin_immediate()
+        try:
+            gen_id = self._require_active_generation_id()
+            now, changed = datetime.now(UTC), 0
+            different = [
+                (entity_type, entity_id, decided)
+                for entity_type, entity_id, event_id in self.session.execute(select(
+                    SyncEntityHeadModel.entity_type, SyncEntityHeadModel.entity_id, SyncEntityHeadModel.event_id,
+                ).where(SyncEntityHeadModel.sync_generation_id == gen_id))
+                if (decided := view.records.get(view.key(entity_type, entity_id))) and decided[0] != event_id
+            ]
+            for entity_type, entity_id, decided in different:
+                head = self.session.get(SyncEntityHeadModel, (gen_id, entity_type, entity_id))
+                known = [row for model in (SyncEventModel, SyncInboxEventModel) for row in self.session.scalars(
+                    select(model).where(model.sync_generation_id == gen_id, model.entity_type == entity_type,
+                                        model.entity_id == entity_id))]
+                if not {row.event_id for row in known} <= set(decided) or any(
+                    row.status in WAITING_STATUSES for row in known if isinstance(row, SyncInboxEventModel)
+                ):
+                    continue
+                target = next((row for row in known if row.event_id == decided[0]), None)
+                if target is not None:
+                    changed += self._follow_hub_version(target, head, now)
+            align_receiving_stock(self.session)
+            self.session.commit()
+            return changed
+        except Exception:
+            self.session.rollback()
+            raise
+
+    def _follow_hub_version(self, target: SyncEventModel | SyncInboxEventModel, head: SyncEntityHeadModel,
+                            now: datetime) -> bool:
+        """Troca a versão daqui pela da Sede, com auditoria. Diz se o conteúdo mudou."""
+        payload = json.loads(target.payload_json)
+        received = isinstance(target, SyncInboxEventModel)
+        if (head.entity_version, head.state_hash) == (target.new_version, target.new_state_hash) or (
+            target.entity_type == "InventoryMovement" and payload.get("receiving_id")
+        ):
+            return False  # a mesma versão; ou acertada pela entrega (``align_receiving_stock``)
+        if received and target.status == SyncInboxStatus.REJECTED.value:
+            logger.warning("A versão da Sede de %s %s foi recusada aqui (%s): o registro continua diferente.",
+                           target.entity_type, target.entity_id, target.rejection_code)
+            return False
+        before = json.loads(self._current_entity_canonical_payload_json(head.entity_type, head.entity_id))
+        try:
+            with self.session.begin_nested():
+                applied = self._apply_payload_to_orm(
+                    entity_type=target.entity_type, entity_id=target.entity_id, payload=payload,
+                    device_id=target.origin_device_id, now=now, resolution=True, strict_steps=False,
+                )
+                require_canonical_storage(target.entity_type, applied, payload, target.new_state_hash)
+        except (ValidationError, DecimalException, ValueError, TypeError, IntegrityError, StatementError) as exc:
+            logger.warning("A versão da Sede de %s %s não entrou aqui: %s", target.entity_type, target.entity_id,
+                           type(exc).__name__)
+            return False
+        previous = (head.event_id, head.entity_version)
+        head.revision_kind = RevisionKind.EVENT.value
+        head.origin_device_id, head.event_id, head.sequence = target.origin_device_id, target.event_id, target.sequence
+        head.entity_version, head.state_hash, head.updated_at_utc = target.new_version, target.new_state_hash, now
+        if received:
+            target.status, target.applied_at_utc = SyncInboxStatus.APPLIED.value, now
+        signed_in = SessionContext.is_authenticated()
+        AuditRepository(self.session).log(
+            action=AuditAction.UPDATE, entity_name=target.entity_type, entity_id=target.entity_id,
+            user=SessionContext.get_current_username() if signed_in else "SYSTEM",
+            user_id=SessionContext.get_current_user_id() if signed_in else None,
+            details={
+                "source": "sync_hub_version_followed", "event_id": target.event_id,
+                "previous_event_id": previous[0], "previous_version": previous[1], "version": target.new_version,
+            },
+            session=self.session,
+        )
+        self.session.flush()
+        return state_content(before) != state_content(payload)
 
     def reconcile_pending_origins(
         self,

@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from coopera.application.sync.contracts import (
     SyncAckV1,
     SyncBatchV1,
+    SyncHubViewV1,
     SyncRelayV1,
     jcs_canonical_bytes,
 )
@@ -384,7 +385,8 @@ class SyncPackageTransport:
     def export_relay_package(self, *, relay: SyncRelayV1, peer_id: str, output_path: Path | str) -> Path:
         """Grava o pacote; só com lançamentos próprios e nada a informar, usa o formato que toda versão lê."""
         first = relay.batches[0]
-        if len(relay.batches) == 1 and not relay.joined and first.origin_device_id == first.sender_device_id:
+        if (len(relay.batches) == 1 and not relay.joined and relay.hub_view is None
+                and first.origin_device_id == first.sender_device_id):
             return self.export_batch_package(batch=first, peer_id=peer_id, output_path=output_path)
         return self._write_package(
             output_path=output_path, peer_id=peer_id, sync_generation_id=first.sync_generation_id,
@@ -401,25 +403,29 @@ class SyncPackageTransport:
         )
         return SyncRelayV1.from_dict(_load_package_json(payload, "Repasse"))
 
-    def export_acks_package(self, *, acks: tuple[SyncAckV1, ...], peer_id: str, output_path: Path | str) -> Path:
+    def export_acks_package(self, *, acks: tuple[SyncAckV1, ...], peer_id: str, output_path: Path | str,
+                            hub_view: SyncHubViewV1 | None = None) -> Path:
         """Grava num só comprovante a confirmação de cada lote do pacote."""
-        if len(acks) == 1:
+        if len(acks) == 1 and hub_view is None:
             return self.export_ack_package(ack=acks[0], peer_id=peer_id, output_path=output_path)
         return self._write_package(
             output_path=output_path, peer_id=peer_id, sync_generation_id=acks[0].sync_generation_id,
             package_kind=RELAY_ACK_KIND, payload_filename=RELAY_ACK_FILENAME,
-            payload_bytes=jcs_canonical_bytes({"acks": [ack.to_dict() for ack in acks]}),
+            payload_bytes=jcs_canonical_bytes({
+                "acks": [ack.to_dict() for ack in acks], **({"hub_view": hub_view.to_dict()} if hub_view else {}),
+            }),
         )
 
-    def import_acks_package(self, *, package_path: Path | str, peer_id: str) -> tuple[SyncAckV1, ...]:
-        """Lê e autentica um comprovante de um ou vários lotes."""
+    def import_acks_package(self, *, package_path: Path | str, peer_id: str) -> tuple[tuple[SyncAckV1, ...], SyncHubViewV1 | None]:
+        """Lê e autentica um comprovante de um ou vários lotes, com as versões que valem na Sede."""
         if not self._holds(package_path, RELAY_ACK_FILENAME):
-            return (self.import_ack_package(package_path=package_path, peer_id=peer_id),)
+            return (self.import_ack_package(package_path=package_path, peer_id=peer_id),), None
         payload = self._read_and_verify_package(
             package_path=package_path, expected_peer_id=peer_id,
             expected_kind=RELAY_ACK_KIND, expected_payload_filename=RELAY_ACK_FILENAME,
         )
-        acks = _load_package_json(payload, "Comprovante").get("acks")
+        content = _load_package_json(payload, "Comprovante")
+        acks = content.get("acks")
         if not isinstance(acks, list) or not acks:
             raise ValidationError("Comprovante sem nenhuma confirmação.")
-        return tuple(SyncAckV1.from_dict(ack) for ack in acks)
+        return tuple(SyncAckV1.from_dict(ack) for ack in acks), SyncHubViewV1.from_dict(content.get("hub_view"))

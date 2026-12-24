@@ -38,6 +38,7 @@ from coopera.application.receiving_stock import movement_of_receiving
 from coopera.application.sync.batch_export_service import inbox_to_event_v1
 from coopera.application.sync.contracts import SyncEventV1, jcs_canonical_bytes
 from coopera.application.sync.entity_history import Relation
+from coopera.application.sync.hub_view import WAITING_STATUSES
 from coopera.application.sync.reconciliation_service import (
     ENTITY_MODEL_MAP,
     SyncReconciliationService,
@@ -88,12 +89,6 @@ class RecoveryApplyResultDTO:
     excluded_slots: tuple[tuple[str, int], ...] = ()
     # Entre os de outros dispositivos, os guardados na fila à espera de uma decisão de conflito.
     waiting_slots: tuple[tuple[str, int], ...] = ()
-
-
-# Recebidos e guardados que ainda não valem nesta base.
-WAITING_STATUSES = (
-    SyncInboxStatus.RECEIVED.value, SyncInboxStatus.PENDING_DEPENDENCY.value, SyncInboxStatus.CONFLICT.value,
-)
 
 
 def known_state(session: Session, generation_id: str) -> dict[str, set]:

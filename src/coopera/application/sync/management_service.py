@@ -29,13 +29,14 @@ from coopera.application.sync.activation_service import SyncActivationService
 from coopera.application.sync.batch_export_service import SyncBatchExportService
 from coopera.application.sync.batch_export_service import inbox_to_event_v1 as _inbox_to_event_v1
 from coopera.application.sync.bootstrap_service import has_any_local_business_records
-from coopera.application.sync.contracts import SyncAckV1, SyncBatchV1, SyncEventV1
+from coopera.application.sync.contracts import SyncAckV1, SyncBatchV1, SyncEventV1, SyncHubViewV1
 from coopera.application.sync.generation_rotation import (
     DiscardedVersion,
     GenerationRotationResultDTO,
     rotate_generation,
     write_discarded_report,
 )
+from coopera.application.sync.hub_view import WAITING_STATUSES, hub_view_for
 from coopera.application.sync.inbox_service import SyncInboxService
 from coopera.application.sync.keystore import (
     SecureChannelKeyStoreProtocol,
@@ -51,7 +52,6 @@ from coopera.application.sync.reconciliation_service import (
     is_sqlite_contention,
 )
 from coopera.application.sync.recovery_apply import (
-    WAITING_STATUSES,
     RecoveryApplyResultDTO,
     RecoveryQuarantineApplier,
     dependents_of,
@@ -494,6 +494,7 @@ class SyncPackageResultDTO:
     remaining_count: int = 0  # ficaram para o próximo pacote (R20)
     refused_at_hub: tuple[tuple[str, str], ...] = ()  # (tipo, resumo) do que a Sede recusou de outras estações
     refused_origins: int = 0  # estações de origem suspensas, cujos lançamentos não entraram
+    followed_hub: int = 0  # registros que passaram a mostrar a versão que vale na Sede
 
 
 # R20: teto de lançamentos por pacote. A fila só anda quando o comprovante volta; com 500, uma carga
@@ -2377,6 +2378,19 @@ class SyncManagementService:
                 session.rollback()
             return [], True
 
+    @staticmethod
+    def _follow_hub(session: Session, recon: SyncReconciliationService, view: SyncHubViewV1 | None, *,
+                    peer_id: str) -> int:
+        """Segue as versões da Sede. O pacote já entrou: se não der agora, o próximo repete a lista."""
+        try:
+            return recon.follow_hub(view, peer_id=peer_id)
+        except (SyncCausalError, DatabaseUnderMaintenanceError, OperationalError) as exc:
+            if isinstance(exc, OperationalError) and not is_sqlite_contention(exc):
+                raise
+            session.rollback()
+            logger.warning("As versões da Sede ficam para a próxima troca: %s", exc)
+            return 0
+
     def import_peer_package(
         self,
         *,
@@ -2419,7 +2433,8 @@ class SyncManagementService:
             if ack_output_path is not None:
                 try:
                     saved = transport.export_acks_package(
-                        acks=tuple(acks), peer_id=peer_id, output_path=ack_output_path)
+                        acks=tuple(acks), peer_id=peer_id, output_path=ack_output_path,
+                        hub_view=hub_view_for(session, peer_id))
                     saved_ack = str(saved)
                 except (OSError, ValidationError, SyncCausalError, RuntimeError) as exc:
                     logger.warning("Pacote importado, mas falha ao gravar o comprovante: %s", exc)
@@ -2431,6 +2446,7 @@ class SyncManagementService:
                 exclude=acks[0].origin_device_id if len(relay.batches) == 1 else None,
             )
             summaries += extra_summaries
+            followed_hub = self._follow_hub(session, recon, relay.hub_view, peer_id=peer_id)
             total_applied = sum(s.applied_count for s in summaries)
             total_conflicts = sum(s.conflict_count for s in summaries)
             total_rejected = sum(s.rejected_count for s in summaries)
@@ -2446,6 +2462,7 @@ class SyncManagementService:
                 ack_error=ack_error,
                 pending_origins_deferred=pending_origins_deferred,
                 refused_origins=len(refused),
+                followed_hub=followed_hub,
                 refused_at_hub=tuple(
                     (event.entity_type, describe_payload(event.payload)[0])
                     for batch in relay.batches for event in batch.events if event.event_id in relay.refused
@@ -2466,7 +2483,7 @@ class SyncManagementService:
         session, should_close = self._get_session()
         try:
             transport = SyncPackageTransport(session, self._keystore)
-            acks = transport.import_acks_package(package_path=package_path, peer_id=peer_id)
+            acks, hub_view = transport.import_acks_package(package_path=package_path, peer_id=peer_id)
             inbox = SyncInboxService(session)
             confirmed = [inbox.apply_ack(ack, peer_id=peer_id) for ack in acks]
             from coopera.application.sync.device_recovery_service import DeviceRecoveryService
@@ -2477,6 +2494,7 @@ class SyncManagementService:
                 operation="IMPORT_ACK",
                 package_path=str(package_path),
                 events_count=own.last_acknowledged_custody_sequence if own else 0,
+                followed_hub=self._follow_hub(session, SyncReconciliationService(session), hub_view, peer_id=peer_id),
                 remaining_count=self.count_pending_export_events(peer_id=peer_id),
             )
         finally:

@@ -45,7 +45,7 @@ Estações atualizadas leem arquivos antigos no formato 1. Pacotes que carregam 
 - cada lançamento segue como a origem o gravou, com a mesma identidade, sequência e impressão digital. O pacote diz quais lançamentos a estação principal não aplicou (por exemplo, o lado descartado de um conflito); quem recebe os guarda como `REJECTED`, com o código `SUPERSEDED_AT_HUB` (substituído) ou `NOT_APPLIED_AT_HUB` (recusado ou descartado na Sede, e a tela avisa), e não os aplica;
 - um lançamento feito sobre outro que ainda vem em outro pacote espera por ele, em vez de abrir um conflito falso;
 - o comprovante traz uma confirmação por estação de origem. Uma origem suspensa não impede as outras de entrar;
-- o pacote sem lançamentos repassados e sem versões juntadas a informar mantém o formato anterior. O outro (`SYNC_RELAY_V1`) é recusado por versões anteriores, sem gravar nada;
+- o pacote sem lançamentos repassados, sem versões juntadas e sem registros com mudanças paralelas a informar mantém o formato anterior. O outro (`SYNC_RELAY_V1`) é recusado por versões anteriores, sem gravar nada;
 - só a estação principal pode trazer lançamentos de outra origem. Um pacote assim vindo de um posto é recusado.
 
 **Quando há conflito.** A estação compara o histórico do registro, e não só o número da versão. Cada lançamento diz em que versão se baseou, e cada decisão diz quais dois lados juntou:
@@ -59,13 +59,17 @@ Estações atualizadas leem arquivos antigos no formato 1. Pacotes que carregam 
 
 **Estoque das entregas (23/12/2026).** A movimentação de estoque de uma entrega é consequência dela, e não um lançamento à parte. Ela tem o mesmo identificador em todas as estações e não abre pergunta própria: a pergunta é só sobre a entrega. Depois da decisão, a entrada em custódia fica igual à quantidade aceita, e a saída por estorno também, quando a entrega está estornada. Uma base que já tinha o saldo diferente é acertada na próxima troca de pacotes. Cada acerto entra na auditoria com a quantidade de antes e a de depois. Atualize todas as estações para a mesma versão antes de trocar pacotes.
 
+**A versão que vale é a da Sede (24/12/2026).** Quando duas estações mudam o mesmo registro ao mesmo tempo, cada uma decide com o que já recebeu, e a ordem dos pacotes podia deixar uma delas com outro valor, sem aviso. Agora o pacote e o comprovante da Sede dizem qual versão ficou valendo nesses registros e quais lançamentos deles ela já tinha decidido. O posto passa a mostrar essa versão só quando todos os lançamentos do registro que há nele estão nessa lista e nenhum espera decisão ali. Uma mudança que a Sede ainda não recebeu nunca é substituída, mesmo quando uma base voltou por fora do programa e reusou o número de outro lançamento: a lista traz a identidade de cada um, e não o número. A tela avisa quantos registros mudaram, e a auditoria mostra quais. Para isso valer também quando a última mudança foi do posto, importe o comprovante que a Sede devolve.
+
 **Limites conhecidos (24/12/2026):**
 
 - a liberação de custódia fica só na estação onde foi feita. Se a decisão do conflito diminuir uma entrega que já tinha produto liberado, a custódia dela fica negativa, e a tela mostra a diferença; quem liberou revoga a liberação em **Estoque → Custódia**;
 - a recuperação da estação principal ainda recusa tudo quando ela já tinha recusado um lançamento de um posto;
 - se um posto muda um registro, volta ao valor que a estação principal também tinha e só então importa o pacote dela, a mudança seguinte pode abrir um conflito entre duas versões do próprio posto. Escolha a mais recente;
-- com três ou mais estações, decisões de conflito cruzadas sobre o mesmo registro e muitos pacotes parciais, uma estação pode terminar com outro valor sem avisar. Só apareceu em ensaio, com pacotes de 1 e de 3 lançamentos; com o pacote normal, de 2000, 50 ensaios terminaram iguais. A causa é que a junção de versões iguais só é conhecida por quem já recebeu as duas. Uma nova mudança do registro, feita na estação principal, acerta todas;
-- estações com o mesmo conteúdo podem guardar números de versão diferentes até a próxima mudança do registro.
+- quando a Sede recusa uma mudança de um posto, o registro pode continuar diferente nesse posto: a mudança não é apagada. O aviso da recusa diz o que conferir;
+- quando o arquivo da base de um posto é trocado por uma cópia antiga por fora do programa, a Sede não reenvia o que ele já tinha confirmado, e o posto pode continuar com valores antigos. O sinal é um erro ao importar o comprovante. Restaure sempre pela tela de cópias de segurança, que exige a recuperação;
+- a lista das versões que valem cita até 20.000 lançamentos por pacote, a partir dos registros mudados por último. O registro que passar disso só é acertado quando mudar de novo;
+- estações com o mesmo conteúdo podem guardar números de versão diferentes até a próxima troca com a Sede.
 
 **Módulos que ficam só na estação (desde 9/12/2026, A02).** Títulos e baixas, contribuições, operações comerciais, custódia, reservas, entregas, documentos, extrato bancário, contratos e oferta prevista, pontos e agenda de coleta, fixação de preço e laudos de qualidade (esquemas 013 a 018) **não são sincronizados**: ficam só na estação onde foram lançados. Lance esses módulos sempre na mesma estação; a tela de sincronização mostra esse aviso de forma fixa. Para não deixar registros soltos, a estação que tem qualquer lançamento desses módulos (inclusive inativado) **não gera pacote de adesão** e **não entra nem readere** numa sincronização; o sistema recusa com a lista do que encontrou. O perfil de módulos é só configuração da estação e não trava.
 

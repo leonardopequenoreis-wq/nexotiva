@@ -14,6 +14,7 @@ from coopera.application.session_context import SessionContext
 from coopera.application.sync.audit_trail import log_sync_write
 from coopera.application.sync.contracts import SyncBatchV1, SyncEventV1, SyncRelayV1
 from coopera.application.sync.entity_history import state_content
+from coopera.application.sync.hub_view import hub_view_for
 from coopera.application.sync.local_mutation_coordinator import LocalSyncMutationCoordinator
 from coopera.config import config
 from coopera.domain.exceptions import SyncCausalError, ValidationError
@@ -218,7 +219,8 @@ class SyncBatchExportService:
             ))})
         refused = frozenset(item for item, status in not_applied.items() if status == SyncInboxStatus.REJECTED.value)
         batches = batches or [own]
-        relay = SyncRelayV1(tuple(batches), frozenset(not_applied), refused, self._joined(batches, peer_id))
+        relay = SyncRelayV1(tuple(batches), frozenset(not_applied), refused, self._joined(batches, peer_id),
+                            hub_view_for(self.session, peer_id))
         pending = sum(
             self.count_pending_events_for_peer(peer_id=peer_id, origin_device_id=origin) for origin in [None, *origins]
         )
