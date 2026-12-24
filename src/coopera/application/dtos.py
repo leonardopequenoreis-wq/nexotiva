@@ -60,6 +60,7 @@ class MemberDTO:
     admission_date: date | None = None
     is_active: bool = True
     notes: str | None = None
+    version: int | None = None  # a edição só vale sobre a versão que a tela mostrou
 
     @property
     def formatted_cpf(self) -> str:
@@ -304,6 +305,7 @@ class ProductDTO:
     default_unit: str = "kg"
     is_active: bool = True
     notes: str | None = None
+    version: int | None = None  # a edição só vale sobre a versão que a tela mostrou
 
     @property
     def status_label(self) -> str:
@@ -443,6 +445,7 @@ class BuyerDTO:
     address: str | None = None
     is_active: bool = True
     notes: str | None = None
+    version: int | None = None  # a edição só vale sobre a versão que a tela mostrou
 
     @property
     def type_label(self) -> str:

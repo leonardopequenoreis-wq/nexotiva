@@ -11,6 +11,7 @@ from coopera.application.dtos import (
 )
 from coopera.application.member_privacy import can_read_cpf, one_cpf_check, visible_cpf
 from coopera.application.session_context import SessionContext
+from coopera.application.writing_turn import refuse_if_changed, writing_turn
 from coopera.domain.entities import Buyer
 from coopera.domain.exceptions import EntityNotFoundError, ValidationError
 from coopera.domain.value_objects import AuditAction, Permission
@@ -57,6 +58,7 @@ class BuyerService:
             address=buyer.address,
             is_active=buyer.is_active,
             notes=buyer.notes,
+            version=buyer.version,
         )
 
     def create_buyer(self, dto: BuyerCreateDTO) -> BuyerDTO:
@@ -105,44 +107,44 @@ class BuyerService:
             raise
         return self._to_dto(saved)
 
-    def update_buyer(self, dto: BuyerUpdateDTO) -> BuyerDTO:
+    def update_buyer(self, dto: BuyerUpdateDTO, *, expected_version: int | None = None) -> BuyerDTO:
         """Atualiza dados cadastrais de um comprador."""
         SessionContext.require_permission(Permission.SALES_WRITE)
 
         operator_name = SessionContext.get_current_username()
         operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
 
-        existing = self.buyer_repo.get_by_id(dto.id)
-        if not existing:
-            raise EntityNotFoundError(f"Comprador com ID {dto.id} não encontrado.")
+        with writing_turn(self.buyer_repo) as session:
+            existing = self.buyer_repo.get_by_id(dto.id, fresh=True)
+            refuse_if_changed(expected_version, existing.version if existing else None)
+            if not existing:
+                raise EntityNotFoundError(f"Comprador com ID {dto.id} não encontrado.")
 
-        if not dto.name or not dto.name.strip():
-            raise ValidationError("O nome ou razão social do comprador é obrigatório.")
+            if not dto.name or not dto.name.strip():
+                raise ValidationError("O nome ou razão social do comprador é obrigatório.")
 
-        if dto.document and dto.document.strip():
-            doc_digits = clean_document(dto.document)
-            by_doc = (
-                self.buyer_repo.get_by_document(doc_digits, exclude_id=dto.id)
-                if doc_digits
-                else None
-            )
-            if by_doc and by_doc.id != dto.id:
-                raise ValidationError(_document_taken(by_doc, dto.document))
+            if dto.document and dto.document.strip():
+                doc_digits = clean_document(dto.document)
+                by_doc = (
+                    self.buyer_repo.get_by_document(doc_digits, exclude_id=dto.id)
+                    if doc_digits
+                    else None
+                )
+                if by_doc and by_doc.id != dto.id:
+                    raise ValidationError(_document_taken(by_doc, dto.document))
 
-        before = snapshot(existing, _AUDITED)
-        existing.name = dto.name.strip()
-        existing.buyer_type = dto.buyer_type
-        existing.document = dto.document.strip() if dto.document else None
-        existing.phone = dto.phone.strip() if dto.phone else None
-        existing.email = dto.email.strip() if dto.email else None
-        existing.address = dto.address.strip() if dto.address else None
-        existing.is_active = dto.is_active
-        existing.notes = dto.notes.strip() if dto.notes else None
-        existing.validate()
-        existing.mark_updated()
+            before = snapshot(existing, _AUDITED)
+            existing.name = dto.name.strip()
+            existing.buyer_type = dto.buyer_type
+            existing.document = dto.document.strip() if dto.document else None
+            existing.phone = dto.phone.strip() if dto.phone else None
+            existing.email = dto.email.strip() if dto.email else None
+            existing.address = dto.address.strip() if dto.address else None
+            existing.is_active = dto.is_active
+            existing.notes = dto.notes.strip() if dto.notes else None
+            existing.validate()
+            existing.mark_updated()
 
-        session = self.buyer_repo.session
-        try:
             saved = self.buyer_repo.update(existing, commit=False)
             self.audit_repo.log(
                 action=AuditAction.UPDATE,
@@ -157,10 +159,6 @@ class BuyerService:
                 },
                 session=session,
             )
-            session.commit()
-        except Exception:
-            session.rollback()
-            raise
         return self._to_dto(saved)
 
     def get_buyer(self, buyer_id: str) -> BuyerDTO | None:
@@ -183,22 +181,22 @@ class BuyerService:
         buyers = self.buyer_repo.search(query, active_only=active_only, partial_cpf=can_read_cpf())
         return [self._to_dto(b) for b in buyers]
 
-    def deactivate_buyer(self, buyer_id: str) -> BuyerDTO:
+    def deactivate_buyer(self, buyer_id: str, *, expected_version: int | None = None) -> BuyerDTO:
         """Inativa um comprador."""
         SessionContext.require_permission(Permission.SALES_WRITE)
 
         operator_name = SessionContext.get_current_username()
         operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
 
-        existing = self.buyer_repo.get_by_id(buyer_id)
-        if not existing:
-            raise EntityNotFoundError(f"Comprador com ID {buyer_id} não encontrado.")
+        with writing_turn(self.buyer_repo) as session:
+            existing = self.buyer_repo.get_by_id(buyer_id, fresh=True)
+            refuse_if_changed(expected_version, existing.version if existing else None)
+            if not existing:
+                raise EntityNotFoundError(f"Comprador com ID {buyer_id} não encontrado.")
 
-        existing.is_active = False
-        existing.mark_updated()
+            existing.is_active = False
+            existing.mark_updated()
 
-        session = self.buyer_repo.session
-        try:
             saved = self.buyer_repo.update(existing, commit=False)
             self.audit_repo.log(
                 action=AuditAction.DEACTIVATE,
@@ -209,28 +207,24 @@ class BuyerService:
                 details={"name": saved.name},
                 session=session,
             )
-            session.commit()
-        except Exception:
-            session.rollback()
-            raise
         return self._to_dto(saved)
 
-    def activate_buyer(self, buyer_id: str) -> BuyerDTO:
+    def activate_buyer(self, buyer_id: str, *, expected_version: int | None = None) -> BuyerDTO:
         """Reativa um comprador."""
         SessionContext.require_permission(Permission.SALES_WRITE)
 
         operator_name = SessionContext.get_current_username()
         operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
 
-        existing = self.buyer_repo.get_by_id(buyer_id)
-        if not existing:
-            raise EntityNotFoundError(f"Comprador com ID {buyer_id} não encontrado.")
+        with writing_turn(self.buyer_repo) as session:
+            existing = self.buyer_repo.get_by_id(buyer_id, fresh=True)
+            refuse_if_changed(expected_version, existing.version if existing else None)
+            if not existing:
+                raise EntityNotFoundError(f"Comprador com ID {buyer_id} não encontrado.")
 
-        existing.is_active = True
-        existing.mark_updated()
+            existing.is_active = True
+            existing.mark_updated()
 
-        session = self.buyer_repo.session
-        try:
             saved = self.buyer_repo.update(existing, commit=False)
             self.audit_repo.log(
                 action=AuditAction.ACTIVATE,
@@ -241,8 +235,4 @@ class BuyerService:
                 details={"name": saved.name},
                 session=session,
             )
-            session.commit()
-        except Exception:
-            session.rollback()
-            raise
         return self._to_dto(saved)

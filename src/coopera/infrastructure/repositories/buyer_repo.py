@@ -123,14 +123,14 @@ class BuyerRepository(BaseRepository):
             self.session.flush()
         return self._to_domain(model)
 
-    def get_by_id(self, buyer_id: str, session: Session | None = None) -> Buyer | None:
-        """Recupera comprador por ID."""
+    def get_by_id(self, buyer_id: str, session: Session | None = None, *, fresh: bool = False) -> Buyer | None:
+        """Recupera comprador por ID (``fresh``: relê do banco, sem usar o que a sessão guardou)."""
         sess = self._get_session(session)
         stmt = select(BuyerModel).where(
             BuyerModel.id == buyer_id,
             BuyerModel.deleted_at.is_(None),
         )
-        model = sess.execute(stmt).scalar_one_or_none()
+        model = sess.execute(stmt.execution_options(populate_existing=fresh)).scalar_one_or_none()
         return self._to_domain(model) if model else None
 
     def get_by_document(self, document: str, *, exclude_id: str | None = None) -> Buyer | None:

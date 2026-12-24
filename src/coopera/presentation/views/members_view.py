@@ -28,6 +28,7 @@ from coopera.application.session_context import SessionContext
 from coopera.domain.value_objects import Permission
 from coopera.presentation.components.action_state import set_action_state
 from coopera.presentation.components.screen_feedback import (
+    finish_correction,
     reads_screen,
     refresh_after_save,
     try_save,
@@ -372,9 +373,12 @@ class MembersView(QWidget):
             dto = dialog.get_update_dto()
             if selected.is_active and not dto.is_active and not self._confirm_deactivation(selected):
                 continue
-            if try_save(self, self.member_service.update_member, dto, refused="Erro ao Atualizar"):
+            saved = try_save(
+                self, self.member_service.update_member, dto, refused="Erro ao Atualizar", expected_version=selected.version
+            )
+            if saved:
                 QMessageBox.information(self, "Sucesso", "Dados do cooperado atualizados!")
-                refresh_after_save(self, self.refresh)
+            if finish_correction(self, saved, self.refresh):
                 break
 
     def _confirm_deactivation(self, member: MemberDTO) -> bool:
@@ -409,8 +413,11 @@ class MembersView(QWidget):
         if selected.is_active:
             if not self._confirm_deactivation(selected):
                 return
-            if try_save(self, self.member_service.deactivate_member, selected.id, refused="Não Permitido"):
-                refresh_after_save(self, self.refresh)
+            saved = try_save(
+                self, self.member_service.deactivate_member, selected.id,
+                refused="Não Permitido", expected_version=selected.version,
+            )
+            finish_correction(self, saved, self.refresh)
         else:
             confirm = QMessageBox.question(
                 self,
@@ -421,5 +428,8 @@ class MembersView(QWidget):
             )
             if confirm != QMessageBox.StandardButton.Yes:
                 return
-            if try_save(self, self.member_service.activate_member, selected.id, refused="Não Permitido"):
-                refresh_after_save(self, self.refresh)
+            saved = try_save(
+                self, self.member_service.activate_member, selected.id,
+                refused="Não Permitido", expected_version=selected.version,
+            )
+            finish_correction(self, saved, self.refresh)

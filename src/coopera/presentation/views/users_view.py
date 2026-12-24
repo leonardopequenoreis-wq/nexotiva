@@ -27,6 +27,7 @@ from coopera.domain.value_objects import Permission
 from coopera.presentation.components.action_state import set_action_state
 from coopera.presentation.components.password_visibility import forget_passwords
 from coopera.presentation.components.screen_feedback import (
+    finish_correction,
     reads_screen,
     refresh_after_save,
     try_save,
@@ -301,9 +302,10 @@ class UsersView(QWidget):
             dto = getattr(dialog, "result_update_dto", None)
             if not dto:
                 break
-            if try_save(self, self.user_service.update_user, dto, refused="Não Permitido"):
+            saved = try_save(self, self.user_service.update_user, dto, refused="Não Permitido", seen=user)
+            if saved:
                 QMessageBox.information(self, "Sucesso", f"Dados do operador '{user.username}' atualizados.")
-                refresh_after_save(self, self.refresh)
+            if finish_correction(self, saved, self.refresh):
                 break
 
     def _reset_password(self) -> None:
@@ -346,7 +348,8 @@ class UsersView(QWidget):
             return
 
         change = self.user_service.deactivate_user if user.is_active else self.user_service.activate_user
-        if try_save(self, change, user.id, refused="Ação Bloqueada"):
+        saved = try_save(self, change, user.id, refused="Ação Bloqueada", seen=user)
+        if saved:
             done = "inativado" if user.is_active else "reativado"
             QMessageBox.information(self, "Sucesso", f"Operador '{user.username}' {done}.")
-            refresh_after_save(self, self.refresh)
+        finish_correction(self, saved, self.refresh)

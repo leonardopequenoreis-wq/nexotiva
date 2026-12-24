@@ -12,6 +12,7 @@ from coopera.application.dtos import MemberCreateDTO, MemberDTO, MemberUpdateDTO
 from coopera.application.member_privacy import can_read_cpf, one_cpf_check, visible_cpf
 from coopera.application.session_context import SessionContext
 from coopera.application.sync.local_mutation_coordinator import LocalSyncMutationCoordinator
+from coopera.application.writing_turn import refuse_if_changed, writing_turn
 from coopera.domain.entities import Member
 from coopera.domain.exceptions import DuplicateEntityError, EntityNotFoundError, ValidationError
 from coopera.domain.money_dates import FUTURE_TOLERANCE_DAYS
@@ -70,6 +71,7 @@ class MemberService:
             admission_date=entity.admission_date,
             is_active=entity.is_active,
             notes=entity.notes,
+            version=entity.version,
         )
 
     def _refuse_repeated_code(self, member: Member) -> None:
@@ -143,7 +145,7 @@ class MemberService:
             raise
         return self._to_dto(saved)
 
-    def update_member(self, dto: MemberUpdateDTO) -> MemberDTO:
+    def update_member(self, dto: MemberUpdateDTO, *, expected_version: int | None = None) -> MemberDTO:
         """Atualiza dados de um cooperado existente."""
         SessionContext.require_permission(Permission.MEMBER_WRITE)
 
@@ -151,70 +153,63 @@ class MemberService:
         operator_name = SessionContext.get_current_username()
         operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
 
-        member = self.member_repo.get_by_id(dto.id)
-        if not member:
-            raise EntityNotFoundError(f"Cooperado com ID {dto.id} não foi encontrado.")
-
-        if dto.admission_date != member.admission_date:  # data antiga errada não impede corrigir o telefone
-            _refuse_future_admission(dto.admission_date)
-        before, previous_code = snapshot(member, _AUDITED), member.internal_code
-        member.name = dto.name.strip()
-        member.internal_code = dto.internal_code.strip() if dto.internal_code else None
-        member.cpf = dto.cpf.strip() if dto.cpf else None
-        member.phone = dto.phone.strip() if dto.phone else None
-        member.address = dto.address.strip() if dto.address else None
-        member.community = _normalize_community(dto.community)
-        member.admission_date = dto.admission_date
-        member.notes = dto.notes.strip() if dto.notes else None
-        member.is_active = dto.is_active
-        member.mark_updated()
-        member.validate()
-        if member.cpf:
-            member.cpf = normalize_cpf_digits(member.cpf)
-
-        session = self.member_repo.session
         try:
-            coordinator = LocalSyncMutationCoordinator(session=session, device_id=self.member_repo._device_id)
-            coordinator.acquire_begin_immediate()
+            with writing_turn(self.member_repo) as session:
+                member = self.member_repo.get_by_id(dto.id, fresh=True)
+                refuse_if_changed(expected_version, member.version if member else None)
+                if not member:
+                    raise EntityNotFoundError(f"Cooperado com ID {dto.id} não foi encontrado.")
 
-            if member.cpf:
-                existing = self.member_repo.get_by_cpf(member.cpf)
-                if existing and existing.id != member.id:
-                    raise DuplicateEntityError(
-                        f"Já existe outro cooperado cadastrado com o CPF '{format_cpf(member.cpf)}'."
-                    )
+                if dto.admission_date != member.admission_date:  # data antiga errada não impede corrigir o telefone
+                    _refuse_future_admission(dto.admission_date)
+                before, previous_code = snapshot(member, _AUDITED), member.internal_code
+                member.name = dto.name.strip()
+                member.internal_code = dto.internal_code.strip() if dto.internal_code else None
+                member.cpf = dto.cpf.strip() if dto.cpf else None
+                member.phone = dto.phone.strip() if dto.phone else None
+                member.address = dto.address.strip() if dto.address else None
+                member.community = _normalize_community(dto.community)
+                member.admission_date = dto.admission_date
+                member.notes = dto.notes.strip() if dto.notes else None
+                member.is_active = dto.is_active
+                member.mark_updated()
+                member.validate()
+                if member.cpf:
+                    member.cpf = normalize_cpf_digits(member.cpf)
 
-            # Repetição que já existia não impede corrigir os outros dados.
-            if (member.internal_code or "").casefold() != (previous_code or "").strip().casefold():
-                self._refuse_repeated_code(member)
-            updated = self.member_repo.update(member, commit=False)
-            self.audit_repo.log(
-                action=AuditAction.UPDATE,
-                entity_name="Member",
-                entity_id=updated.id,
-                user=operator_name,
-                user_id=operator_id,
-                details={
-                    "name": updated.name,
-                    "is_active": updated.is_active,
-                    "changes": changed_fields(before, snapshot(updated, _AUDITED)),
-                },
-                session=session,
-            )
-            session.commit()
+                if member.cpf:
+                    existing = self.member_repo.get_by_cpf(member.cpf)
+                    if existing and existing.id != member.id:
+                        raise DuplicateEntityError(
+                            f"Já existe outro cooperado cadastrado com o CPF '{format_cpf(member.cpf)}'."
+                        )
+
+                # Repetição que já existia não impede corrigir os outros dados.
+                if (member.internal_code or "").casefold() != (previous_code or "").strip().casefold():
+                    self._refuse_repeated_code(member)
+                updated = self.member_repo.update(member, commit=False)
+                self.audit_repo.log(
+                    action=AuditAction.UPDATE,
+                    entity_name="Member",
+                    entity_id=updated.id,
+                    user=operator_name,
+                    user_id=operator_id,
+                    details={
+                        "name": updated.name,
+                        "is_active": updated.is_active,
+                        "changes": changed_fields(before, snapshot(updated, _AUDITED)),
+                    },
+                    session=session,
+                )
         except IntegrityError as exc:
-            session.rollback()
-            if member.cpf and "cpf" in str(exc).lower():
+            if dto.cpf and "cpf" in str(exc).lower():
                 raise DuplicateEntityError(
-                    f"Já existe outro cooperado cadastrado com o CPF '{format_cpf(member.cpf)}'."
+                    f"Já existe outro cooperado cadastrado com o CPF '{format_cpf(dto.cpf)}'."
                 ) from exc
-            raise
-        except Exception:
-            session.rollback()
             raise
         return self._to_dto(updated)
 
-    def deactivate_member(self, member_id: str) -> MemberDTO:
+    def deactivate_member(self, member_id: str, *, expected_version: int | None = None) -> MemberDTO:
         """Inativa um cooperado sem exclusão física."""
         SessionContext.require_permission(Permission.MEMBER_WRITE)
 
@@ -222,13 +217,13 @@ class MemberService:
         operator_name = SessionContext.get_current_username()
         operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
 
-        member = self.member_repo.get_by_id(member_id)
-        if not member:
-            raise EntityNotFoundError(f"Cooperado com ID {member_id} não encontrado.")
-        member.deactivate()
+        with writing_turn(self.member_repo) as session:
+            member = self.member_repo.get_by_id(member_id, fresh=True)
+            refuse_if_changed(expected_version, member.version if member else None)
+            if not member:
+                raise EntityNotFoundError(f"Cooperado com ID {member_id} não encontrado.")
+            member.deactivate()
 
-        session = self.member_repo.session
-        try:
             updated = self.member_repo.update(member, commit=False)
             self.audit_repo.log(
                 action=AuditAction.DEACTIVATE,
@@ -238,13 +233,9 @@ class MemberService:
                 user_id=operator_id,
                 session=session,
             )
-            session.commit()
-        except Exception:
-            session.rollback()
-            raise
         return self._to_dto(updated)
 
-    def activate_member(self, member_id: str) -> MemberDTO:
+    def activate_member(self, member_id: str, *, expected_version: int | None = None) -> MemberDTO:
         """Reativa um cooperado."""
         SessionContext.require_permission(Permission.MEMBER_WRITE)
 
@@ -252,13 +243,13 @@ class MemberService:
         operator_name = SessionContext.get_current_username()
         operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
 
-        member = self.member_repo.get_by_id(member_id)
-        if not member:
-            raise EntityNotFoundError(f"Cooperado com ID {member_id} não encontrado.")
-        member.activate()
+        with writing_turn(self.member_repo) as session:
+            member = self.member_repo.get_by_id(member_id, fresh=True)
+            refuse_if_changed(expected_version, member.version if member else None)
+            if not member:
+                raise EntityNotFoundError(f"Cooperado com ID {member_id} não encontrado.")
+            member.activate()
 
-        session = self.member_repo.session
-        try:
             updated = self.member_repo.update(member, commit=False)
             self.audit_repo.log(
                 action=AuditAction.ACTIVATE,
@@ -268,10 +259,6 @@ class MemberService:
                 user_id=operator_id,
                 session=session,
             )
-            session.commit()
-        except Exception:
-            session.rollback()
-            raise
         return self._to_dto(updated)
 
     def get_member(self, member_id: str) -> MemberDTO | None:

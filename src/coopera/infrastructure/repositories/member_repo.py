@@ -132,13 +132,13 @@ class MemberRepository(BaseRepository):
             self.session.flush()
         return self._to_domain(model)
 
-    def get_by_id(self, member_id: str) -> Member | None:
-        """Recupera um cooperado pelo UUID."""
+    def get_by_id(self, member_id: str, *, fresh: bool = False) -> Member | None:
+        """Recupera um cooperado pelo UUID (``fresh``: relê do banco, sem usar o que a sessão guardou)."""
         stmt = select(MemberModel).where(
             MemberModel.id == member_id,
             MemberModel.deleted_at.is_(None),
         )
-        model = self.session.execute(stmt).scalar_one_or_none()
+        model = self.session.execute(stmt.execution_options(populate_existing=fresh)).scalar_one_or_none()
         return self._to_domain(model) if model else None
 
     def get_by_internal_code(self, code: str, *, exclude_id: str | None = None) -> Member | None:

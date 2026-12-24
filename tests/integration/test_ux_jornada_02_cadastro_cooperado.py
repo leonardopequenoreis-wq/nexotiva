@@ -173,6 +173,7 @@ def test_jornada_02_caminho_feliz_cadastro_edicao_inativacao_e_busca(
     updated = svcs.member_service.update_member(edit_dlg.get_update_dto())
     edit_dlg.close()
     assert updated.notes == "Produtor de açaí e castanha"
+    view.refresh()  # a tela recarrega depois de editar; sobre a lista velha, inativar é recusado
 
     # 4. Inativação com cancelamento no meio e depois confirmação
     monkeypatch.setattr(
@@ -453,7 +454,7 @@ def test_atrito_j2_04_cpf_duplicado_na_tela_abre_warning_e_nao_critical(
     monkeypatch.setattr(
         svcs.member_service,
         "deactivate_member",
-        lambda _mid: (_ for _ in ()).throw(ValidationError("Bloqueio de domínio simulado.")),
+        lambda _mid, **_kw: (_ for _ in ()).throw(ValidationError("Bloqueio de domínio simulado.")),
     )
     view.toggle_member_status()
     assert len(captured_boxes["warning"]) == 3
@@ -463,7 +464,7 @@ def test_atrito_j2_04_cpf_duplicado_na_tela_abre_warning_e_nao_critical(
     monkeypatch.setattr(
         svcs.member_service,
         "deactivate_member",
-        lambda _mid: (_ for _ in ()).throw(RuntimeError("falha inesperada simulada")),
+        lambda _mid, **_kw: (_ for _ in ()).throw(RuntimeError("falha inesperada simulada")),
     )
     view.toggle_member_status()
     assert len(captured_boxes["critical"]) == 1

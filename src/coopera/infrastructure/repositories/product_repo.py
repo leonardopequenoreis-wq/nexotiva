@@ -121,8 +121,10 @@ class ProductRepository(BaseRepository):
         product_id: str,
         session: Session | None = None,
         include_deleted: bool = False,
+        *,
+        fresh: bool = False,
     ) -> Product | None:
-        """Recupera produto por ID.
+        """Recupera produto por ID (``fresh``: relê do banco, sem usar o que a sessão guardou).
 
         Preserva assinatura e compatibilidade posicional de get_by_id(product_id, session=None).
         """
@@ -130,7 +132,7 @@ class ProductRepository(BaseRepository):
         stmt = select(ProductModel).where(ProductModel.id == product_id)
         if not include_deleted:
             stmt = stmt.where(ProductModel.deleted_at.is_(None))
-        model = sess.execute(stmt).scalar_one_or_none()
+        model = sess.execute(stmt.execution_options(populate_existing=fresh)).scalar_one_or_none()
         return self._to_domain(model) if model else None
 
     def list_all_historical(
