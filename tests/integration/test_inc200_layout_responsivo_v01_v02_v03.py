@@ -289,7 +289,9 @@ def test_v01_other_dense_dialogs_fit_compact_screen(env_admin):
         ),
     ]
 
+    operator = SessionContext.get_current_user()
     for make_dlg in dialog_factories:
+        SessionContext.set_current_user(operator)  # fechar a troca obrigatória de senha encerra a sessão
         dlg = make_dlg()
         try:
             _assert_dialog_fits_compact_area(

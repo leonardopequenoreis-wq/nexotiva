@@ -287,6 +287,7 @@ def test_a01_dialogs_use_parse_quantity_preserving_three_decimals():
 
     inv_dlg = InventoryDialog([product])
     try:
+        inv_dlg.type_combo.setCurrentIndex(1)
         inv_dlg.qty_input.setText("2,000")
         assert inv_dlg.get_create_dto().quantity == Decimal("2.000")
 

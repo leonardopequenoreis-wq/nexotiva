@@ -32,6 +32,13 @@ class _HideOnCloseFilter(QObject):
         return False
 
 
+def forget_passwords(dialog: QDialog) -> None:
+    """Apaga o que foi digitado nos campos de senha: a janela fechada continua na memória (J-E13)."""
+    for field in dialog.findChildren(QLineEdit):
+        if field.echoMode() != QLineEdit.EchoMode.Normal:
+            field.clear()
+
+
 def create_show_password_checkbox(
     dialog: QDialog,
     fields: Sequence[QLineEdit],

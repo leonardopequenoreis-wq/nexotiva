@@ -138,6 +138,23 @@ Este arquivo resume, para quem usa o Nexotiva, o que muda em cada versão e o qu
 - Correção: o filtro de ano do **Financeiro** e da **Produção** alcança o registro mais antigo.
 - Novo em **Conferir Números**: **Ligações entre registros** acusa registro que aponta para outro que não existe mais.
 - Segurança: nenhuma gravação pode mais sair na auditoria em nome de "administrador" sem alguém logado.
+- Correção: a importação do extrato recusa, com explicação, o valor com o ponto de milhar fora do lugar, o lançamento de OFX sem data ou sem valor e o arquivo OFX que foi baixado pela metade. Antes, o valor podia ser lido errado e o lançamento sumia sem aviso.
+- Correção: o saldo e as entradas e saídas do estoque usam o mesmo dia que aparece na tela, também para o que foi lançado à noite ou sem data informada.
+- Correção: um número com mais casas do que o campo guarda é recusado, em vez de arredondado sem avisar.
+- Correção: repetir uma contagem física ou uma reserva com dados diferentes é recusado, em vez de devolver o resultado da primeira. A data da fixação de preço não pode ser anterior à da entrega nem à da liberação do cooperado.
+- Correção: duas pessoas ligando custos ao mesmo pagamento, ao mesmo tempo, não conseguem mais usar mais do que o valor pago.
+- Segurança: na **Auditoria**, uma tentativa de entrada com um nome que não existe guarda só o começo do que foi digitado, e o CPF fica coberto também na coluna e no filtro de operador.
+- Segurança: um texto cadastrado não consegue mais colocar num PDF uma imagem guardada no computador. O PDF também passa a ser gerado quando o Windows não informa nenhuma tela.
+- Correção: se o Windows não conseguir guardar a chave, **Proteger com Frase-senha** explica o que houve, em vez de deixar o cursor em espera.
+- Correção: **Conferir Números** acusa a linha do extrato conciliada com um lançamento do sentido contrário (entrada com saída).
+- Correção: o preço mínimo do **Planejamento** é sempre o menor que alcança a margem. Em alguns casos ele saía um pouco acima.
+- Correção: quando a leitura falha, nenhuma tela mantém a contagem antiga ("3 lançamentos exibidos", "1 registro") ao lado do aviso.
+- Em **+ Apontar Perda / Ajuste**, o tipo de operação precisa ser escolhido. Antes vinha **Perda**, e um Enter na quantidade gravava uma perda sem querer.
+- Correção: em **Compradores** e na regularização da unidade do estoque, se a lista não puder ser recarregada depois de gravar, a tela diz que já gravou. Reativar um comprador aparece na **Auditoria** como reativação.
+- Correção: a **Auditoria** diz quantos itens ficaram fora de uma lista longa ("e mais 2") e mostra todos os números no formato brasileiro.
+- Correção: o motivo de uma correção, anulação ou cancelamento de coleta com menos de 3 letras é avisado antes de a janela fechar, sem perder o que foi escrito.
+- Segurança: as senhas digitadas são apagadas quando a janela fecha, e sair da troca obrigatória de senha com Esc fica na **Auditoria**. Um erro inesperado no login vai para o log técnico, sem a senha.
+- Correção: o programa abre mesmo quando a pasta de instalação tem "%" no nome, e o cabeçalho mostra o nome novo da cooperativa quando só os módulos deixam de ser gravados.
 
 ## [0.9.4] — dezembro de 2026
 

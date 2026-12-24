@@ -107,6 +107,8 @@ def test_repeated_login_of_an_inactive_operator_says_what_to_do(screen, monkeypa
     results = [QDialog.DialogCode.Accepted, QDialog.DialogCode.Rejected]
     form = SimpleNamespace(
         exec=lambda: results.pop(0),
+        findChildren=lambda _type: [],
+        deleteLater=lambda: None,
         result_create_dto=UserCreateDTO(
             username="Maria.Fin", full_name="Outra Maria", password=PASSWORD, role=UserRole.CONSULTA
         ),

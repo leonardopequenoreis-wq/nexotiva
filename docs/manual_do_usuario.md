@@ -106,7 +106,7 @@ Entradas e saídas de dinheiro.
 Para conferir o caixa com o banco, na aba **Conciliação**:
 
 1. Baixe o extrato no site do banco, de preferência em **OFX**. Se for **CSV**, a primeira linha precisa ter os nomes das colunas, e tem de haver pelo menos **Data** e **Valor**, ou **Data**, **Crédito** e **Débito**. Com a coluna **Valor**, a saída aparece com valor negativo ou com uma coluna **Tipo** (C ou D). Se o arquivo não diz o que é entrada e o que é saída, o programa pergunta antes de importar: na dúvida, responda **Não** e baixe o extrato em OFX. Linhas de saldo e de total são puladas.
-2. Clique em **Importar Extrato (OFX/CSV)** e escolha o arquivo. Os lançamentos aparecem como **Pendentes**.
+2. Clique em **Importar Extrato (OFX/CSV)** e escolha o arquivo. Os lançamentos aparecem como **Pendentes**. Se o programa disser que o arquivo está incompleto, baixe o extrato de novo.
 3. Selecione uma linha e clique em **Conciliar**. O sistema sugere os lançamentos do caixa e as baixas de títulos com o mesmo valor e até 3 dias de diferença. Escolha o certo e clique em **Conciliar**.
 4. Se não houver sugestão, faça antes o lançamento no **Fluxo de Caixa** ou a baixa em **Títulos** e tente de novo. **Ignorar** serve para o que não é da cooperativa e pede o motivo.
 5. A conciliação é de um para um, com o mesmo valor. Se o banco juntou vários recebimentos num depósito só, ou descontou uma tarifa, não há como ligar as linhas: confira a soma à mão, use **Ignorar** e escreva no motivo quais lançamentos formam aquele valor. A tarifa entra como uma saída no **Fluxo de Caixa**.
@@ -144,7 +144,7 @@ Saldo de cada produto.
 - **Com saldo disponível** conta os produtos que podem ser vendidos agora: o que é da cooperativa e não está reservado.
 - **Estoque baixo ou zerado** conta os produtos com até 10 (quilos, latas, sacas...) livres para vender, inclusive os que estão só em custódia ou todos reservados. O aviso **Estoque baixo** do Painel Inicial usa a mesma conta. Produto que nunca teve entrada não aparece.
 - **Contagem Física** confere o saldo com o que existe de fato no armazém. Se a contagem foi feita em outro dia, escolha essa data: o sistema compara com o saldo daquele dia e aplica só a diferença. Antes de gravar, ele mostra o que vai mudar em cada produto: confira se não sobrou ou faltou um algarismo.
-- **+ Apontar Perda / Ajuste** registra perdas e acertos, com a data em que aconteceram.
+- **+ Apontar Perda / Ajuste** registra perdas e acertos, com a data em que aconteceram. Escolha primeiro o **tipo de operação**: nenhum vem marcado.
   - **Começando a usar o programa?** Lance o que já havia no armazém como **Ajuste de Estoque (Entrada / Sobra)**, com data anterior à primeira venda que você for registrar.
   - Produto estragado é **Perda**. O **Ajuste (Saída / Falta)** corrige a quantidade que chegou; com ele, o custo se divide pelo que restou.
 - A aba **Entradas e saídas** mostra cada movimento: **+** é entrada e **-** é saída.
@@ -200,7 +200,7 @@ Veja a seção 8.
 
 ### Auditoria
 
-Lista tudo o que foi criado, alterado ou inativado, com quem fez e quando. **Filtrar** procura por período ou por operador. **Ver Detalhes do Evento** mostra o antes e o depois; de CPF, telefone, endereço e outros dados pessoais aparece só que mudaram. **Exportar CSV** e **Exportar Excel (XLSX)** geram planilhas.
+Lista tudo o que foi criado, alterado ou inativado, com quem fez e quando. **Filtrar** procura por período ou por operador. **Ver Detalhes do Evento** mostra o antes e o depois; de CPF, telefone, endereço e outros dados pessoais aparece só que mudaram. Uma tentativa de entrada com nome que não existe mostra só as primeiras letras digitadas. **Exportar CSV** e **Exportar Excel (XLSX)** geram planilhas.
 
 **Conferir Números** refaz as contas de vendas, caixa, títulos, preços fixados, pesagem, aceites e devoluções, origem do produto vendido, contribuições, estoque, custódia e ligações entre registros a partir dos dados gravados e mostra o que não fecha. Só o Administrador e o Gestor usam, e nada é alterado. Use antes de uma assembleia ou de um fechamento.
 

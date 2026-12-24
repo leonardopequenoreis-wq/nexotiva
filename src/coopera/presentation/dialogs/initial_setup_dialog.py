@@ -32,7 +32,10 @@ from coopera.application.save_watch import SaveWatch
 from coopera.config import config
 from coopera.domain.exceptions import ValidationError, WeakPasswordError
 from coopera.presentation.components.brand_logo import BrandLogo
-from coopera.presentation.components.password_visibility import create_show_password_checkbox
+from coopera.presentation.components.password_visibility import (
+    create_show_password_checkbox,
+    forget_passwords,
+)
 from coopera.presentation.components.responsive_layout import make_dialog_scrollable
 from coopera.presentation.components.screen_feedback import NOT_SAVED, plain_reason
 from coopera.presentation.styles.tokens import ACTIVE_THEME
@@ -196,6 +199,7 @@ class InitialSetupDialog(QDialog):
         form_layout.addWidget(lbl_confirm)
         form_layout.addWidget(self.input_confirm)
 
+        self.finished.connect(lambda _code: forget_passwords(self))
         self.chk_show_password = create_show_password_checkbox(
             self,
             [self.input_password, self.input_confirm],

@@ -21,7 +21,6 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
     QDialogButtonBox,
-    QInputDialog,
     QLineEdit,
     QMessageBox,
     QPushButton,
@@ -447,7 +446,7 @@ def test_j5_happy_path_contrato_coleta_recebimento_vinculo_e_saldos(
     logistics_panel.refresh()
     assert logistics_panel.table_schedules.rowCount() == 1
     logistics_panel.table_schedules.selectRow(0)
-    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: ("Chuva forte bloqueou o ramal", True))
+    monkeypatch.setattr("coopera.presentation.views.logistics_panel.ask_reason", lambda *a, **k: "Chuva forte bloqueou o ramal")
     logistics_panel._on_cancel()
 
     cancelled = next(
@@ -529,7 +528,7 @@ def test_j5_deviations_and_permissions(db_session, monkeypatch, captured_dialogs
     ] == ["Agendadas", "Todas", "Concluídas"]
     logistics_panel.table_schedules.selectRow(0)
     captured_dialogs["warnings"].clear()
-    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: ("", True))
+    monkeypatch.setattr("coopera.presentation.views.logistics_panel.ask_reason", lambda *a, **k: "")
     logistics_panel._on_cancel()
     assert len(captured_dialogs["warnings"]) == 1
     assert "motivo" in captured_dialogs["warnings"][0][1].lower()

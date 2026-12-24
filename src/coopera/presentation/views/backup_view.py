@@ -41,6 +41,7 @@ from coopera.presentation.components.background_task import (
     run_in_background,
 )
 from coopera.presentation.components.brand_logo import load_sidebar_icon
+from coopera.presentation.components.password_visibility import forget_passwords
 from coopera.presentation.components.responsive_layout import (
     CompactTableWidget,
     keep_rows_visible,
@@ -978,12 +979,14 @@ class BackupView(QWidget):
         if dialog is None or ctx is None:
             return
         if dialog.exec() == ConfirmRestoreDialog.DialogCode.Accepted:
+            password = dialog.operator_password
+            forget_passwords(dialog)
             self._start_restore_process(
                 ctx["file_path"],
                 allow_unverified_origin=dialog.allow_unverified_origin,
                 expected_db_sha256=ctx["expected_db_sha256"],
                 expected_archive_sha256=ctx["expected_archive_sha256"],
-                operator_password=dialog.operator_password,
+                operator_password=password,
                 recovery_phrase=ctx["recovery_phrase"],
             )
         else:

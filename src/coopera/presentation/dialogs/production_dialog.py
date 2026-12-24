@@ -30,7 +30,11 @@ from coopera.application.dtos import (
 from coopera.application.session_context import SessionContext
 from coopera.domain.calculations import calculate_line_amount
 from coopera.domain.value_objects import Permission
-from coopera.presentation.components.correction import reason_field
+from coopera.presentation.components.correction import (
+    REASON_MISSING,
+    reason_field,
+    reason_is_missing,
+)
 from coopera.presentation.components.date_field import DateField, dates_are_valid
 from coopera.presentation.components.responsive_layout import make_dialog_scrollable
 from coopera.presentation.styles.palette import palette
@@ -411,8 +415,8 @@ class ProductionDialog(QDialog):
             return
         if not self._total_matches_price():
             return
-        if self.record is not None and not self.reason_input.text().strip():
-            QMessageBox.warning(self, "Atenção", "Escreva o motivo da correção.")
+        if self.record is not None and reason_is_missing(self.reason_input.text()):
+            QMessageBox.warning(self, "Atenção", REASON_MISSING)
             self.reason_input.setFocus()
             return
 

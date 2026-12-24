@@ -361,11 +361,13 @@ class BankReconciliationPanel(QWidget):
     def clear_unread(self) -> None:
         self._entries = []
         self.empty_state.setVisible(False)
+        self.status_label.clear()
 
     @reads_screen
     def refresh(self) -> None:
         if not SessionContext.has_permission(Permission.FINANCE_READ):
             self._entries = []
+            self.status_label.clear()
             self.table.setRowCount(0)
             self.table.setVisible(False)
             self.empty_state.title_label.setText("Conciliação bancária indisponível")

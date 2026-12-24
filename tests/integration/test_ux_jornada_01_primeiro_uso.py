@@ -434,7 +434,7 @@ def test_jornada_01_desvios_realistas(db_session, monkeypatch, captured_boxes):
     assert force_dlg.password_changed_successfully is False
     assert any("diferente da atual" in msg.lower() for _, msg in captured_boxes["warning"])
 
-    force_dlg._handle_cancel()
+    force_dlg.reject()
     assert SessionContext.is_authenticated() is False
     force_dlg.close()
 

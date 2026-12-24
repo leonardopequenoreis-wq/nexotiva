@@ -47,11 +47,33 @@ class PlanningResult:
     cash: tuple[CashPoint, ...]
 
 
+def _minimum_price(quantity: Decimal, cost: Decimal, selling_percent: Decimal, margin_percent: Decimal) -> Decimal:
+    """Menor preço que alcança a margem, com receita e encargos já arredondados ao centavo.
+
+    Condição: receita - custo - encargos >= receita × margem, com receita > 0.
+    O arredondamento dos encargos faz a condição oscilar perto do limite: um preço pode servir e o
+    seguinte não. Por isso uma busca por metades podia passar do menor (E8B-03). Aqui se testa cada
+    receita possível, da menor para a maior, a partir de um piso que nenhuma receita que serve fica
+    abaixo: receita × (1 - encargos - margem) > custo - meio centavo.
+    """
+    thousandths = int(quantity * 1000)
+    cost_cents = int(cost * 100)
+    fee, margin = int(selling_percent * 100), int(margin_percent * 100)  # em centésimos de por cento
+    revenue = max(1, (10_000 * cost_cents - 5_000) // (10_000 - fee - margin))
+    while True:
+        price = max(0, -((500 - 1_000 * revenue) // thousandths))  # menor preço cuja receita chega a ``revenue``
+        revenue = (thousandths * price + 500) // 1_000
+        fees = (revenue * fee + 5_000) // 10_000
+        if (revenue - cost_cents - fees) * 10_000 >= revenue * margin:
+            return Decimal(price) / 100
+        revenue += 1
+
+
 def simulate(values: PlanningInput) -> PlanningResult:
     """Resultado = receita - custos variáveis - fixos - encargos proporcionais.
 
-    Preço-meta = (custo variável unitário + fixos/quantidade) /
-    (1 - encargos/100 - margem-meta/100), arredondado para cima.
+    Preço-meta = menor preço, em centavos, que cobre custos, encargos e margem depois dos
+    arredondamentos (``_minimum_price``).
     Capital adicional = maior déficit na agenda de recebimento/pagamento
     de uma operação, considerando o caixa inicial informado.
     """
@@ -92,33 +114,9 @@ def simulate(values: PlanningInput) -> PlanningResult:
         if contribution > 0
         else None
     )
-
-    def target_met(price_cents: int) -> bool:
-        projected_revenue = (values.quantity * Decimal(price_cents) / 100).quantize(
-            CENT,
-            rounding=ROUND_HALF_UP,
-        )
-        charges = (projected_revenue * percentage).quantize(CENT, rounding=ROUND_HALF_UP)
-        return (
-            projected_revenue > 0
-            and projected_revenue - variable_cost - values.fixed_cost - charges
-            >= projected_revenue * target
-        )
-
-    estimate = (
-        (values.variable_unit_cost + values.fixed_cost / values.quantity)
-        / (1 - percentage - target)
-    ).quantize(CENT, rounding=ROUND_CEILING)
-    low, high = 0, max(1, int(estimate * 100))
-    while not target_met(high):
-        high *= 2
-    while high - low > 1:
-        middle = (high + low) // 2
-        if target_met(middle):
-            high = middle
-        else:
-            low = middle
-    price = Decimal(high) / 100
+    price = _minimum_price(
+        values.quantity, variable_cost + values.fixed_cost, values.selling_percent, values.target_margin_percent
+    )
     balance = values.initial_cash
     minimum = balance
     points = []

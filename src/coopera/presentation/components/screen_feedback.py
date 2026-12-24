@@ -142,9 +142,11 @@ def load_screen(view: QWidget, load: Callable[[], Any]) -> bool:
 def show_unread(view: QWidget, message: str = NOT_READ) -> None:
     """Troca os números da tela por "—", esvazia as tabelas e mostra o aviso no alto."""
     view._load_failed = True
-    clear = getattr(view, "clear_unread", None)
-    if callable(clear):
-        clear()
+    # Também os painéis de dentro (abas): "3 reservas registradas" ficava no rodapé de uma aba esvaziada.
+    for part in (view, *view.findChildren(QWidget)):
+        clear = None if isinstance(part, StatCard) else getattr(part, "clear_unread", None)
+        if callable(clear):
+            clear()
     lazy_tabs = getattr(view, "_lazy", None)
     if lazy_tabs is not None:
         lazy_tabs.emptied()

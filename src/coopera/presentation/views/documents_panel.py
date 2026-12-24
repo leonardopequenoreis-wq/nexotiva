@@ -179,14 +179,18 @@ class DocumentsPanel(QWidget):
             reason=delete_reason,
         )
 
+    def clear_unread(self) -> None:
+        self._docs = []
+        self.status_label.clear()
+        self._update_buttons()
+
     @reads_screen
     def refresh(self) -> None:
         if not SessionContext.has_any_permission(
             Permission.MEMBER_READ, Permission.SALES_READ, Permission.FINANCE_READ, Permission.REPORT_VIEW
         ):
-            self._docs = []
             self.table.setRowCount(0)
-            self._update_buttons()
+            self.clear_unread()
             return
         etype = self.entity_filter.currentData()
         only_alerts = self.chk_only_alerts.isChecked()
