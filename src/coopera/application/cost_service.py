@@ -3,12 +3,8 @@
 
 """Serviço de gestão de custos de produção da cooperativa."""
 
-from collections.abc import Iterator
-from contextlib import contextmanager
 from datetime import date
 from decimal import Decimal
-
-from sqlalchemy.orm import Session
 
 from coopera.application.corrections import changed_fields, required_reason, snapshot
 from coopera.application.dtos import (
@@ -17,7 +13,7 @@ from coopera.application.dtos import (
     ProductionCostUpdateDTO,
 )
 from coopera.application.session_context import SessionContext
-from coopera.application.sync.local_mutation_coordinator import LocalSyncMutationCoordinator
+from coopera.application.writing_turn import refuse_if_changed, writing_turn
 from coopera.domain.entities import ProductionCost
 from coopera.domain.exceptions import EntityNotFoundError, ValidationError
 from coopera.domain.money_dates import check_money_date
@@ -79,22 +75,8 @@ class CostService:
             product_name=name,
             financial_transaction_id=cost.financial_transaction_id,
             notes=cost.notes,
+            version=cost.version,
         )
-
-    @contextmanager
-    def _writing(self) -> Iterator[Session]:
-        """Toma a vez de gravar antes da primeira leitura e confirma no fim (E8B-04).
-
-        Sem isso, duas janelas conferiam o mesmo pagamento livre e as duas gravavam o custo nele.
-        """
-        session = self.cost_repo.session
-        try:
-            LocalSyncMutationCoordinator(session=session, device_id=self.cost_repo._device_id).acquire_begin_immediate()
-            yield session
-            session.commit()
-        except Exception:
-            session.rollback()
-            raise
 
     def _refuse_overused_payment(self, cost: ProductionCost) -> None:
         """R37: um pagamento pode cobrir vários custos, mas nunca mais do que saiu do caixa."""
@@ -143,7 +125,7 @@ class CostService:
             notes=dto.notes,
         )
         cost.validate()
-        with self._writing() as session:
+        with writing_turn(self.cost_repo) as session:
             self._refuse_overused_payment(cost)
             saved = self.cost_repo.add(cost, commit=False)
             self.audit_repo.log(
@@ -170,6 +152,7 @@ class CostService:
         dto: ProductionCostUpdateDTO,
         *,
         reason: str,
+        expected_version: int | None = None,
     ) -> ProductionCostDTO:
         """Corrige um custo lançado errado. O motivo e o valor anterior ficam na auditoria."""
         SessionContext.require_permission(Permission.COSTS_WRITE)
@@ -178,8 +161,9 @@ class CostService:
         operator_name = SessionContext.get_current_username()
         operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
 
-        with self._writing() as session:
+        with writing_turn(self.cost_repo) as session:
             existing = self.cost_repo.get_by_id(dto.id)
+            refuse_if_changed(expected_version, existing.version if existing else None)
             if not existing:
                 raise EntityNotFoundError(f"Custo {dto.id} não encontrado.")
             before = self._audit_snapshot(existing)
@@ -218,7 +202,7 @@ class CostService:
             )
         return self._to_dto(saved)
 
-    def delete_cost(self, cost_id: str, *, reason: str) -> None:
+    def delete_cost(self, cost_id: str, *, reason: str, expected_version: int | None = None) -> None:
         """Anula um custo que não existiu: sai das contas, mas o registro e o motivo continuam guardados."""
         SessionContext.require_permission(Permission.COSTS_WRITE)
         why = required_reason(reason, what="da anulação")
@@ -226,8 +210,9 @@ class CostService:
         operator_name = SessionContext.get_current_username()
         operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
 
-        with self._writing() as session:
+        with writing_turn(self.cost_repo) as session:
             existing = self.cost_repo.get_by_id(cost_id)
+            refuse_if_changed(expected_version, existing.version if existing else None)
             if not existing:
                 raise EntityNotFoundError(f"Custo {cost_id} não encontrado.")
             existing.soft_delete()
@@ -253,7 +238,7 @@ class CostService:
         operator_name = SessionContext.get_current_username()
         operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
 
-        with self._writing() as session:
+        with writing_turn(self.cost_repo) as session:
             existing = self.cost_repo.get_by_id(cost_id)
             if not existing:
                 raise EntityNotFoundError(f"Custo {cost_id} não encontrado.")

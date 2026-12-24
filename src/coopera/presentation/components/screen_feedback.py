@@ -17,7 +17,7 @@ from PySide6.QtWidgets import QBoxLayout, QMessageBox, QTableWidget, QWidget
 
 from coopera.application.save_watch import SaveWatch
 from coopera.domain.device_identity import domain_error_title
-from coopera.domain.exceptions import CooperaDomainError
+from coopera.domain.exceptions import CooperaDomainError, StaleRecordError
 from coopera.presentation.components.stat_card import StatCard
 from coopera.presentation.components.status_banner import StatusBanner
 
@@ -37,15 +37,19 @@ NOT_READ = (
 # --- Gravar ---------------------------------------------------------------------------------------
 
 
-def try_save(parent: QWidget, save: Callable[..., Any], *args: Any, refused: str = "Atenção", **kwargs: Any) -> bool:
+def try_save(parent: QWidget, save: Callable[..., Any], *args: Any, refused: str = "Atenção", **kwargs: Any) -> bool | None:
     """Executa ``save(*args, **kwargs)`` e avisa se ela não aconteceu.
 
     ``True`` quer dizer gravado: saia do laço do formulário e só depois recarregue a tela
-    (``refresh_after_save``). ``False``: nada foi gravado e a pessoa já foi avisada.
+    (``refresh_after_save``). ``False``: nada foi gravado e a pessoa já foi avisada. ``None``: também não
+    gravou, porque o registro mudou depois que a lista foi aberta; repetir não adianta (``finish_correction``).
     """
     watch = SaveWatch()
     try:
         save(*args, **kwargs)
+    except StaleRecordError as exc:
+        QMessageBox.warning(parent, refused, str(exc))
+        return None
     except CooperaDomainError as exc:
         QMessageBox.warning(parent, domain_error_title(exc, refused), str(exc))
         return False
@@ -89,6 +93,15 @@ def _reloaded(reload: Callable[[], Any]) -> bool:
     except Exception:
         logger.exception("Gravado, mas a tela não recarregou.")
         return False
+
+
+def finish_correction(parent: QWidget, saved: bool | None, reload: Callable[[], Any]) -> bool:
+    """Depois de ``try_save`` numa correção: atualiza a lista e diz se o formulário terminou."""
+    if saved:
+        refresh_after_save(parent, reload)
+    elif saved is None:
+        reload()  # a pessoa precisa ver o valor de agora antes de corrigir de novo
+    return saved is not False
 
 
 def plain_reason(exc: Exception, fallback: str) -> str:

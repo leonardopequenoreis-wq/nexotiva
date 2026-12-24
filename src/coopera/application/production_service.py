@@ -15,6 +15,7 @@ from coopera.application.dtos import (
 )
 from coopera.application.member_privacy import one_cpf_check, visible_cpf
 from coopera.application.session_context import SessionContext
+from coopera.application.writing_turn import refuse_if_changed, writing_turn
 from coopera.domain.calculations import calculate_line_amount
 from coopera.domain.entities import Member, Product, ProductionRecord
 from coopera.domain.exceptions import EntityNotFoundError, ValidationError
@@ -95,6 +96,7 @@ class ProductionService:
             member_internal_code=member_internal_code,
             member_cpf=visible_cpf(member_cpf),
             member_community=member_community,
+            version=entity.version,
         )
 
     def _validated_record(
@@ -184,50 +186,53 @@ class ProductionService:
             raise
         return self._to_dto(saved)
 
-    def _editable(self, record_id: str) -> ProductionRecord:
-        record = self.production_repo.get_by_id(record_id)
+    def _editable(self, record_id: str, expected_version: int | None) -> ProductionRecord:
+        record = self.production_repo.get_by_id(record_id, fresh=True)
+        refuse_if_changed(expected_version, record.version if record else None)
         if record is None:
             raise EntityNotFoundError("Colheita não encontrada. Atualize a tela.")
         return record
 
     def correct_production(
-        self, record_id: str, dto: ProductionRecordCreateDTO, *, reason: str
+        self, record_id: str, dto: ProductionRecordCreateDTO, *, reason: str, expected_version: int | None = None
     ) -> ProductionRecordDTO:
         """Corrige uma colheita lançada errado (C7). O motivo e o valor anterior ficam na auditoria."""
         SessionContext.require_permission(Permission.PRODUCTION_WRITE)
         why = required_reason(reason, what="da correção")
-        record = self._editable(record_id)
-        fixed, member, product = self._validated_record(dto, current=record)
-        if fixed.unit_price is None and fixed.total_value is None and not SessionContext.has_permission(
-            Permission.FINANCE_READ
-        ):
-            # Quem não vê preço recebe o campo vazio: vazio aqui é "não mexi", e não "apague".
-            fixed.unit_price, fixed.total_value = record.unit_price, record.total_value
-            total = None
-            if record.unit_price is not None:
-                total = fixed.quantity * record.unit_price
-            elif record.total_value is not None and record.quantity > 0:  # só o total: mantém o valor por unidade
-                total = record.total_value * fixed.quantity / record.quantity
-            if total is not None:
-                fixed.total_value = total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-        before = self._audit_snapshot(record)
-        for field in _CORRECTABLE:
-            setattr(record, field, getattr(fixed, field))
-        changes = changed_fields(before, self._audit_snapshot(record))
-        if not changes:
-            raise ValidationError("Nada foi alterado. Mude algum campo ou cancele.")
-        return self._save_correction(
-            record, AuditAction.UPDATE, {"member": member.name, "product": product.name, "reason": why, "changes": changes}
-        )
+        with writing_turn(self.production_repo):
+            record = self._editable(record_id, expected_version)
+            fixed, member, product = self._validated_record(dto, current=record)
+            if fixed.unit_price is None and fixed.total_value is None and not SessionContext.has_permission(
+                Permission.FINANCE_READ
+            ):
+                # Quem não vê preço recebe o campo vazio: vazio aqui é "não mexi", e não "apague".
+                fixed.unit_price, fixed.total_value = record.unit_price, record.total_value
+                total = None
+                if record.unit_price is not None:
+                    total = fixed.quantity * record.unit_price
+                elif record.total_value is not None and record.quantity > 0:  # só o total: mantém o valor por unidade
+                    total = record.total_value * fixed.quantity / record.quantity
+                if total is not None:
+                    fixed.total_value = total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            before = self._audit_snapshot(record)
+            for field in _CORRECTABLE:
+                setattr(record, field, getattr(fixed, field))
+            changes = changed_fields(before, self._audit_snapshot(record))
+            if not changes:
+                raise ValidationError("Nada foi alterado. Mude algum campo ou cancele.")
+            return self._save_correction(
+                record, AuditAction.UPDATE, {"member": member.name, "product": product.name, "reason": why, "changes": changes}
+            )
 
-    def annul_production(self, record_id: str, *, reason: str) -> None:
+    def annul_production(self, record_id: str, *, reason: str, expected_version: int | None = None) -> None:
         """Tira das contas uma colheita que não existiu. O registro continua no banco (C7)."""
         SessionContext.require_permission(Permission.PRODUCTION_WRITE)
         why = required_reason(reason, what="da anulação")
-        record = self._editable(record_id)
-        details = {"operation": "Anulação", "reason": why, **self._audit_snapshot(record)}
-        record.deleted_at = datetime.now(UTC)
-        self._save_correction(record, AuditAction.DELETE, details)
+        with writing_turn(self.production_repo):
+            record = self._editable(record_id, expected_version)
+            details = {"operation": "Anulação", "reason": why, **self._audit_snapshot(record)}
+            record.deleted_at = datetime.now(UTC)
+            self._save_correction(record, AuditAction.DELETE, details)
 
     def _audit_snapshot(self, record: ProductionRecord) -> dict[str, object]:
         member = self.member_repo.get_by_id(record.member_id)
@@ -243,21 +248,16 @@ class ProductionService:
     ) -> ProductionRecordDTO:
         record.updated_at = datetime.now(UTC)
         session = self.production_repo.session
-        try:
-            saved = self.production_repo.update(record, commit=False)
-            self.audit_repo.log(
-                action=action,
-                entity_name="ProductionRecord",
-                entity_id=record.id,
-                user=SessionContext.get_current_username(),
-                user_id=SessionContext.get_current_user_id(),
-                details=details,
-                session=session,
-            )
-            session.commit()
-        except Exception:
-            session.rollback()
-            raise
+        saved = self.production_repo.update(record, commit=False)
+        self.audit_repo.log(
+            action=action,
+            entity_name="ProductionRecord",
+            entity_id=record.id,
+            user=SessionContext.get_current_username(),
+            user_id=SessionContext.get_current_user_id(),
+            details=details,
+            session=session,
+        )
         return self._to_dto(saved)
 
     def oldest_record_date(self) -> date | None:

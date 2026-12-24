@@ -376,13 +376,13 @@ class FinanceRepository(BaseRepository):
             self.session.flush()
         return self._to_domain_transaction(model)
 
-    def get_transaction_by_id(self, tx_id: str) -> FinancialTransaction | None:
-        """Busca transação pelo UUID."""
+    def get_transaction_by_id(self, tx_id: str, *, fresh: bool = False) -> FinancialTransaction | None:
+        """Busca transação pelo UUID. ``fresh`` relê do banco, e não da memória."""
         stmt = select(FinancialTransactionModel).where(
             FinancialTransactionModel.id == tx_id,
             FinancialTransactionModel.deleted_at.is_(None),
         )
-        model = self.session.execute(stmt).scalar_one_or_none()
+        model = self.session.execute(stmt, execution_options={"populate_existing": fresh}).scalar_one_or_none()
         return self._to_domain_transaction(model) if model else None
 
     def origin_of_transaction(self, tx_id: str) -> str | None:

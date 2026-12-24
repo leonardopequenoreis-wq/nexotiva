@@ -121,13 +121,13 @@ class ProductionRepository(BaseRepository):
             self.session.flush()
         return self._to_domain(model)
 
-    def get_by_id(self, record_id: str) -> ProductionRecord | None:
-        """Recupera registro de produção por UUID."""
+    def get_by_id(self, record_id: str, *, fresh: bool = False) -> ProductionRecord | None:
+        """Recupera registro de produção por UUID. ``fresh`` relê do banco, e não da memória."""
         stmt = select(ProductionRecordModel).where(
             ProductionRecordModel.id == record_id,
             ProductionRecordModel.deleted_at.is_(None),
         )
-        model = self.session.execute(stmt).scalar_one_or_none()
+        model = self.session.execute(stmt, execution_options={"populate_existing": fresh}).scalar_one_or_none()
         return self._to_domain(model) if model else None
 
     def oldest_record_date(self) -> date | None:

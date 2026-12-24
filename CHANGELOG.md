@@ -155,6 +155,7 @@ Este arquivo resume, para quem usa o Nexotiva, o que muda em cada versão e o qu
 - Correção: o motivo de uma correção, anulação ou cancelamento de coleta com menos de 3 letras é avisado antes de a janela fechar, sem perder o que foi escrito.
 - Segurança: as senhas digitadas são apagadas quando a janela fecha, e sair da troca obrigatória de senha com Esc fica na **Auditoria**. Um erro inesperado no login vai para o log técnico, sem a senha.
 - Correção: o programa abre mesmo quando a pasta de instalação tem "%" no nome, e o cabeçalho mostra o nome novo da cooperativa quando só os módulos deixam de ser gravados.
+- Correção: corrigir ou anular um custo, um lançamento ou uma colheita que outra pessoa mudou depois que a lista foi aberta não apaga mais a mudança dela, e o mesmo vale para o cooperado vinculado a um lançamento. O programa avisa, não grava e atualiza a lista.
 
 ## [0.9.4] — dezembro de 2026
 

@@ -34,7 +34,7 @@ from coopera.application.save_watch import SaveWatch
 from coopera.application.session_context import SessionContext
 from coopera.application.title_service import TitleService
 from coopera.domain.device_identity import domain_error_title
-from coopera.domain.exceptions import CooperaDomainError
+from coopera.domain.exceptions import CooperaDomainError, StaleRecordError
 from coopera.domain.value_objects import Permission, TransactionType
 from coopera.presentation.components.action_state import set_action_state
 from coopera.presentation.components.correction import ask_annul_reason
@@ -46,6 +46,7 @@ from coopera.presentation.components.responsive_layout import (
     scrollable_page_layout,
 )
 from coopera.presentation.components.screen_feedback import (
+    finish_correction,
     reads_screen,
     refresh_after_save,
     report_failure,
@@ -83,6 +84,7 @@ class LinkTransactionMemberDialog(QDialog):
         self.finance_service = finance_service
         self.tx = tx
         self.updated = False
+        self.outdated = False  # o lançamento mudou enquanto a janela estava aberta
 
         self.setWindowTitle("Vincular Cooperado ao Lançamento")
         self.setMinimumWidth(440)
@@ -169,9 +171,15 @@ class LinkTransactionMemberDialog(QDialog):
             return
         watch = SaveWatch()
         try:
-            self.finance_service.update_transaction_member(self.tx.id, chosen_member_id)
+            self.finance_service.update_transaction_member(
+                self.tx.id, chosen_member_id, expected_version=self.tx.version
+            )
             self.updated = True
             self.accept()
+        except StaleRecordError as exc:
+            QMessageBox.warning(self, "Erro ao Atualizar Vínculo", str(exc))
+            self.outdated = True
+            self.reject()
         except CooperaDomainError as exc:
             QMessageBox.warning(self, domain_error_title(exc, "Erro ao Atualizar Vínculo"), str(exc))
         except Exception:
@@ -635,7 +643,11 @@ class FinanceView(QWidget):
         if tx is None:
             return
         try:
-            self.finance_service.ensure_can_correct(tx.id)
+            self.finance_service.ensure_can_correct(tx.id, tx.version)
+        except StaleRecordError as e:
+            QMessageBox.warning(self, "Erro ao Corrigir", str(e))
+            self.refresh()
+            return
         except CooperaDomainError as e:
             QMessageBox.information(self, "Corrija na origem", str(e))
             return
@@ -645,12 +657,14 @@ class FinanceView(QWidget):
             categories=self.finance_service.list_categories(), members=members, parent=self, transaction=tx
         )
         while dialog.exec():
-            if try_save(
+            saved = try_save(
                 self,
-                lambda: self.finance_service.correct_transaction(tx.id, dialog.get_dto(), reason=dialog.reason_input.text()),
+                lambda: self.finance_service.correct_transaction(
+                    tx.id, dialog.get_dto(), reason=dialog.reason_input.text(), expected_version=tx.version
+                ),
                 refused="Erro ao Corrigir",
-            ):
-                refresh_after_save(self, self.refresh)
+            )
+            if finish_correction(self, saved, self.refresh):
                 break
 
     def annul_selected(self) -> None:
@@ -659,7 +673,7 @@ class FinanceView(QWidget):
         if tx is None:
             return
         try:
-            self.finance_service.ensure_can_correct(tx.id)
+            self.finance_service.ensure_can_correct(tx.id, tx.version)
             reason = ask_annul_reason(
                 self,
                 "Anular Lançamento",
@@ -667,11 +681,18 @@ class FinanceView(QWidget):
             )
             if reason is None:
                 return
+        except StaleRecordError as e:
+            QMessageBox.warning(self, "Erro ao Anular", str(e))
+            self.refresh()
+            return
         except CooperaDomainError as e:
             QMessageBox.warning(self, domain_error_title(e, "Erro ao Anular"), str(e))
             return
-        if try_save(self, self.finance_service.annul_transaction, tx.id, reason=reason, refused="Erro ao Anular"):
-            refresh_after_save(self, self.refresh)
+        saved = try_save(
+            self, self.finance_service.annul_transaction, tx.id, reason=reason, expected_version=tx.version,
+            refused="Erro ao Anular",
+        )
+        finish_correction(self, saved, self.refresh)
 
     def open_link_member_dialog(self) -> None:
         """Abre modal para vincular ou desvincular um cooperado do lançamento selecionado."""
@@ -699,4 +720,6 @@ class FinanceView(QWidget):
         )
         if dialog.exec() == QDialog.DialogCode.Accepted:
             QMessageBox.information(self, "Sucesso", "Vínculo de cooperado atualizado com sucesso!")
+            self.refresh()
+        elif dialog.outdated:
             self.refresh()

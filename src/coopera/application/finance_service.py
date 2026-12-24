@@ -16,6 +16,7 @@ from coopera.application.dtos import (
 from coopera.application.member_privacy import one_cpf_check, visible_cpf
 from coopera.application.session_context import SessionContext
 from coopera.application.title_service import mask_private_cash, private_cash_labels
+from coopera.application.writing_turn import refuse_if_changed, writing_turn
 from coopera.domain.entities import FinancialCategory, FinancialTransaction
 from coopera.domain.exceptions import EntityNotFoundError, ValidationError
 from coopera.domain.money_dates import check_money_date
@@ -99,6 +100,7 @@ class FinanceService:
             notes=entity.notes,
             responsible_user=entity.responsible_user,
             is_refund=entity.id in self.finance_repo.reversal_ids() if is_refund is None else is_refund,
+            version=entity.version,
         )
 
     @one_cpf_check()
@@ -133,6 +135,8 @@ class FinanceService:
         self, dto: TransactionCreateDTO, operator_name: str, current: FinancialTransaction | None = None
     ) -> FinancialTransaction:
         """Confere os dados do lançamento; ``current`` é o lançamento em correção."""
+        # Sem ``exact``: outros serviços lançam aqui valores calculados, arredondados ao centavo de propósito
+        # (test_monetary_precision). O que a pessoa digita chega como texto e já é recusado com casas a mais.
         dec_amount = parse_decimal(dto.amount)
 
         # Se houver cooperado vinculado, verifica existência e situação ativa
@@ -194,13 +198,14 @@ class FinanceService:
             raise
         return self._to_dto(saved)
 
-    def _editable(self, tx_id: str) -> FinancialTransaction:
+    def _editable(self, tx_id: str, expected_version: int | None) -> FinancialTransaction:
         """Lançamento avulso, que pode ser corrigido aqui (C7).
 
         O que nasceu de uma baixa, estorno ou conciliação se corrige na origem: mudar só o caixa
         deixaria os dois lados com valores diferentes.
         """
-        tx = self.finance_repo.get_transaction_by_id(tx_id)
+        tx = self.finance_repo.get_transaction_by_id(tx_id, fresh=True)
+        refuse_if_changed(expected_version, tx.version if tx else None)
         if tx is None:
             raise EntityNotFoundError("Lançamento não encontrado. Atualize a tela.")
         origin = self.finance_repo.origin_of_transaction(tx.id)
@@ -208,35 +213,39 @@ class FinanceService:
             raise ValidationError(_ORIGIN_HELP[origin])
         return tx
 
-    def ensure_can_correct(self, tx_id: str) -> None:
+    def ensure_can_correct(self, tx_id: str, expected_version: int | None = None) -> None:
         """Avisa antes de abrir o formulário quando a correção é feita em outra tela."""
         SessionContext.require_permission(Permission.FINANCE_WRITE)
-        self._editable(tx_id)
+        self._editable(tx_id, expected_version)
 
-    def correct_transaction(self, tx_id: str, dto: TransactionCreateDTO, *, reason: str) -> TransactionDTO:
+    def correct_transaction(
+        self, tx_id: str, dto: TransactionCreateDTO, *, reason: str, expected_version: int | None = None
+    ) -> TransactionDTO:
         """Corrige um lançamento avulso. O motivo e o valor anterior ficam na auditoria."""
         SessionContext.require_permission(Permission.FINANCE_WRITE)
         why = required_reason(reason, what="da correção")
-        tx = self._editable(tx_id)
-        fixed = self._validated_transaction(dto, tx.responsible_user or "", current=tx)
-        before = self._audit_snapshot(tx)
-        for field in _CORRECTABLE:
-            setattr(tx, field, getattr(fixed, field))
-        changes = changed_fields(before, self._audit_snapshot(tx))
-        if not changes:
-            raise ValidationError("Nada foi alterado. Mude algum campo ou cancele.")
-        return self._save_correction(
-            tx, AuditAction.UPDATE, {"description": tx.description, "reason": why, "changes": changes}
-        )
+        with writing_turn(self.finance_repo):
+            tx = self._editable(tx_id, expected_version)
+            fixed = self._validated_transaction(dto, tx.responsible_user or "", current=tx)
+            before = self._audit_snapshot(tx)
+            for field in _CORRECTABLE:
+                setattr(tx, field, getattr(fixed, field))
+            changes = changed_fields(before, self._audit_snapshot(tx))
+            if not changes:
+                raise ValidationError("Nada foi alterado. Mude algum campo ou cancele.")
+            return self._save_correction(
+                tx, AuditAction.UPDATE, {"description": tx.description, "reason": why, "changes": changes}
+            )
 
-    def annul_transaction(self, tx_id: str, *, reason: str) -> None:
+    def annul_transaction(self, tx_id: str, *, reason: str, expected_version: int | None = None) -> None:
         """Tira do caixa um lançamento avulso que não existiu. O registro continua no banco."""
         SessionContext.require_permission(Permission.FINANCE_WRITE)
         why = required_reason(reason, what="da anulação")
-        tx = self._editable(tx_id)
-        details = {"operation": "Anulação", "reason": why, **self._audit_snapshot(tx)}
-        tx.deleted_at = datetime.now(UTC)
-        self._save_correction(tx, AuditAction.DELETE, details)
+        with writing_turn(self.finance_repo):
+            tx = self._editable(tx_id, expected_version)
+            details = {"operation": "Anulação", "reason": why, **self._audit_snapshot(tx)}
+            tx.deleted_at = datetime.now(UTC)
+            self._save_correction(tx, AuditAction.DELETE, details)
 
     def _audit_snapshot(self, tx: FinancialTransaction) -> dict[str, object]:
         member = self.member_repo.get_by_id(tx.member_id) if tx.member_id else None
@@ -252,27 +261,24 @@ class FinanceService:
     ) -> TransactionDTO:
         tx.updated_at = datetime.now(UTC)
         session = self.finance_repo.session
-        try:
-            saved = self.finance_repo.update_transaction(tx, commit=False)
-            self.audit_repo.log(
-                action=action,
-                entity_name="FinancialTransaction",
-                entity_id=tx.id,
-                user=SessionContext.get_current_username(),
-                user_id=SessionContext.get_current_user_id(),
-                details=details,
-                session=session,
-            )
-            session.commit()
-        except Exception:
-            session.rollback()
-            raise
+        saved = self.finance_repo.update_transaction(tx, commit=False)
+        self.audit_repo.log(
+            action=action,
+            entity_name="FinancialTransaction",
+            entity_id=tx.id,
+            user=SessionContext.get_current_username(),
+            user_id=SessionContext.get_current_user_id(),
+            details=details,
+            session=session,
+        )
         return self._to_dto(saved)
 
     def update_transaction_member(
         self,
         tx_id: str,
         member_id: str | None,
+        *,
+        expected_version: int | None = None,
     ) -> TransactionDTO:
         """Vincula ou desvincula um cooperado em um lançamento financeiro existente."""
         SessionContext.require_permission(Permission.FINANCE_WRITE)
@@ -280,47 +286,47 @@ class FinanceService:
         operator_name = SessionContext.get_current_username()
         operator_id = SessionContext.get_current_user_id() if SessionContext.is_authenticated() else None
 
-        tx = self.finance_repo.get_transaction_by_id(tx_id)
-        if not tx:
-            raise EntityNotFoundError(f"Lançamento financeiro com ID {tx_id} não encontrado.")
-        if tx.id in private_cash_labels(self.finance_repo.session):
-            # C-03 (Inc 180): o cooperado deste lançamento é reservado para este perfil.
-            raise ValidationError(
-                "O detalhe deste lançamento é reservado. Só quem pode ver as vendas particulares "
-                "altera o cooperado vinculado a ele."
-            )
-
-        normalized_member_id = (member_id or "").strip() or None
-        if normalized_member_id == tx.member_id:
-            return self._to_dto(tx)
-        known, title_member_id = self.finance_repo.title_member_of_transaction(tx.id)
-        restoring = title_member_id is not None and normalized_member_id == title_member_id
-        if not known and self.finance_repo.origin_of_transaction(tx.id) == "TITLE":
-            raise ValidationError(
-                "Pela descrição, este lançamento veio da baixa de um título que não está nesta estação. Corrija na "
-                "estação que fez a baixa."
-            )
-        if title_member_id is not None and not restoring:
-            # R22 (23/12/2026): o pagamento passava para outra pessoa, e o título continuava no nome certo.
-            raise ValidationError(
-                "Este lançamento veio da baixa de um título, e o cooperado é o do título. Se o título saiu no nome "
-                "errado, estorne a baixa e cancele o título em Financeiro, na aba Títulos."
-            )
-        if normalized_member_id is not None and not restoring:
-            member = self.member_repo.get_by_id(normalized_member_id)
-            if not member:
-                raise EntityNotFoundError(f"Cooperado com ID {normalized_member_id} não encontrado.")
-            if not member.is_active:
+        with writing_turn(self.finance_repo) as session:
+            tx = self.finance_repo.get_transaction_by_id(tx_id, fresh=True)
+            refuse_if_changed(expected_version, tx.version if tx else None)
+            if not tx:
+                raise EntityNotFoundError(f"Lançamento financeiro com ID {tx_id} não encontrado.")
+            if tx.id in private_cash_labels(self.finance_repo.session):
+                # C-03 (Inc 180): o cooperado deste lançamento é reservado para este perfil.
                 raise ValidationError(
-                    f"O cooperado '{member.name}' está inativo e não pode ser vinculado a lançamentos financeiros."
+                    "O detalhe deste lançamento é reservado. Só quem pode ver as vendas particulares "
+                    "altera o cooperado vinculado a ele."
                 )
 
-        previous_member_id = tx.member_id
-        tx.member_id = normalized_member_id
-        tx.updated_at = datetime.now(UTC)
+            normalized_member_id = (member_id or "").strip() or None
+            if normalized_member_id == tx.member_id:
+                return self._to_dto(tx)
+            known, title_member_id = self.finance_repo.title_member_of_transaction(tx.id)
+            restoring = title_member_id is not None and normalized_member_id == title_member_id
+            if not known and self.finance_repo.origin_of_transaction(tx.id) == "TITLE":
+                raise ValidationError(
+                    "Pela descrição, este lançamento veio da baixa de um título que não está nesta estação. Corrija na "
+                    "estação que fez a baixa."
+                )
+            if title_member_id is not None and not restoring:
+                # R22 (23/12/2026): o pagamento passava para outra pessoa, e o título continuava no nome certo.
+                raise ValidationError(
+                    "Este lançamento veio da baixa de um título, e o cooperado é o do título. Se o título saiu no nome "
+                    "errado, estorne a baixa e cancele o título em Financeiro, na aba Títulos."
+                )
+            if normalized_member_id is not None and not restoring:
+                member = self.member_repo.get_by_id(normalized_member_id)
+                if not member:
+                    raise EntityNotFoundError(f"Cooperado com ID {normalized_member_id} não encontrado.")
+                if not member.is_active:
+                    raise ValidationError(
+                        f"O cooperado '{member.name}' está inativo e não pode ser vinculado a lançamentos financeiros."
+                    )
 
-        session = self.finance_repo.session
-        try:
+            previous_member_id = tx.member_id
+            tx.member_id = normalized_member_id
+            tx.updated_at = datetime.now(UTC)
+
             saved = self.finance_repo.update_transaction(tx, commit=False)
             self.audit_repo.log(
                 action=AuditAction.UPDATE,
@@ -335,10 +341,6 @@ class FinanceService:
                 },
                 session=session,
             )
-            session.commit()
-        except Exception:
-            session.rollback()
-            raise
         return self._to_dto(saved)
 
     def oldest_transaction_date(self) -> date | None:
