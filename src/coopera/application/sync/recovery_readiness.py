@@ -113,8 +113,8 @@ def evaluate_recovery_readiness(
     Impedimentos por par exigido: sem pareamento ativo; sem comparação comprovada cujo pedido
     foi emitido depois da restauração; divergência; registro sem as posições de outras origens;
     posições de outras origens que o par tinha e que não estão aqui nem numa quarentena íntegra
-    (``faltando = posições_do_par - local_other_slots - coverage.other_quarantined``), porque a
-    retomada não garante reenvio.
+    (``faltando = posições_do_par - local_other_slots - quarentena``, contando as divergentes guardadas,
+    que têm impedimento próprio), porque a retomada não garante reenvio.
     Impedimentos gerais: momento da restauração desconhecido; nenhum par exigido (só pode ser
     superado na liberação por declaração escrita do administrador, regra decidida em 4/12/2026;
     ver ``release_recovered_generation``); lacunas sem
@@ -164,7 +164,8 @@ def evaluate_recovery_readiness(
         if confirmation.only_remote_other_slots is None:
             blockers.append(ReadinessBlockerDTO(PEER_CONFIRMATION_INCOMPLETE, peer.peer_device_id))
         else:
-            missing = confirmation.only_remote_other_slots - local_other_slots - set(coverage.other_quarantined)
+            guarded = set(coverage.other_quarantined) | set(coverage.other_divergent)
+            missing = confirmation.only_remote_other_slots - local_other_slots - guarded
             if missing:
                 blockers.append(ReadinessBlockerDTO(PEER_HAS_OTHER_ORIGIN_EVENTS, peer.peer_device_id, len(missing)))
     if not required:

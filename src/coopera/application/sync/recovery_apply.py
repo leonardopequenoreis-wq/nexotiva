@@ -23,7 +23,9 @@ Esta camada **não** libera a geração e não decide divergências.
 from __future__ import annotations
 
 import hashlib
+import json
 import uuid
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import DecimalException
@@ -33,6 +35,7 @@ from sqlalchemy.exc import IntegrityError, StatementError
 from sqlalchemy.orm import Session
 
 from coopera.application.receiving_stock import movement_of_receiving
+from coopera.application.sync.batch_export_service import inbox_to_event_v1
 from coopera.application.sync.contracts import SyncEventV1, jcs_canonical_bytes
 from coopera.application.sync.entity_history import Relation
 from coopera.application.sync.reconciliation_service import (
@@ -81,8 +84,74 @@ class RecoveryApplyResultDTO:
     counter_before: int
     counter_after: int
     nothing_to_apply: bool
-    # Posições deixadas de fora por decisão do administrador (versões divergentes).
+    # Posições deixadas de fora por decisão do administrador (versões divergentes e o que depende delas).
     excluded_slots: tuple[tuple[str, int], ...] = ()
+    # Entre os de outros dispositivos, os guardados na fila à espera de uma decisão de conflito.
+    waiting_slots: tuple[tuple[str, int], ...] = ()
+
+
+# Recebidos e guardados que ainda não valem nesta base.
+WAITING_STATUSES = (
+    SyncInboxStatus.RECEIVED.value, SyncInboxStatus.PENDING_DEPENDENCY.value, SyncInboxStatus.CONFLICT.value,
+)
+
+
+def known_state(session: Session, generation_id: str) -> dict[str, set]:
+    """Versões e registros que valem nesta base, para ``dependents_of``."""
+    versions = set()
+    for model, number, digest, extra in (
+        (SyncEntityHeadModel, SyncEntityHeadModel.entity_version, SyncEntityHeadModel.state_hash, ()),
+        (SyncEventModel, SyncEventModel.new_version, SyncEventModel.new_state_hash, ()),
+        (SyncInboxEventModel, SyncInboxEventModel.new_version, SyncInboxEventModel.new_state_hash,
+         (SyncInboxEventModel.status.not_in(WAITING_STATUSES),)),
+    ):
+        rows = session.execute(
+            select(model.entity_id, number, digest).where(model.sync_generation_id == generation_id, *extra))
+        versions |= {tuple(row) for row in rows}
+    entities = set(session.scalars(
+        select(SyncEntityHeadModel.entity_id).where(SyncEntityHeadModel.sync_generation_id == generation_id)))
+    return {"known_versions": versions, "known_entities": entities}
+
+
+def dependents_of(
+    left_out: Iterable[SyncEventV1], candidates: Mapping[tuple[str, int], SyncEventV1], *,
+    known_slots: Collection[tuple[str, int]], known_versions: Collection[tuple[str, int, str]],
+    known_entities: Collection[str],
+) -> set[tuple[str, int]]:
+    """Posições de ``candidates`` que não se sustentam sem as versões deixadas de fora (S-21, 24/12/2026).
+
+    Sai junto, até não sobrar nenhum: o que a mesma origem lançou depois de um número que ficou vazio aqui; a
+    mudança ou a decisão feita sobre uma versão deixada de fora; e o que cita um registro que só existia nela.
+    O que falta por outro motivo não entra na lista: continua recusado, porque pode vir de outro dispositivo.
+    """
+    gone = list(left_out)
+    remaining = dict(candidates)
+    while True:
+        kept_versions = {(e.entity_id, e.new_version, e.new_state_hash) for e in remaining.values()}
+        versions = {(e.entity_id, e.new_version, e.new_state_hash) for e in gone} - kept_versions - set(known_versions)
+        entities = {e.entity_id for e in gone} - {e.entity_id for e in remaining.values()
+                                                 if e.operation is SyncOperation.CREATE} - set(known_entities)
+        first_gap: dict[str, int] = {}
+        for event in gone:
+            if (event.origin_device_id, event.sequence) not in known_slots:
+                first_gap[event.origin_device_id] = min(
+                    event.sequence, first_gap.get(event.origin_device_id, event.sequence))
+
+        def falls(event: SyncEventV1, gaps=first_gap, versions=versions, entities=entities) -> bool:
+            bases = [(event.base_version, event.base_state_hash)]
+            if event.resolution_metadata_json:
+                bases += [(side["entity_version"], side["state_hash"])
+                          for side in json.loads(event.resolution_metadata_json)["resolved_predecessors"]]
+            return (
+                event.sequence > gaps.get(event.origin_device_id, event.sequence)
+                or any((event.entity_id, *base) in versions for base in bases)
+                or any(isinstance(value, str) and value in entities for value in event.payload.values())
+            )
+
+        falling = {slot for slot, event in remaining.items() if falls(event)}
+        if not falling:
+            return set(candidates) - set(remaining)
+        gone += [remaining.pop(slot) for slot in falling]
 
 
 class RecoveryQuarantineApplier:
@@ -97,6 +166,7 @@ class RecoveryQuarantineApplier:
         self.operator_id = operator_id
         self.now = now
         self._reconciler = SyncReconciliationService(session)
+        self.waiting: list[tuple[str, int]] = []
 
     def apply(self, events: list[SyncEventV1]) -> tuple[list[int], list[tuple[str, int]], int, int]:
         """Retorna (próprios aplicados, outros aplicados, contador antes, contador depois)."""
@@ -137,6 +207,15 @@ class RecoveryQuarantineApplier:
 
         self._pending, self._hub_id = pending, self._reconciler._hub_device_id()
         held: dict[str, list[SyncEventV1]] = {}
+        # A cópia restaurada já podia ter um lançamento desta origem à espera (um conflito aberto): os que
+        # voltaram entram atrás dele, na mesma fila.
+        behind = {
+            origin for origin, state in states.items()
+            if state.custody_contiguous_sequence > state.last_applied_contiguous_sequence
+        }
+        for origin in behind:
+            expected[origin] = states[origin].custody_contiguous_sequence + 1
+            held[origin] = pending.pop(origin)
         applied_own: list[int] = []
         applied_other: list[tuple[str, int]] = []
         progress = True
@@ -166,17 +245,45 @@ class RecoveryQuarantineApplier:
                 progress = True
                 break  # recalcula os prontos para manter a ordem por data entre origens
 
+        for origin in self._queues_waiting_for(held, behind, pending):
+            held[origin] = pending.pop(origin)
         if pending:
             stuck = [(origin, event.sequence) for origin, queue in pending.items() for event in queue]
             raise SyncCausalError(stuck_refusal(len(stuck), slots_by_origin(stuck)))
+        # S-21 (24/12/2026): a fila que espera uma decisão também não pode ter número faltando no meio.
+        gaps = [
+            (origin, event.sequence) for origin, queue in held.items()
+            for position, event in enumerate(queue) if event.sequence != expected[origin] + position
+        ]
+        if gaps:
+            raise SyncCausalError(stuck_refusal(len(gaps), slots_by_origin(gaps)))
         for origin, queue in held.items():
             for position, event in enumerate(queue):
                 self._record(event, counter, states[origin], (
-                    SyncInboxStatus.RECEIVED if position else SyncInboxStatus.PENDING_DEPENDENCY
+                    SyncInboxStatus.RECEIVED if position or origin in behind else SyncInboxStatus.PENDING_DEPENDENCY
                 ))
                 applied_other.append((origin, event.sequence))
+                self.waiting.append((origin, event.sequence))
             self.session.flush()
         return applied_own, applied_other, counter_before, counter.last_sequence
+
+    def _queues_waiting_for(self, held: dict[str, list[SyncEventV1]], behind: set[str],
+                            pending: dict[str, list[SyncEventV1]]) -> list[str]:
+        """Filas de outros dispositivos paradas porque se apoiam num lançamento que espera uma decisão."""
+        others = {
+            (event.origin_device_id, event.sequence): event
+            for origin, queue in pending.items() if origin != self.local_device_id for event in queue
+        }
+        if not held or not others:
+            return []
+        waiting = [event for queue in held.values() for event in queue]
+        waiting += [inbox_to_event_v1(row) for row in self.session.scalars(select(SyncInboxEventModel).where(
+            SyncInboxEventModel.sync_generation_id == self.generation_id,
+            SyncInboxEventModel.origin_device_id.in_(behind),
+            SyncInboxEventModel.status.in_(WAITING_STATUSES),
+        ))]
+        falling = dependents_of(waiting, others, known_slots=(), **known_state(self.session, self.generation_id))
+        return [origin for origin, queue in pending.items() if (origin, queue[0].sequence) in falling]
 
     def _own_counter(self) -> SyncSequenceCounterModel:
         counter = self.session.scalars(select(SyncSequenceCounterModel).where(
@@ -416,4 +523,5 @@ def summary_details(result: RecoveryApplyResultDTO, digests: list[str]) -> dict:
         "counter_before": result.counter_before,
         "counter_after": result.counter_after,
         "excluded_divergent": slots_by_origin(result.excluded_slots),
+        "waiting_other": slots_by_origin(result.waiting_slots),
     }

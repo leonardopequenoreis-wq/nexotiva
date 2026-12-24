@@ -133,7 +133,8 @@ class UserService:
                 raise EntityNotFoundError(f"Operador {dto.id} não encontrado.")
 
             # Invariante serializada sob BEGIN IMMEDIATE: nunca remove o último Administrador ativo
-            if user.role == UserRole.ADMINISTRADOR and dto.role != UserRole.ADMINISTRADOR:
+            # S-23 (24/12/2026): o administrador já inativo não conta; mudar a função dele não tira nenhum.
+            if user.role == UserRole.ADMINISTRADOR and user.is_active and dto.role != UserRole.ADMINISTRADOR:
                 if self.user_repo.count_active_admins() <= 1:
                     raise CannotDemoteLastAdminError(
                         "Operação rejeitada: o último Administrador ativo do sistema não pode ter sua função alterada."

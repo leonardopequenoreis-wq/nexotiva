@@ -149,10 +149,10 @@ def test_sync_screen_texts():
 
     assert SyncView.exclusion_warning(1).startswith(
         "Há 1 lançamento devolvido com outra versão para o mesmo número.\n\nSe continuar, a versão desta base é "
-        "mantida e a versão divergente fica de fora (continua guardada).")
+        "mantida e a versão divergente fica de fora, com o que se apoia nela (tudo continua guardado).")
     assert SyncView.exclusion_warning(2).startswith(
         "Há 2 lançamentos devolvidos com outra versão para o mesmo número.\n\nSe continuar, a versão desta base é "
-        "mantida e as versões divergentes ficam de fora (continuam guardadas).")
+        "mantida e as versões divergentes ficam de fora, com o que se apoia nelas (tudo continua guardado).")
     for text in [one, many, accepted(1), accepted(2), SyncView.exclusion_warning(1), SyncView.exclusion_warning(2)]:
         _clean(text)
 

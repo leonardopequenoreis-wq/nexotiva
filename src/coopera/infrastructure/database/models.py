@@ -98,6 +98,12 @@ class SyncMixin:
     sync_status: Mapped[str] = mapped_column(String(32), default="LOCAL_ONLY")
 
 
+class StationMixin(SyncMixin):
+    """Como ``SyncMixin``, nas tabelas mais novas, em que o banco exige ``device_id`` (S-27)."""
+
+    device_id: Mapped[str] = mapped_column(String(64), default="desktop-main")
+
+
 class CooperativeModel(Base, SyncMixin):
     """Tabela de cooperativas."""
     __tablename__ = "cooperatives"
@@ -1075,7 +1081,7 @@ class CommercialOperationModel(Base, SyncMixin):
 # ---------------------------------------------------------------------------
 
 
-class CustodyAuthorizationModel(Base, SyncMixin):
+class CustodyAuthorizationModel(Base, StationMixin):
     """Autorização comercial explícita para liberar estoque em custódia para venda (§5.3)."""
 
     __tablename__ = "custody_authorizations"
@@ -1101,7 +1107,7 @@ class CustodyAuthorizationModel(Base, SyncMixin):
     )
 
 
-class StockReservationModel(Base, SyncMixin):
+class StockReservationModel(Base, StationMixin):
     """Reserva de estoque físico próprio para contratos ou vendas futuras (F14)."""
 
     __tablename__ = "stock_reservations"
@@ -1124,7 +1130,7 @@ class StockReservationModel(Base, SyncMixin):
     )
 
 
-class SaleDeliveryModel(Base, SyncMixin):
+class SaleDeliveryModel(Base, StationMixin):
     """Entrega parcial ou devolução vinculada a um item de venda (F24)."""
 
     __tablename__ = "sale_deliveries"
@@ -1157,7 +1163,7 @@ class SaleDeliveryModel(Base, SyncMixin):
 # ---------------------------------------------------------------------------
 
 
-class OperationalDocumentModel(Base, SyncMixin):
+class OperationalDocumentModel(Base, StationMixin):
     """Documento ou pendência vinculada a cooperado, venda, operação ou cooperativa (CND10)."""
 
     __tablename__ = "operational_documents"
@@ -1180,7 +1186,7 @@ class OperationalDocumentModel(Base, SyncMixin):
     )
 
 
-class BankStatementEntryModel(Base, SyncMixin):
+class BankStatementEntryModel(Base, StationMixin):
     """Lançamento importado de extrato bancário OFX/CSV para conciliação idempotente (F02)."""
 
     __tablename__ = "bank_statement_entries"
@@ -1212,7 +1218,7 @@ class BankStatementEntryModel(Base, SyncMixin):
 # ---------------------------------------------------------------------------
 
 
-class CommercialContractModel(Base, SyncMixin):
+class CommercialContractModel(Base, StationMixin):
     """Contrato ou compromisso comercial com comprador institucional ou privado (F23)."""
 
     __tablename__ = "commercial_contracts"
@@ -1233,7 +1239,7 @@ class CommercialContractModel(Base, SyncMixin):
     )
 
 
-class CommercialContractItemModel(Base, SyncMixin):
+class CommercialContractItemModel(Base, StationMixin):
     """Meta de volume e preço acordado por produto em um contrato comercial (F23)."""
 
     __tablename__ = "commercial_contract_items"
@@ -1252,7 +1258,7 @@ class CommercialContractItemModel(Base, SyncMixin):
     )
 
 
-class MemberSupplyCommitmentModel(Base, SyncMixin):
+class MemberSupplyCommitmentModel(Base, StationMixin):
     """Oferta ou compromisso de entrega previsto por cooperado/período (F29)."""
 
     __tablename__ = "member_supply_commitments"
@@ -1273,7 +1279,7 @@ class MemberSupplyCommitmentModel(Base, SyncMixin):
     )
 
 
-class CollectionPointModel(Base, SyncMixin):
+class CollectionPointModel(Base, StationMixin):
     """Ponto de coleta comunitário e responsável local (CND09)."""
 
     __tablename__ = "collection_points"
@@ -1289,7 +1295,7 @@ class CollectionPointModel(Base, SyncMixin):
     __table_args__ = (Index("ix_collection_points_community", "community"),)
 
 
-class CollectionScheduleModel(Base, SyncMixin):
+class CollectionScheduleModel(Base, StationMixin):
     """Programação de coleta comunitária ou expedição por data e volume (F26)."""
 
     __tablename__ = "collection_schedules"
@@ -1321,7 +1327,7 @@ class CollectionScheduleModel(Base, SyncMixin):
 # ---------------------------------------------------------------------------
 
 
-class PriceFixationModel(Base, SyncMixin):
+class PriceFixationModel(Base, StationMixin):
     """Fixação posterior de preço total/parcial vinculada a custódia ou recebimento (F08)."""
 
     __tablename__ = "price_fixations"
@@ -1348,7 +1354,7 @@ class PriceFixationModel(Base, SyncMixin):
     )
 
 
-class QualityInspectionModel(Base, SyncMixin):
+class QualityInspectionModel(Base, StationMixin):
     """Inspeção de qualidade / classificação opcional de lote recebido (F13)."""
 
     __tablename__ = "quality_inspections"
@@ -1373,7 +1379,7 @@ class QualityInspectionModel(Base, SyncMixin):
     )
 
 
-class CooperativeFeatureProfileModel(Base, SyncMixin):
+class CooperativeFeatureProfileModel(Base, StationMixin):
     """Configuração de módulos opcionais habilitados pela cooperativa (CND13)."""
 
     __tablename__ = "cooperative_feature_profiles"
@@ -1394,7 +1400,7 @@ class CooperativeFeatureProfileModel(Base, SyncMixin):
 # ---------------------------------------------------------------------------
 
 
-class ContractItemSaleLinkModel(Base, SyncMixin):
+class ContractItemSaleLinkModel(Base, StationMixin):
     """Compromisso de um item de venda com um item de contrato (a venda reserva, a entrega aceita cumpre)."""
 
     __tablename__ = "contract_item_sale_links"
@@ -1412,7 +1418,7 @@ class ContractItemSaleLinkModel(Base, SyncMixin):
     __table_args__ = (Index("ix_contract_item_sale_links_item", "contract_item_id"),)
 
 
-class SaleItemMemberOriginModel(Base, SyncMixin):
+class SaleItemMemberOriginModel(Base, StationMixin):
     """Origem identificada (cooperado) de parte de um item de venda da cooperativa (Q1)."""
 
     __tablename__ = "sale_item_member_origins"
@@ -1433,7 +1439,7 @@ class SaleItemMemberOriginModel(Base, SyncMixin):
     )
 
 
-class CommercialOperationDeliveryModel(Base, SyncMixin):
+class CommercialOperationDeliveryModel(Base, StationMixin):
     """Entrega aceita de uma operação mediada (Q2): entregue, aceito, recusado e preço confirmado."""
 
     __tablename__ = "commercial_operation_deliveries"
@@ -1454,7 +1460,7 @@ class CommercialOperationDeliveryModel(Base, SyncMixin):
     __table_args__ = (Index("ix_commercial_operation_deliveries_op", "operation_id"),)
 
 
-class DeliveryRejectionDestinationModel(Base, SyncMixin):
+class DeliveryRejectionDestinationModel(Base, StationMixin):
     """Destinação registrada de quantidade recusada pelo comprador (sem presumir retorno ao estoque)."""
 
     __tablename__ = "delivery_rejection_destinations"

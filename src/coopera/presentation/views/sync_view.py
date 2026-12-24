@@ -84,6 +84,7 @@ from coopera.domain.exceptions import (
     SyncCausalError,
     SyncJoinReissueRequiredError,
     SyncOperationAlreadyDoneError,
+    SyncPeersDisagreeError,
     ValidationError,
 )
 from coopera.domain.value_objects import (
@@ -2280,20 +2281,7 @@ class SyncView(QWidget):
             return
         divergent = len(coverage.divergent_sequences) + len(coverage.other_divergent)
         if divergent:
-            reply = QMessageBox.question(
-                self, "Aplicar eventos guardados", self.exclusion_warning(divergent),
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                QMessageBox.StandardButton.No,
-            )
-            if reply != QMessageBox.StandardButton.Yes:
-                return
-            try:
-                result = self.sync_service.apply_recovery_quarantine(exclude_divergent=True)
-            except Exception as exc:
-                QMessageBox.warning(self, "Eventos guardados não aplicados", self._refusal_text(exc))
-                return
-            QMessageBox.information(self, "Eventos guardados", self.format_recovery_apply(result))
-            self.refresh()
+            self._apply_leaving_out(self.exclusion_warning(divergent))
             return
         reply = QMessageBox.question(
             self, "Aplicar eventos guardados",
@@ -2307,6 +2295,9 @@ class SyncView(QWidget):
             return
         try:
             result = self.sync_service.apply_recovery_quarantine()
+        except SyncPeersDisagreeError as exc:
+            self._apply_leaving_out(self.disagreement_warning(exc.count))
+            return
         except Exception as exc:
             QMessageBox.warning(self, "Eventos guardados não aplicados", self._refusal_text(exc))
             return
@@ -2320,15 +2311,43 @@ class SyncView(QWidget):
         box.exec()
         self.refresh()
 
+    def _apply_leaving_out(self, warning: str) -> None:
+        reply = QMessageBox.question(
+            self, "Aplicar eventos guardados", warning,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            result = self.sync_service.apply_recovery_quarantine(exclude_divergent=True)
+        except Exception as exc:
+            QMessageBox.warning(self, "Eventos guardados não aplicados", self._refusal_text(exc))
+            return
+        QMessageBox.information(self, "Eventos guardados", self.format_recovery_apply(result))
+        self.refresh()
+
+    @staticmethod
+    def disagreement_warning(count: int) -> str:
+        """S-21 (24/12/2026): os dispositivos discordam de lançamentos que esta base não tem."""
+        return (
+            f"Os dispositivos devolveram versões diferentes de {count} "
+            f"{plural(count, 'lançamento que falta', 'lançamentos que faltam')} nesta base.\n\n"
+            "Se continuar, nenhuma dessas versões entra, nem o que o mesmo dispositivo lançou depois ou que se apoia "
+            "nelas. Tudo continua guardado e sai na planilha de “Recomeçar em nova geração”, para você relançar o que valer. O resto é "
+            "aplicado, tudo ou nada.\n\nDepois, peça nova confirmação aos dispositivos e use “Recomeçar em nova "
+            "geração”: todas as estações precisarão aderir de novo.\n\nDeixar essas versões de fora?"
+        )
+
     @staticmethod
     def exclusion_warning(divergent: int) -> str:
         returned = plural(divergent, "lançamento devolvido", "lançamentos devolvidos")
-        left_out = plural(divergent, "a versão divergente fica de fora (continua guardada)",
-                          "as versões divergentes ficam de fora (continuam guardadas)")
+        left_out = plural(divergent, "a versão divergente fica de fora, com o que se apoia nela (tudo continua guardado)",
+                          "as versões divergentes ficam de fora, com o que se apoia nelas (tudo continua guardado)")
         return (
             f"Há {divergent} {returned} com outra versão para o mesmo número.\n\n"
-            f"Se continuar, a versão desta base é mantida e {left_out}. O resto é aplicado, tudo ou nada. Depois, peça nova confirmação aos "
-            "dispositivos e use “Recomeçar em nova geração”: todas as estações precisarão aderir de novo.\n\n"
+            f"Se continuar, a versão desta base é mantida e {left_out}. O resto é aplicado, tudo ou "
+            "nada. Depois, peça nova confirmação aos dispositivos e use “Recomeçar em nova geração”: todas as estações precisarão aderir de novo.\n\n"
             "Manter a versão desta base?"
         )
 
@@ -2399,6 +2418,8 @@ class SyncView(QWidget):
         lines = [
             f"Lançamentos deste computador recuperados: {SyncView._sequences_text(result.applied_own_sequences)}.",
             f"Lançamentos de outros dispositivos recuperados: {SyncView._slots_text(result.applied_other)}.",
+            *([f"Destes, esperam a decisão de um conflito: {SyncView._slots_text(result.waiting_slots)}."]
+              if result.waiting_slots else []),
             f"Numeração deste computador: de {result.counter_before} para {result.counter_after}.",
             *([f"Versões divergentes deixadas de fora: {SyncView._slots_text(result.excluded_slots)}."]
               if result.excluded_slots else []),

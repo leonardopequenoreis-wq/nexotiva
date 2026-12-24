@@ -799,7 +799,7 @@ class MainWindow(QMainWindow):
         Só pergunta com a janela à mostra e alguém logado: depois de "Sair" (janela escondida e
         sessão limpa) o fechamento pedido pelo próprio programa não deve perguntar de novo.
         """
-        if not self.confirm_close or not self.isVisible() or SessionContext.get_current_user() is None:
+        if not self.confirm_close or not self.isVisible() or not SessionContext.is_authenticated():
             return True
         answer = QMessageBox.question(
             self,

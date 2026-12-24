@@ -107,9 +107,14 @@ class BackupEncryptionService:
         SessionContext.require_permission(Permission.BACKUP_CREATE)
         SessionContext.require_permission(Permission.BACKUP_RESTORE)
 
+    @staticmethod
+    def _require_backup_operator() -> None:
+        """S-14 (24/12/2026): a chave que abre as cópias só sai para quem faz ou restaura cópias."""
+        SessionContext.require_any_permission(Permission.BACKUP_CREATE, Permission.BACKUP_RESTORE)
+
     def get_status(self) -> BackupEncryptionStatusDTO:
         """Diz se as cópias novas saem protegidas e por qual folha de recuperação."""
-        SessionContext.require_any_permission(Permission.BACKUP_CREATE, Permission.BACKUP_RESTORE)
+        self._require_backup_operator()
         key = self.active_key()
         return BackupEncryptionStatusDTO(is_enabled=key is not None, sheet_code=key.label if key else None)
 
@@ -180,6 +185,7 @@ class BackupEncryptionService:
     # ------------------------------------------------------------------
     def active_key(self) -> RecoveryKey | None:
         """Chave das cópias novas, ou ``None`` com a proteção desligada. Nunca esconde uma falha."""
+        self._require_backup_operator()
         try:
             key_id = self._active_key_id()
             if key_id is None:
@@ -195,6 +201,7 @@ class BackupEncryptionService:
 
     def stored_key_for(self, header: EncryptedBackupHeader) -> RecoveryKey | None:
         """Chave guardada neste computador para a cópia, atual ou antiga; ``None`` se não houver."""
+        self._require_backup_operator()
         try:
             key = self._load(header.key_id)
         except (KeyStoreUnavailableError, OSError, ValueError):
@@ -215,7 +222,8 @@ class BackupEncryptionService:
     def adopt_after_restore(self, key: RecoveryKey) -> bool:
         """Guarda a chave de uma cópia aberta com a frase e a ativa se não houver outra ativa.
 
-        É o caso do computador novo: sem isto, as próximas cópias sairiam legíveis sem aviso.
+        É o caso do computador novo: sem isto, as próximas cópias sairiam legíveis sem aviso. Quem restaura já
+        teve a permissão conferida, e a sessão termina antes desta chamada; nada é devolvido além do resultado.
         """
         self._store(key)
         if self._active_key_id() is not None:

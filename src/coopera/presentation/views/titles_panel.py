@@ -44,7 +44,7 @@ from coopera.application.dtos import (
 from coopera.application.member_service import MemberService
 from coopera.application.save_watch import SaveWatch
 from coopera.application.session_context import SessionContext
-from coopera.application.title_service import TitleService
+from coopera.application.title_service import TitleService, is_retention
 from coopera.domain.device_identity import domain_error_title
 from coopera.domain.exceptions import CooperaDomainError
 from coopera.domain.value_objects import (
@@ -1282,10 +1282,16 @@ class TitlesPanel(QWidget):
                 s.reversed_settlement_id for s in settlements if s.is_reversal and s.reversed_settlement_id
             }
             candidates = [s for s in settlements if not s.is_reversal and s.id not in reversed_ids]
-            if not candidates:
-                QMessageBox.information(self, "Sem Baixas Ativas", "Não há baixa ativa disponível para estorno.")
+            # S-24 (24/12/2026): a retenção tem botão próprio; sendo a última, impedia estornar a baixa anterior.
+            payments = [s for s in candidates if not is_retention(s)]
+            if not payments:
+                QMessageBox.information(
+                    self, "Sem Baixas Ativas",
+                    "Não há baixa ativa disponível para estorno." if not candidates else
+                    "Este título só tem retenção de contribuição. Para desfazê-la, use \"Estornar Retenção\".",
+                )
                 return
-            last_settlement = candidates[-1]
+            last_settlement = payments[-1]
             while True:
                 reason, ok = QInputDialog.getText(
                     self,

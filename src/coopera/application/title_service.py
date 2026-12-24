@@ -69,7 +69,13 @@ ZERO = Decimal("0.00")
 
 
 # A05 (Inc 131): prefixo do motivo das baixas por compensação geradas pela retenção de contribuição.
+_UNKNOWN_ORIGIN = "Origem do título não encontrada."  # a mesma para a origem escondida e a inexistente (S-13)
 RETENTION_REASON_PREFIX = "Retenção de contribuição"
+
+
+def is_retention(settlement: FinancialTitleSettlementModel | FinancialTitleSettlementDTO) -> bool:
+    """Se a baixa é a contribuição retida no acerto: não passa pelo caixa e se desfaz por conta própria."""
+    return settlement.financial_transaction_id is None and (settlement.reason or "").startswith(RETENTION_REASON_PREFIX)
 
 
 def _split_installments_cent_exact(total_amount: Decimal, installments: int) -> list[Decimal]:
@@ -354,7 +360,7 @@ class TitleService:
             private_marker = _private_origin_marker(s, dto.origin_type, dto.origin_id)
             if private_marker and not SessionContext.has_permission(Permission.PRIVATE_MEMBER_READ):
                 # C-04 (Inc 179): emitir título de apuração particular exige ver a apuração.
-                raise EntityNotFoundError("Apuração de contribuição não encontrada.")
+                raise EntityNotFoundError(_UNKNOWN_ORIGIN)
             self._refuse_duplicate_receivable(s, dto)
 
             created: list[FinancialTitleDTO] = []
@@ -442,6 +448,12 @@ class TitleService:
                 "recebimentos nela em vez de criar outro título."
             )
         op = s.get(CommercialOperationModel, dto.origin_id)
+        if not SessionContext.has_permission(Permission.PRIVATE_MEMBER_READ) and (
+            op.modality == CommercialModality.PRIVATE_MEMBER.value if op is not None
+            else s.get(ContributionAssessmentModel, dto.origin_id) is None
+        ):
+            # S-13 (24/12/2026): venda particular escondida e origem inexistente têm a mesma resposta.
+            raise EntityNotFoundError(_UNKNOWN_ORIGIN)
         if (
             op is not None
             and op.deleted_at is None
@@ -750,11 +762,7 @@ class TitleService:
             )
             if self.title_repo.has_reversal_for(original.id, session=s):
                 raise ValidationError("Esta baixa financeira já foi estornada anteriormente.")
-            if (
-                not allow_retention_compensation
-                and original.financial_transaction_id is None
-                and (original.reason or "").startswith(RETENTION_REASON_PREFIX)
-            ):
+            if not allow_retention_compensation and is_retention(original):
                 raise ValidationError(
                     "Esta baixa é uma retenção de contribuição no acerto e não pode ser estornada sozinha. "
                     "Use \"Estornar Retenção\": ele devolve o valor ao repasse e a contribuição volta a "

@@ -59,11 +59,12 @@ Estações atualizadas leem arquivos antigos no formato 1. Pacotes que carregam 
 
 **Estoque das entregas (23/12/2026).** A movimentação de estoque de uma entrega é consequência dela, e não um lançamento à parte. Ela tem o mesmo identificador em todas as estações e não abre pergunta própria: a pergunta é só sobre a entrega. Depois da decisão, a entrada em custódia fica igual à quantidade aceita, e a saída por estorno também, quando a entrega está estornada. Uma base que já tinha o saldo diferente é acertada na próxima troca de pacotes. Cada acerto entra na auditoria com a quantidade de antes e a de depois. Atualize todas as estações para a mesma versão antes de trocar pacotes.
 
-**Limites conhecidos (23/12/2026):**
+**Limites conhecidos (24/12/2026):**
 
 - a liberação de custódia fica só na estação onde foi feita. Se a decisão do conflito diminuir uma entrega que já tinha produto liberado, a custódia dela fica negativa, e a tela mostra a diferença; quem liberou revoga a liberação em **Estoque → Custódia**;
-- a recuperação da estação principal ainda recusa tudo quando ela já tinha recusado um lançamento de um posto, ou quando a cópia tem um conflito aberto e o posto mudou o registro depois;
+- a recuperação da estação principal ainda recusa tudo quando ela já tinha recusado um lançamento de um posto;
 - se um posto muda um registro, volta ao valor que a estação principal também tinha e só então importa o pacote dela, a mudança seguinte pode abrir um conflito entre duas versões do próprio posto. Escolha a mais recente;
+- com três ou mais estações, decisões de conflito cruzadas sobre o mesmo registro e muitos pacotes parciais, uma estação pode terminar com outro valor sem avisar. Só apareceu em ensaio, com pacotes de 1 e de 3 lançamentos; com o pacote normal, de 2000, 50 ensaios terminaram iguais. A causa é que a junção de versões iguais só é conhecida por quem já recebeu as duas. Uma nova mudança do registro, feita na estação principal, acerta todas;
 - estações com o mesmo conteúdo podem guardar números de versão diferentes até a próxima mudança do registro.
 
 **Módulos que ficam só na estação (desde 9/12/2026, A02).** Títulos e baixas, contribuições, operações comerciais, custódia, reservas, entregas, documentos, extrato bancário, contratos e oferta prevista, pontos e agenda de coleta, fixação de preço e laudos de qualidade (esquemas 013 a 018) **não são sincronizados**: ficam só na estação onde foram lançados. Lance esses módulos sempre na mesma estação; a tela de sincronização mostra esse aviso de forma fixa. Para não deixar registros soltos, a estação que tem qualquer lançamento desses módulos (inclusive inativado) **não gera pacote de adesão** e **não entra nem readere** numa sincronização; o sistema recusa com a lista do que encontrou. O perfil de módulos é só configuração da estação e não trava.
@@ -213,7 +214,9 @@ recomeçar em nova geração") e reabre cada arquivo conferindo a autenticidade 
 própria numeração a partir do que já está aqui; um lançamento só entra se continuar exatamente o
 estado atual do registro, e o estado gravado precisa ter o hash declarado no lançamento. Os
 lançamentos deste computador voltam ao histórico com a identidade original e a numeração passa a
-refletir o último recuperado; os de outros dispositivos entram como recebidos e aplicados. Se algum
+refletir o último recuperado; os de outros dispositivos entram como recebidos e aplicados. Quando a cópia
+restaurada já tinha um conflito aberto, os lançamentos seguintes da mesma origem, e os que se apoiam neles, voltam
+para a fila e esperam a decisão, que é tomada depois da liberação. Se algum
 não puder entrar (falta um anterior, estado diferente, regra de dados violada), nada é aplicado.
 A sincronização **continua bloqueada** depois da aplicação.
 
@@ -271,7 +274,11 @@ a numeração do zero. Dentro de uma geração nenhum número se repete.
 
 1. **Aplicar eventos guardados** com divergência mostra um aviso e, se o administrador confirmar,
    aplica só o que não diverge; os números divergentes ficam de fora e são registrados na auditoria
-   (`excluded_divergent`). A sincronização continua bloqueada.
+   (`excluded_divergent`). A sincronização continua bloqueada. Os dispositivos também podem discordar entre si
+   sobre um lançamento que esta base não tem: o aviso diz quantos são e, com a confirmação, nenhuma das versões
+   entra. Nos dois casos sai junto o que se apoia numa versão deixada de fora: o que a mesma origem lançou depois
+   de um número que ficou vazio, a mudança feita sobre ela em outro dispositivo e o que cita um registro que só
+   existia nela. Tudo sai no relatório do recomeço, com o que ainda esperava a decisão de um conflito.
 2. **Recomeçar em nova geração** (somente administrador, motivo escrito de 10 a 1000 caracteres,
    nome de um arquivo novo para o relatório). Só funciona com a base em recuperação, com pelo menos
    uma divergência e sem nenhum outro impedimento além das divergências e da quarentena cujos

@@ -149,6 +149,17 @@ class FinanceService:
                     f"O cooperado '{member.name}' está inativo e não pode ser vinculado a novos lançamentos financeiros."
                 )
 
+        # S-22 (24/12/2026): categoria inexistente só era recusada pelo banco, e a de outro tipo entrava. O
+        # lançamento antigo, já assim, ainda pode ter o resto corrigido.
+        if dto.category_id and (
+            current is None
+            or (current.category_id, current.transaction_type) != (dto.category_id, dto.transaction_type)
+        ):
+            category = self.finance_repo.get_category_by_id(dto.category_id)
+            if category is None or category.category_type != dto.transaction_type:
+                kind = "entrada" if dto.transaction_type == TransactionType.ENTRADA else "saída"
+                raise ValidationError(f"Escolha uma categoria de {kind} para este lançamento.")
+
         transaction = FinancialTransaction(
             transaction_date=dto.transaction_date,
             description=dto.description.strip(),
