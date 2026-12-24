@@ -1701,6 +1701,8 @@ class MemberAccountStatementDTO:
     # A05 etapa 1 (Inc 125): fixações de preço do período; total soma só as CONFIRMED.
     price_fixations: list["PriceFixationDTO"] = field(default_factory=list)
     total_fixed_amount: Decimal = Decimal("0.00")
+    # L-04 (24/12/2026): títulos do período cancelados depois dele. Não entram na soma; o papel avisa.
+    later_cancellations: list[str] = field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
@@ -1941,6 +1943,7 @@ class BankStatementImportResultDTO:
     imported_count: int
     skipped_duplicates: int
     skipped_balances: int = 0  # linhas de saldo ou total do CSV
+    skipped_unknown_account: int = 0  # repetidos de uma importação que não guardou a conta (L-07)
 
 
 @dataclass

@@ -106,8 +106,8 @@ Entradas e saídas de dinheiro.
 Para conferir o caixa com o banco, na aba **Conciliação**:
 
 1. Baixe o extrato no site do banco, de preferência em **OFX**. Se for **CSV**, a primeira linha precisa ter os nomes das colunas, e tem de haver pelo menos **Data** e **Valor**, ou **Data**, **Crédito** e **Débito**. Com a coluna **Valor**, a saída aparece com valor negativo ou com uma coluna **Tipo** (C ou D). Se o arquivo não diz o que é entrada e o que é saída, o programa pergunta antes de importar: na dúvida, responda **Não** e baixe o extrato em OFX. Linhas de saldo e de total são puladas.
-2. Clique em **Importar Extrato (OFX/CSV)** e escolha o arquivo. Os lançamentos aparecem como **Pendentes**. Se o programa disser que o arquivo está incompleto, baixe o extrato de novo.
-3. Selecione uma linha e clique em **Conciliar**. O sistema sugere os lançamentos do caixa e as baixas de títulos com o mesmo valor e até 3 dias de diferença. Escolha o certo e clique em **Conciliar**.
+2. Clique em **Importar Extrato (OFX/CSV)** e escolha o arquivo. Os lançamentos aparecem como **Pendentes**. Se o programa disser que o arquivo está incompleto ou tem aspas abertas, baixe o extrato de novo. Se a cooperativa tem mais de uma conta, prefira o **OFX**: ele informa a conta, e o CSV não. Dois lançamentos iguais de contas diferentes em CSV são tratados como repetidos.
+3. Selecione uma linha e clique em **Conciliar**. O sistema sugere os lançamentos do caixa e as baixas de títulos com o mesmo valor e até 3 dias de diferença. Escolha o certo e clique em **Conciliar**. A baixa que não passou pelo caixa, como a contribuição descontada no acerto, não aparece: se o dinheiro saiu ou entrou na conta, registre-o antes no **Fluxo de Caixa**.
 4. Se não houver sugestão, faça antes o lançamento no **Fluxo de Caixa** ou a baixa em **Títulos** e tente de novo. **Ignorar** serve para o que não é da cooperativa e pede o motivo.
 5. A conciliação é de um para um, com o mesmo valor. Se o banco juntou vários recebimentos num depósito só, ou descontou uma tarifa, não há como ligar as linhas: confira a soma à mão, use **Ignorar** e escreva no motivo quais lançamentos formam aquele valor. A tarifa entra como uma saída no **Fluxo de Caixa**.
 6. Para rever o que já foi feito, troque a **Situação** para **Conciliados**. Se ligou a linha errada, use **Desvincular**.
@@ -179,7 +179,7 @@ Para um mês ou um ano, use o boletim econômico em **Relatórios**. "Sem venda"
 Primeiro escolha o período no topo. Depois use um dos cartões:
 
 - relatório financeiro, de produção e boletim econômico, em PDF ou em planilha;
-- **extrato individual do cooperado**, em PDF, com as colheitas, as entregas, o que foi liberado, o que segue em custódia e a posição no último dia do período;
+- **extrato individual do cooperado**, em PDF, com as colheitas, as entregas, o que foi liberado, o que segue em custódia e a posição no último dia do período. Se um título foi cancelado depois desse dia, ele fica fora da soma, e uma linha avisa;
 - prestação de contas das contribuições;
 - bases para pesquisa **pseudonimizadas**, sem nome nem CPF (LGPD).
 

@@ -471,7 +471,13 @@ class BankReconciliationPanel(QWidget):
                 f"Lançamentos lidos: {res.total_parsed}\n"
                 f"Novos importados: {res.imported_count}\n"
                 f"Duplicados ignorados: {res.skipped_duplicates}"
-                + (f"\nLinhas de saldo ou total puladas: {res.skipped_balances}" if res.skipped_balances else ""),
+                + (f"\nLinhas de saldo ou total puladas: {res.skipped_balances}" if res.skipped_balances else "")
+                + (
+                    f"\n\n{res.skipped_unknown_account} dos duplicados foram comparados com uma importação que não "
+                    "guardou a conta. Se a cooperativa tem mais de uma conta, confira no banco se não são lançamentos "
+                    "de outra."
+                    if res.skipped_unknown_account else ""
+                ),
             )
             self.refresh()
         except CooperaDomainError as exc:
