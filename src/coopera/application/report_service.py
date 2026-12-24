@@ -1178,12 +1178,20 @@ class ReportService:
                 if fix_rows_html
                 else ""
             )
-            # C3: a posição é a do fim do período, e inclui o que já estava em aberto antes dele.
+            # C3: a posição é a do fim do período, e inclui o que já estava em aberto antes dele ou se moveu nele.
             position_label = (
-                f"Posição em {format_date(end_date)}, com os títulos anteriores ainda em aberto."
+                f"Posição em {format_date(end_date)}, com os títulos anteriores em aberto ou com movimento no período."
                 if end_date is not None and end_date < date.today()
-                else f"Posição em {date.today():%d/%m/%Y}, com os títulos anteriores ainda em aberto."
+                else f"Posição em {date.today():%d/%m/%Y}, com os títulos anteriores em aberto ou com movimento no período."
             )
+            later_html = ""
+            if acct.later_cancellations:
+                listed = html.escape("; ".join(acct.later_cancellations), quote=True)
+                later_html = f"""
+                <div style="font-family: sans-serif; font-size: 8.5pt; color: #334155; margin: 6px 0;">
+                    <b>Cancelado depois desta data, e por isso fora da soma:</b> {listed}.
+                </div>
+                """
             account_section_html = f"""
             <div style="font-family: sans-serif; font-size: 10pt; font-weight: bold; color: #075E3B; margin: 14px 0 6px 0;">
                 4. Conta Operacional Individual (Obrigações e Contribuições)
@@ -1202,6 +1210,7 @@ class ReportService:
                     <td colspan="2"><b>Saldo Líquido a Repassar:</b> <span style="color: #075E3B; font-weight: bold;">{format_currency(acct.net_payable_balance)}</span></td>
                 </tr>
             </table>
+            {later_html}
             {contrib_table_html}
             {fix_table_html}
             """

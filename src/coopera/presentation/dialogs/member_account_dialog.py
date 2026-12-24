@@ -40,7 +40,14 @@ from coopera.presentation.components.table_utils import (
     finalize_table_display,
 )
 from coopera.presentation.styles.palette import palette
-from coopera.utils.formatting import format_currency, format_member_display, format_quantity
+from coopera.utils.formatting import (
+    format_currency,
+    format_date,
+    format_member_display,
+    format_quantity,
+)
+
+_TIP = "Dica: o Extrato Individual em PDF (menu Relatórios) traz títulos, contribuições e fixações de preço."
 
 
 class MemberAccountDialog(QDialog):
@@ -215,12 +222,11 @@ class MemberAccountDialog(QDialog):
         layout.addWidget(self.tabs, 1)
 
         footer = QHBoxLayout()
-        self.lbl_note = QLabel(
-            "Dica: o Extrato Individual em PDF (menu Relatórios) traz títulos, contribuições e fixações de preço."
-        )
+        self.lbl_note = QLabel(_TIP)
+        self.lbl_note.setTextFormat(Qt.TextFormat.PlainText)
+        self.lbl_note.setWordWrap(True)
         self.lbl_note.setStyleSheet(f"color: {palette.text_secondary}; font-size: 12px;")
-        footer.addWidget(self.lbl_note)
-        footer.addStretch(1)
+        footer.addWidget(self.lbl_note, 1)
 
         self.btn_close = QPushButton("Fechar")
         self.btn_close.setObjectName("primaryBtn")
@@ -292,6 +298,10 @@ class MemberAccountDialog(QDialog):
         self.card_rec_open.update_value(format_currency(st.total_receivable_open))
         self.card_contrib.update_value(format_currency(st.total_contributions_assessed))
         self.card_net.update_value(format_currency(st.net_payable_balance))
+        self.lbl_note.setText(
+            f"Cancelado depois de {format_date(e_date)}, e por isso fora da soma: {'; '.join(st.later_cancellations)}."
+            if st.later_cancellations else _TIP
+        )
 
         # 1. Títulos
         all_titles = sorted(

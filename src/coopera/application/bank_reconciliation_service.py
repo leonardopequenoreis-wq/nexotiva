@@ -64,6 +64,10 @@ _REVERSED_MESSAGE = (
     "Este recebimento ou pagamento foi estornado e não pode ser conciliado. Escolha outro lançamento ou, "
     "se o banco também devolveu o dinheiro, use Ignorar e escreva o motivo."
 )
+_NO_CASH_MESSAGE = (
+    "Esta baixa não passou pelo caixa (por exemplo, uma contribuição descontada no acerto), e por isso não pode "
+    "explicar dinheiro do banco. Registre no Fluxo de Caixa o que entrou ou saiu da conta e concilie com esse lançamento."
+)
 
 
 # S11 (Inc 157): limites técnicos contra arquivo enorme ou malformado. Um extrato mensal real tem
@@ -137,11 +141,14 @@ class BankReconciliationService:
         source_format: str,
         item: ParsedBankRow,
         occurrence_idx: int,
+        account: str | None = None,
     ) -> str:
+        """Identidade do lançamento. Sem ``account``, é a mesma conta de antes de 24/12/2026 (L-07)."""
         key_part = item.external_fitid.strip() if item.external_fitid else item.description.strip().casefold()
         raw = (
             f"{source_format.upper()}|{item.occurred_on.isoformat()}|"
             f"{item.direction.value}|{item.amount:.2f}|{key_part}|{occurrence_idx}"
+            + (f"|{account}" if account else "")
         )
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
@@ -163,7 +170,12 @@ class BankReconciliationService:
         source_format: str,
         source_filename: str = "",
     ) -> BankStatementImportResultDTO:
-        """Importa extrato OFX ou CSV de forma estritamente idempotente (ignora duplicados)."""
+        """Importa extrato OFX ou CSV de forma estritamente idempotente (ignora duplicados).
+
+        L-07 (24/12/2026): no OFX, a conta faz parte da identidade. O código do lançamento (FITID) só é único
+        dentro de uma conta, e o depósito da segunda era descartado como repetido. O que foi importado sem a
+        conta, por versão anterior, ainda é reconhecido quando a descrição também é a mesma.
+        """
         SessionContext.require_permission(Permission.FINANCE_WRITE)
         if len(content or "") > MAX_STATEMENT_CHARS:
             raise ValidationError(STATEMENT_TOO_LARGE_MESSAGE)
@@ -182,8 +194,8 @@ class BankReconciliationService:
         batch_id = str(uuid4())
 
         # Contagem determinística de ocorrências idênticas dentro do mesmo arquivo
-        seen_counts: dict[tuple[str, str, str, str], int] = {}
-        hashed_items: list[tuple[str, ParsedBankRow]] = []
+        seen_counts: dict[tuple[str, ...], int] = {}
+        hashed_items: list[tuple[str, str, ParsedBankRow]] = []  # (identidade, identidade sem a conta, lançamento)
         for item in parsed:
             sig = (
                 item.occurred_on.isoformat(),
@@ -191,34 +203,39 @@ class BankReconciliationService:
                 f"{item.amount:.2f}",
                 (item.external_fitid or item.description.strip().casefold()),
             )
-            occ = seen_counts.get(sig, 0)
-            seen_counts[sig] = occ + 1
-            hashed_items.append((self._compute_entry_hash(fmt, item, occ), item))
+            with_account = (*sig, item.account or "")
+            occ, occ_here = seen_counts.get(sig, 0), seen_counts.get(with_account, 0)
+            seen_counts[sig], seen_counts[with_account] = occ + 1, occ_here + 1
+            hashed_items.append((
+                self._compute_entry_hash(fmt, item, occ_here, item.account), self._compute_entry_hash(fmt, item, occ), item,
+            ))
 
         with self._create_session() as s:
             try:
                 coordinator = LocalSyncMutationCoordinator(session=s)
                 coordinator.acquire_begin_immediate()
 
-                all_hashes = [h for h, _ in hashed_items]
-                existing_hashes: set[str] = set()
+                all_hashes = list(dict.fromkeys(h for pair in hashed_items for h in pair[:2]))
+                existing: dict[str, str] = {}  # identidade -> descrição gravada
                 for start in range(0, len(all_hashes), _HASH_LOOKUP_SLICE):
-                    existing_hashes.update(
-                        s.execute(
-                            select(BankStatementEntryModel.entry_hash).where(
+                    existing.update(
+                        (entry_hash, description) for entry_hash, description in s.execute(
+                            select(BankStatementEntryModel.entry_hash, BankStatementEntryModel.description).where(
                                 BankStatementEntryModel.entry_hash.in_(
                                     all_hashes[start:start + _HASH_LOOKUP_SLICE]
                                 )
                             )
-                        ).scalars().all()
+                        )
                     )
 
                 imported = 0
                 skipped = 0
+                unknown_account = 0
                 now = utc_now()
-                for entry_hash, item in hashed_items:
-                    if entry_hash in existing_hashes:
+                for entry_hash, without_account, item in hashed_items:
+                    if entry_hash in existing or existing.get(without_account) == item.description:
                         skipped += 1
+                        unknown_account += entry_hash not in existing
                         continue
                     row = BankStatementEntryModel(
                         id=str(uuid4()),
@@ -240,7 +257,7 @@ class BankReconciliationService:
                         reconciliation_status=BankReconciliationStatus.UNMATCHED.value,
                     )
                     s.add(row)
-                    existing_hashes.add(entry_hash)
+                    existing[entry_hash] = item.description
                     imported += 1
 
                 if imported > 0:
@@ -268,6 +285,7 @@ class BankReconciliationService:
                     imported_count=imported,
                     skipped_duplicates=skipped,
                     skipped_balances=balances,
+                    skipped_unknown_account=unknown_account,
                 )
             except Exception:
                 s.rollback()
@@ -368,6 +386,8 @@ class BankReconciliationService:
                 .where(
                     FinancialTitleSettlementModel.deleted_at.is_(None),
                     FinancialTitleSettlementModel.is_reversal.is_(False),
+                    # S-06 (24/12/2026): a retenção no acerto é só contábil; ela não explica dinheiro do banco.
+                    FinancialTitleSettlementModel.financial_transaction_id.is_not(None),
                     FinancialTitleModel.title_type == expected_title_type,
                     FinancialTitleSettlementModel.amount == amt,
                     FinancialTitleSettlementModel.settlement_date >= d_min,
@@ -510,6 +530,8 @@ class BankReconciliationService:
                         raise ValidationError("Esta baixa de título já está conciliada com outro item do extrato.")
                     if stt.is_reversal or settlement_id in reversed_stts:
                         raise ValidationError(_REVERSED_MESSAGE)
+                    if stt.financial_transaction_id is None:
+                        raise ValidationError(_NO_CASH_MESSAGE)
                     if transaction_id and stt.financial_transaction_id != transaction_id:
                         raise ValidationError(
                             "O lançamento e a baixa escolhidos não são o mesmo dinheiro. Escolha só um dos dois."

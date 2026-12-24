@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import func, select
@@ -37,6 +37,7 @@ from coopera.application.title_service import (
     hidden_private_title_ids,
     private_title_ids,
 )
+from coopera.domain.entities import ensure_utc
 from coopera.domain.exceptions import EntityNotFoundError
 from coopera.domain.receiving import ReceivingStatus
 from coopera.domain.value_objects import (
@@ -57,9 +58,13 @@ from coopera.infrastructure.database.models import (
     ProductModel,
     ReceivingModel,
 )
-from coopera.utils.formatting import format_currency, format_quantity, plural
+from coopera.utils.formatting import format_currency, format_date, format_quantity, plural
 
 ZERO = Decimal("0.00")
+
+
+def _local_day(moment: datetime) -> date:
+    return ensure_utc(moment).astimezone().date()
 
 
 class MemberAccountService:
@@ -75,19 +80,26 @@ class MemberAccountService:
     @staticmethod
     def _position_at_period_end(
         s: Session, titles: list[FinancialTitleDTO], start_date: date | None, end_date: date | None
-    ) -> list[FinancialTitleDTO]:
-        """Títulos do período com o valor baixado até o fim dele.
+    ) -> tuple[list[FinancialTitleDTO], list[str]]:
+        """Títulos do período com o valor baixado até o fim dele, e os que foram cancelados depois.
 
         Fórmula, por título: baixado = soma das baixas até ``end_date`` - soma dos estornos até ``end_date``.
-        Entram os emitidos no período e os anteriores que ainda tinham saldo no início dele.
+        Entram os emitidos no período e os anteriores que ainda tinham saldo no início dele ou tiveram baixa
+        ou estorno durante ele.
 
         C3 (22/12/2026): filtrar só pela emissão escondia a dívida anterior em aberto, e usar o valor
         baixado de hoje mostrava em novembro um pagamento feito em dezembro.
+        L-04/S-05 (24/12/2026): o estorno reabre a dívida dentro do período, e ela sumia do extrato. O título
+        cancelado nunca entra na soma: cancelar é corrigir, e o certo costuma ser lançado de novo com a mesma
+        data; somar os dois dobraria a dívida. O que foi cancelado depois do período é dito à parte, para
+        explicar a diferença de um extrato já entregue. Depois de cancelado, o título não é mais alterado,
+        então ``updated_at`` guarda esse dia.
         """
         if (start_date is None and end_date is None) or not titles:
-            return titles
+            return titles, []
         settled: dict[str, Decimal] = {}
         settled_before: dict[str, Decimal] = {}
+        moved: set[str] = set()  # baixa ou estorno dentro do período
         rows = s.execute(
             select(
                 FinancialTitleSettlementModel.title_id, FinancialTitleSettlementModel.settlement_date,
@@ -103,16 +115,31 @@ class MemberAccountService:
             value = -amount if is_reversal else amount
             if end_date is None or day <= end_date:
                 settled[title_id] = settled.get(title_id, ZERO) + value
+                if start_date is None or day >= start_date:
+                    moved.add(title_id)
             if start_date is not None and day < start_date:
                 settled_before[title_id] = settled_before.get(title_id, ZERO) + value
-        result = []
+        cancelled_on = {
+            title_id: _local_day(moment) for title_id, moment in s.execute(
+                select(FinancialTitleModel.id, FinancialTitleModel.updated_at).where(
+                    FinancialTitleModel.member_id == titles[0].member_id,
+                    FinancialTitleModel.status == TitleStatus.CANCELLED.value,
+                )
+            )
+        }
+        result, cancelled_later = [], []
         for title in titles:
-            carried = start_date is not None and title.issue_date < start_date
-            if carried and (
-                title.status == TitleStatus.CANCELLED or settled_before.get(title.id, ZERO) >= title.original_amount
+            gone = cancelled_on.get(title.id)
+            if start_date is not None and title.issue_date < start_date and (
+                (gone is not None and gone < start_date)
+                or (settled_before.get(title.id, ZERO) >= title.original_amount and title.id not in moved)
             ):
                 continue
-            if title.status != TitleStatus.CANCELLED:
+            if gone is not None and end_date is not None and gone > end_date:
+                cancelled_later.append(
+                    f"{title.description}, {format_currency(title.original_amount)}, cancelado em {format_date(gone)}"
+                )
+            if gone is None:
                 paid = settled.get(title.id, ZERO).quantize(Decimal("0.01"))
                 status = (
                     TitleStatus.SETTLED
@@ -122,7 +149,7 @@ class MemberAccountService:
                 result.append(replace(title, settled_amount=paid, status=status))
             else:
                 result.append(title)
-        return result
+        return result, cancelled_later
 
     def open_matters(self, member_id: str) -> MemberOpenMattersDTO:
         """O que o cooperado ainda tem guardado ou em aberto, para avisar antes de inativar.
@@ -282,7 +309,7 @@ class MemberAccountService:
                 if t.id not in hidden
             ]
 
-            all_titles = self._position_at_period_end(s, all_titles, start_date, end_date)
+            all_titles, later_cancellations = self._position_at_period_end(s, all_titles, start_date, end_date)
 
             payable_titles = [t for t in all_titles if t.title_type == TitleType.PAYABLE]
             receivable_titles = [t for t in all_titles if t.title_type == TitleType.RECEIVABLE]
@@ -373,6 +400,7 @@ class MemberAccountService:
                 net_payable_balance=net_payable,
                 price_fixations=price_fixations,
                 total_fixed_amount=total_fixed,
+                later_cancellations=later_cancellations,
             )
         finally:
             if not is_external:

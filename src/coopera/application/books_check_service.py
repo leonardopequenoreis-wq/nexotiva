@@ -657,6 +657,11 @@ class BooksCheckService:
             found += [cash.get(row.matched_transaction_id)] if row.matched_transaction_id else []
             if not found or None in found or {row.matched_title_settlement_id, row.matched_transaction_id} & (undone - {None}):
                 problems.append(f"{name}: está conciliado com dinheiro estornado ou anulado. Use Desvincular na Conciliação.")
+            elif settlement is not None and settlement.financial_transaction_id is None:  # S-06 (24/12/2026)
+                problems.append(
+                    f"{name}: está conciliado com uma baixa que não passou pelo caixa. Use Desvincular na Conciliação, "
+                    "registre o dinheiro no Fluxo de Caixa e concilie com ele."
+                )
             elif any(amount != row.amount for amount, _income in found):
                 problems.append(f"{name}: está conciliado com {format_currency(found[0][0])}. Use Desvincular na Conciliação.")
             elif any(income != (row.direction == BankEntryDirection.CREDIT.value) for _amount, income in found):

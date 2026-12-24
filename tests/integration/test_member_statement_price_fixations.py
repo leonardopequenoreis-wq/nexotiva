@@ -72,6 +72,7 @@ def test_statement_lists_period_fixations_and_sums_only_confirmed(db_session):
     )
     assert {f.id for f in st.price_fixations} == {in_period.id, cancelled.id}
     assert st.total_fixed_amount == Decimal("500.00")
+    assert len(st.later_cancellations) == 1 and "R$ 130,00" in st.later_cancellations[0]
     full = svcs.member_account_service.get_member_account_statement(member.id)
     assert len(full.price_fixations) == 4
     assert full.total_fixed_amount == Decimal("595.00")
@@ -88,6 +89,7 @@ def test_pdf_statement_has_price_fixation_section(db_session, tmp_path):
     assert "Cacau Fixado" in html
     assert "R$ 12,50" in html and "R$ 500,00" in html
     assert "Cancelada" in html
+    assert "Cancelado depois desta data" in html and "R$ 130,00" in html
     assert "Total fixado no período" in html
     assert "R$ 11,00" not in html  # fixação de outubro fica fora
     assert "R$ 20,00" not in html  # fixação de dezembro fica fora

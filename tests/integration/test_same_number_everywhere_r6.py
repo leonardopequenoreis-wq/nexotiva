@@ -111,14 +111,14 @@ def test_member_position_belongs_to_the_end_of_the_period(coop):
     assert position(*recent)[2] == D(1000)
     assert position(TODAY - timedelta(days=10), TODAY - timedelta(days=2))[2] == D(700)
     _settle(coop, title.id, "1000", TODAY - timedelta(days=1))
-    assert position(TODAY, TODAY) == (D(0), D(0), D(0), D(0))  # quitado antes do período
+    assert position(TODAY, TODAY) == (D(1000), D(1000), D(0), D(0))  # o estorno é de hoje
 
 
 def test_statement_pdf_keeps_the_old_debt_and_says_the_date(coop, tmp_path):
     _title(coop, "1000", issued=AGO)
     renderer = _Renderer()
     ReportService(pdf_renderer=renderer).generate_member_statement_pdf(coop.member, TODAY, TODAY, tmp_path / "e.pdf")
-    assert f"Posição em {TODAY:%d/%m/%Y}, com os títulos anteriores ainda em aberto." in renderer.text
+    assert f"Posição em {TODAY:%d/%m/%Y}, com os títulos anteriores em aberto ou com movimento no período." in renderer.text
     assert "A Pagar em Aberto: R$ 1.000,00" in renderer.text
 
 
