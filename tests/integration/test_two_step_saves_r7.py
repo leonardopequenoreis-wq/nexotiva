@@ -61,9 +61,10 @@ def test_operation_is_saved_once_even_if_the_contribution_fails(svcs, db_session
 def test_cooperative_settings_say_what_was_saved(svcs, monkeypatch, first_fails):
     dialog = CooperativeSettingsDialog(svcs.cooperative_service, profile_service=svcs.cooperative_profile_service)
     dialog.input_trade_name.setText("Cooperativa Nova")
+    dialog.chk_mod_docs.setChecked(not dialog.chk_mod_docs.isChecked())
     said = []
 
-    def fail(*_args):
+    def fail(*_args, **_kwargs):
         raise RuntimeError("database is locked")
 
     if first_fails:

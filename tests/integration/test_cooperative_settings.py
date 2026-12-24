@@ -122,7 +122,8 @@ def test_cooperative_settings_dialog_and_header_headless(db_session):
     assert idx_pa >= 0
     dialog.combo_state.setCurrentIndex(idx_pa)
 
-    saved = dialog.save_changes()
+    dialog.save_changes()
+    saved = dialog.saved_cooperative
     assert saved.trade_name == "Cooperativa Serra Alta"
     assert saved.location_label == "Altamira/PA"
 

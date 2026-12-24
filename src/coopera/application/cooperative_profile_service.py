@@ -24,6 +24,7 @@ from coopera.application.dtos import (
 from coopera.application.product_service import ProductService
 from coopera.application.session_context import SessionContext
 from coopera.application.sync.local_mutation_coordinator import LocalSyncMutationCoordinator
+from coopera.application.writing_turn import refuse_if_changed
 from coopera.domain.entities import utc_now
 from coopera.domain.exceptions import ValidationError
 from coopera.domain.value_objects import AuditAction, Permission, SyncStatus
@@ -92,6 +93,20 @@ class CooperativeProfileService:
         factory = self._session_factory or get_session_factory()
         return factory()
 
+    @staticmethod
+    def _to_dto(row: CooperativeFeatureProfileModel) -> CooperativeFeatureProfileDTO:
+        return CooperativeFeatureProfileDTO(
+            cooperative_segment=row.cooperative_segment,
+            enable_custody_fixation=row.enable_custody_fixation,
+            enable_quality_inspection=row.enable_quality_inspection,
+            enable_contracts_supply=row.enable_contracts_supply,
+            enable_logistics=row.enable_logistics,
+            enable_bank_reconciliation=row.enable_bank_reconciliation,
+            enable_documents=row.enable_documents,
+            notes=row.notes or "",
+            version=row.version,
+        )
+
     def get_profile(self) -> CooperativeFeatureProfileDTO:
         """Retorna o perfil de módulos salvo ou defaults seguros (somente leitura).
 
@@ -106,19 +121,12 @@ class CooperativeProfileService:
                 )
             ).scalar_one_or_none()
             if row is None:
-                return CooperativeFeatureProfileDTO()
-            return CooperativeFeatureProfileDTO(
-                cooperative_segment=row.cooperative_segment,
-                enable_custody_fixation=row.enable_custody_fixation,
-                enable_quality_inspection=row.enable_quality_inspection,
-                enable_contracts_supply=row.enable_contracts_supply,
-                enable_logistics=row.enable_logistics,
-                enable_bank_reconciliation=row.enable_bank_reconciliation,
-                enable_documents=row.enable_documents,
-                notes=row.notes or "",
-            )
+                return CooperativeFeatureProfileDTO(version=0)
+            return self._to_dto(row)
 
-    def save_profile(self, dto: CooperativeFeatureProfileDTO) -> CooperativeFeatureProfileDTO:
+    def save_profile(
+        self, dto: CooperativeFeatureProfileDTO, *, expected_version: int | None = None
+    ) -> CooperativeFeatureProfileDTO:
         """Persiste o perfil de módulos habilitados pela cooperativa.
 
         A07 (Inc 121): exige USER_MANAGE, a mesma permissão do botão e do diálogo de configurações
@@ -141,6 +149,7 @@ class CooperativeProfileService:
                         CooperativeFeatureProfileModel.profile_key == "default",
                     )
                 ).scalar_one_or_none()
+                refuse_if_changed(expected_version, row.version if row else 0)
                 if row is None:
                     row = CooperativeFeatureProfileModel(
                         id=str(uuid4()),
@@ -186,8 +195,9 @@ class CooperativeProfileService:
                     },
                     session=s,
                 )
+                saved = self._to_dto(row)  # sem reler depois: uma falha de leitura pareceria falha de gravação
                 s.commit()
-                return self.get_profile()
+                return saved
             except Exception:
                 s.rollback()
                 raise

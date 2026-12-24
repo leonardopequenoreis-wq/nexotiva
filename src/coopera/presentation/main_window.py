@@ -484,10 +484,10 @@ class MainWindow(QMainWindow):
             profile_service=self.cooperative_profile_service,
         )
         accepted = dialog.exec() == CooperativeSettingsDialog.DialogCode.Accepted
-        if accepted or dialog.saved_cooperative is not None:
+        if accepted or dialog.outdated or dialog.saved_cooperative is not None:
             # J-E09: os dados podem ter sido gravados e os módulos não; o cabeçalho mostra o nome que vale.
             self._refresh_header_cooperative_info()
-        if accepted:
+        if accepted or dialog.outdated:
             self._apply_feature_profile()
 
     def _apply_feature_profile(self) -> None:

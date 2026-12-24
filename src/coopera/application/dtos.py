@@ -2297,6 +2297,7 @@ class CooperativeFeatureProfileDTO:
     enable_bank_reconciliation: bool = True
     enable_documents: bool = True
     notes: str = ""
+    version: int | None = None  # 0: ainda não há perfil gravado
 
 
 @dataclass

@@ -157,6 +157,7 @@ Este arquivo resume, para quem usa o Nexotiva, o que muda em cada versão e o qu
 - Correção: o programa abre mesmo quando a pasta de instalação tem "%" no nome, e o cabeçalho mostra o nome novo da cooperativa quando só os módulos deixam de ser gravados.
 - Correção: corrigir ou anular um custo, um lançamento ou uma colheita que outra pessoa mudou depois que a lista foi aberta não apaga mais a mudança dela, e o mesmo vale para o cooperado vinculado a um lançamento. O programa avisa, não grava e atualiza a lista.
 - Correção: o mesmo vale para os cadastros de cooperado, produto, comprador e operador. Editar, inativar ou reativar sobre uma lista antiga não desfaz mais o que outra pessoa mudou no cadastro.
+- Correção: os dados da cooperativa e a escolha dos módulos seguem a mesma regra. Se outra pessoa gravou com a janela aberta, o programa avisa e mostra os dados atuais.
 
 ## [0.9.4] — dezembro de 2026
 
