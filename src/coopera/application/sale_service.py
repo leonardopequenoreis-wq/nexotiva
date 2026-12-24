@@ -77,7 +77,13 @@ from coopera.infrastructure.repositories.sale_repo import (
     SaleRepository,
     duplicate_reversal_compensation_id,
 )
-from coopera.utils.formatting import format_currency, format_local_datetime, format_quantity, plural
+from coopera.utils.formatting import (
+    format_currency,
+    format_date,
+    format_local_datetime,
+    format_quantity,
+    plural,
+)
 from coopera.utils.validators import parse_decimal, parse_quantity
 
 
@@ -1305,6 +1311,41 @@ class SaleService:
                         + (f"{format_quantity(already, unit)} já vendidos e não entregues, " if already else "")
                         + f"e esta venda é de {format_quantity(quantity, unit)}."
                     )
+        finally:
+            s.close()
+        return warnings
+
+    def recount_warnings(self, sale_id: str) -> list[str]:
+        """Produtos que o cancelamento devolve ao livro e que já foram contados depois da saída (24/12/2026).
+
+        Exemplo: há 100 kg, uma venda de 100 kg é lançada por engano e a contagem acha os 100 kg no armazém. A
+        contagem os soma ao livro, e o cancelamento os soma de novo. É só aviso: o programa não sabe se o
+        produto voltou do comprador agora ou se nunca saiu.
+        """
+        SessionContext.require_permission(Permission.SALES_WRITE)
+        warnings = []
+        s = self._create_session()
+        try:
+            back = stock_already_back(s, sale_id)
+            elsewhere = moved_by_other_stations(s, sale_id)
+            in_parts = not self.inventory_repo.get_movements_for_reference("SALE", sale_id, session=s)
+            coming: dict[str, Decimal] = {}  # o que ainda está fora, como em cancel_sale
+            units: dict[str, str] = {}
+            for item in self.sale_repo.get_items_by_sale_id(sale_id, session=s):
+                units[item.product_id] = item.unit
+                sold = Decimal("0.000") if in_parts else item.quantity
+                coming[item.product_id] = coming.get(item.product_id, Decimal("0.000")) + sold
+            for product_id, sold in coming.items():
+                returned_there = -min(elsewhere.get(product_id, Decimal("0.000")), Decimal("0.000"))
+                quantity = sold - back.get(product_id, Decimal("0.000")) - returned_there
+                counted = self.inventory_repo.counted_while_out(sale_id, product_id, session=s) if quantity > 0 else None
+                if counted is None:
+                    continue
+                product = self.product_repo.get_by_id(product_id, session=s)
+                warnings.append(
+                    f"• {product.name if product else 'Produto'}: contado em {format_date(counted)}; "
+                    f"{format_quantity(quantity, units[product_id])} deste cancelamento voltam ao saldo."
+                )
         finally:
             s.close()
         return warnings

@@ -64,6 +64,30 @@ def _as_date(value: object) -> date:
     return value if isinstance(value, date) else date.fromisoformat(str(value))
 
 
+def _cited(row, note: str) -> str:
+    """O começo do código da venda ou da entrega, que a observação do movimento traz (stock_notes)."""
+    text = row.notes or ""
+    return text[len(note) + 1:][:8] if text.startswith(f"{note} ") else ""
+
+
+def _sales_of_deliveries(rows) -> dict[str, str]:
+    """De cada entrega em partes, o começo do código da venda. A recusa cita só a entrega."""
+    return {row.reference_id[:8]: _cited(row, DELIVERY_NOTE) for row in rows if row.reference_type == "SALE_DELIVERY"}
+
+
+def _sale_code(row, sale_of_delivery: dict[str, str]) -> str:
+    """O começo do código da venda a que o movimento pertence; vazio se não for de venda."""
+    if row.reference_type in ("SALE", "SALE_REVERSAL"):
+        return row.reference_id[:8]
+    if row.reference_type == "SALE_DELIVERY":
+        return _cited(row, DELIVERY_NOTE)
+    if row.reference_type == "SALE_RETURN":
+        return _cited(row, RETURN_NOTE)
+    if row.reference_type == "SALE_REJECTION":
+        return sale_of_delivery.get(_cited(row, REJECTION_NOTE), "")
+    return ""
+
+
 @dataclass(frozen=True)
 class _Undone:
     """Parte de um movimento que foi desfeita: em que dia, de que dia ela era e quanto (saída negativa)."""
@@ -360,18 +384,11 @@ class InventoryRepository(BaseRepository):
             )
         }
 
-        def cited(row, note: str) -> str:
-            """O começo do código da venda ou da entrega, que a observação do movimento traz (stock_notes)."""
-            text = row.notes or ""
-            return text[len(note) + 1:][:8] if text.startswith(f"{note} ") else ""
-
+        sale_of_delivery = _sales_of_deliveries(rows)
         exits: dict[str, list[list]] = {}  # venda ou liberação -> [dia, quanto falta desfazer]
-        sale_of_delivery: dict[str, str] = {}
         for row in rows:
-            if row.reference_type == "SALE":
-                key = row.reference_id[:8]
-            elif row.reference_type == "SALE_DELIVERY":
-                key = sale_of_delivery[row.reference_id[:8]] = cited(row, DELIVERY_NOTE)
+            if row.reference_type in ("SALE", "SALE_DELIVERY"):
+                key = _sale_code(row, sale_of_delivery)
             elif row.reference_type == RELEASE_REFERENCE:
                 key = row.reference_id
             else:
@@ -381,12 +398,8 @@ class InventoryRepository(BaseRepository):
             pending.sort(key=lambda pair: pair[0], reverse=True)
         found = []
         for row in sorted(rows, key=lambda row: _as_date(row.day)):
-            if row.reference_type == "SALE_REVERSAL":
-                key = row.reference_id[:8]
-            elif row.reference_type == "SALE_RETURN":
-                key = cited(row, RETURN_NOTE)
-            elif row.reference_type == "SALE_REJECTION":
-                key = sale_of_delivery.get(cited(row, REJECTION_NOTE), "")
+            if row.reference_type in ("SALE_REVERSAL", "SALE_RETURN", "SALE_REJECTION"):
+                key = _sale_code(row, sale_of_delivery)
             elif row.reference_type == REVOKE_REFERENCE:
                 key = row.reference_id
             else:
@@ -414,23 +427,57 @@ class InventoryRepository(BaseRepository):
         A contagem com diferença está nos movimentos, inclusive os de outra estação. A que bateu com o livro
         só fica na auditoria desta estação.
         """
-        sess = self._get_session(session)
+        counts = self._counts(self._get_session(session), product_id)
+        return max((day for day, _recorded in counts if day > after), default=None)
+
+    def _counts(self, sess: Session, product_id: str) -> list[tuple[date, datetime]]:
+        """Contagens físicas do produto: o dia contado e quando foi gravada."""
         move, log = InventoryMovementModel, AuditLogModel
-        days = {
-            _as_date(when)
-            for when in sess.scalars(select(_shown_day()).where(
-                move.product_id == product_id, move.reference_type == "PHYSICAL_COUNT",
-                move.deleted_at.is_(None), _shown_day() > after,
+        found = [
+            (_as_date(day), ensure_utc(recorded))
+            for day, recorded in sess.execute(select(_shown_day(), move.created_at).where(
+                move.product_id == product_id, move.reference_type == "PHYSICAL_COUNT", move.deleted_at.is_(None),
             ))
-        }
-        for text in sess.scalars(select(log.details_json).where(
+        ]
+        for text, recorded in sess.execute(select(log.details_json, log.timestamp).where(
             log.entity_name == "InventoryMovement", log.details_json.contains("counted_product_ids"),
             log.details_json.contains(product_id),
         )):
             details = json.loads(text)
             if product_id in details.get("counted_product_ids", ()):
-                days.add(date.fromisoformat(details["count_date"]))
-        return max((day for day in days if day > after), default=None)
+                found.append((date.fromisoformat(details["count_date"]), ensure_utc(recorded)))
+        return found
+
+    def counted_while_out(self, sale_id: str, product_id: str, session: Session | None = None) -> date | None:
+        """Dia da contagem mais nova feita com o produto desta venda já descontado do livro, se houver.
+
+        Fórmula: em cada contagem, saídas da venda - voltas, só do que tinha data até o dia contado e já
+        estava gravado. Acima de zero, a contagem já conferiu o estoque sem esse produto.
+        """
+        sess = self._get_session(session)
+        move = InventoryMovementModel
+        rows = sess.execute(
+            select(
+                move.reference_type, move.reference_id, move.movement_type, move.quantity, move.notes, move.created_at,
+                _shown_day().label("day"),
+            ).where(
+                move.product_id == product_id, move.deleted_at.is_(None), move.reference_id.is_not(None),
+                move.reference_type.in_(("SALE", "SALE_DELIVERY", "SALE_RETURN", "SALE_REJECTION")),
+            )
+        ).all()
+        sale_of_delivery = _sales_of_deliveries(rows)
+        own = [row for row in rows if _sale_code(row, sale_of_delivery) == sale_id[:8]]
+
+        def out(day: date, recorded: datetime) -> Decimal:
+            return sum(
+                (
+                    row.quantity if row.movement_type in _EXIT_TYPES else -row.quantity
+                    for row in own if _as_date(row.day) <= day and ensure_utc(row.created_at) <= recorded
+                ),
+                Decimal("0.000"),
+            )
+
+        return max((day for day, recorded in self._counts(sess, product_id) if out(day, recorded) > 0), default=None)
 
     def own_balances(self, until: date) -> dict[str, Decimal]:
         """Saldo próprio no fim do dia ``until`` de cada produto com movimento, na unidade do cadastro."""

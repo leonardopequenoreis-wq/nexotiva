@@ -97,6 +97,18 @@ def cancel_confirmation_text(already_paid: Decimal | None) -> str:
     return text
 
 
+def recount_text(warnings: list[str]) -> str:
+    """Pedido de nova contagem quando já houve uma depois da saída; vazio se não houve."""
+    if not warnings:
+        return ""
+    return (
+        "\n\nATENÇÃO: já houve contagem física depois desta venda.\n"
+        + "\n".join(warnings)
+        + "\nSe a contagem encontrou esse produto no armazém, ele ficará somado duas vezes. Depois de cancelar, "
+        "conte de novo em Estoque → Contagem Física, com a data de hoje."
+    )
+
+
 def cancel_blocked_text(already_paid: Decimal) -> str:
     """Aviso de que a venda com valor recebido só é cancelada depois do estorno (decisão D1)."""
     return (
@@ -927,10 +939,14 @@ class SalesView(QWidget):
         if already_paid is not None and already_paid > Decimal("0.00"):
             QMessageBox.information(self, "Cancelamento bloqueado", cancel_blocked_text(already_paid))
             return
+        try:
+            recount = self.sale_service.recount_warnings(sale_id)
+        except CooperaDomainError:
+            recount = []  # o que impede a conta impede também o cancelamento, que explica o motivo
         resp = QMessageBox.question(
             self,
             "Confirmar Cancelamento",
-            cancel_confirmation_text(already_paid),
+            cancel_confirmation_text(already_paid) + recount_text(recount),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
@@ -952,7 +968,10 @@ class SalesView(QWidget):
                     self.sale_service.cancel_sale(sale_id, not_returned_reason=why)
 
             if try_save(self, cancel, refused="Aviso"):
-                QMessageBox.information(self, "Venda Cancelada", "A venda foi cancelada e os estoques estornados.")
+                done = "A venda foi cancelada e os estoques estornados."
+                if recount:
+                    done += "\n\nAgora conte de novo em Estoque → Contagem Física, com a data de hoje:\n" + "\n".join(recount)
+                QMessageBox.information(self, "Venda Cancelada", done)
                 refresh_after_save(self, self.refresh)
 
     def _open_buyers_management(self) -> None:

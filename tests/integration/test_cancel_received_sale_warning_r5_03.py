@@ -59,6 +59,9 @@ class _FakeSaleService:
             raise self.error
         return self.progress
 
+    def recount_warnings(self, sale_id):
+        return []
+
     def cancel_sale(self, sale_id):
         self.cancelled.append(sale_id)
 
