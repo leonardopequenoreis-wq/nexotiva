@@ -36,7 +36,7 @@ from coopera.domain.value_objects import (
     UserRole,
 )
 from coopera.infrastructure.database.connection import get_db_session
-from coopera.infrastructure.database.models import SyncGenerationModel
+from coopera.infrastructure.database.models import SyncGenerationModel, SyncPeerModel
 from coopera.presentation.components import action_state
 from coopera.presentation.dialogs.confirm_restore_dialog import (
     ConfirmRestoreDialog,
@@ -222,6 +222,21 @@ def test_double_click_obeys_the_disabled_button(restored, monkeypatch):
         assert opened == ["conta"]
     finally:
         window.close()
+
+
+def test_two_stations_with_the_same_name_get_a_reference(db_session, stations, tmp_path):
+    """Só o nome não diria a qual das duas levar o pedido."""
+    st, now = stations, datetime.now(UTC)
+    readiness_tests._mark_restored(db_session, st["generation"], now)
+    known = db_session.get(SyncPeerModel, PEER)
+    db_session.add(SyncPeerModel(peer_id="outra-estacao", device_name=known.device_name, role=known.role,
+                                 public_identity_key="k", status="REGISTERED", created_at_utc=now, updated_at_utc=now))
+    db_session.commit()
+    step = st["r"].get_consult_mode().step
+    assert step.peer_device_id == PEER and f"«{known.device_name} · {PEER[:8]}»" in step.detail
+    st["r"].export_recovery_challenge(peer_id=PEER, output_path=tmp_path / "pedido.coopera-data")
+    waiting = st["r"].get_consult_mode().step
+    assert waiting.station == f"«{known.device_name} · {PEER[:8]}»" and waiting.station in waiting.summary
 
 
 def test_confirmation_from_before_the_apply_asks_for_a_new_round():
