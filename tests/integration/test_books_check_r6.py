@@ -91,7 +91,7 @@ def test_a_correct_base_passes_every_check(coop):
     result = BooksCheckService().run()
     assert result.problems == 0, result.as_text()
     assert {item.name for item in result.items if item.checked == 0} == {
-        "Origem do produto vendido", "Contribuições dos cooperados"  # em test_books_check_r7
+        "Origem do produto vendido", "Entregas de venda em mais de uma estação", "Contribuições dos cooperados"  # em test_books_check_r7
     }
 
 

@@ -6,8 +6,11 @@
 Decisão do responsável pelo produto (9/12/2026, "Só na estação + trava" e "Aviso na tela"): as
 tabelas criadas nos esquemas 013-018 não entram na sincronização entre estações. Para não deixar
 registros soltos (apontando para vendas, recebimentos ou cooperados apagados na readesão), a estação
-que tem esses lançamentos não gera pacote de adesão nem entra/readere. Registros inativados também
-contam, pois continuam no banco.
+que tem esses lançamentos não entra nem readere. Registros inativados também contam, pois continuam
+no banco.
+
+Revisão de 25/12/2026: preparar o pacote só lê a base, e a estação nova fica igual à que já estava na
+rede. A trava deixou de valer para quem prepara; a tela diz antes o que a outra estação não vai ver.
 
 Fórmula da trava: bloqueia quando ``sum(count(*) de cada tabela de STATION_LOCAL_MODELS) > 0``.
 """
@@ -93,14 +96,19 @@ def station_local_counts(session: Session) -> dict[str, int]:
     return counts
 
 
+def station_local_labels(session: Session) -> list[tuple[str, int]]:
+    """As mesmas quantidades, com o nome que aparece na tela."""
+    return [(AUDIT_ENTITY_LABELS.get(name, name), total) for name, total in station_local_counts(session).items()]
+
+
 def raise_if_station_local_data(session: Session, *, action: str) -> None:
-    """Recusa ``action`` (ex.: "gerar o pacote de adesão") se houver lançamentos só desta estação."""
-    counts = station_local_counts(session)
-    if not counts:
+    """Recusa ``action`` (ex.: "entrar ou readerir na sincronização") se houver lançamentos só desta estação."""
+    found = station_local_labels(session)
+    if not found:
         return
-    listed = "; ".join(f"{AUDIT_ENTITY_LABELS.get(name, name)}: {total}" for name, total in counts.items())
+    listed = "; ".join(f"{label}: {total}" for label, total in found)
     raise ValidationError(
         f"Não é possível {action}: esta estação tem lançamentos que ficam só nesta estação e não são "
-        f"sincronizados ({listed}). Para não deixar registros soltos, use uma estação sem esses "
-        "lançamentos."
+        f"sincronizados ({listed}). Para não deixar registros soltos, só entra uma estação sem "
+        "esses lançamentos."
     )

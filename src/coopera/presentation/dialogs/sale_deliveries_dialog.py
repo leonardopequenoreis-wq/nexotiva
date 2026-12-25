@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 from html import escape
@@ -42,7 +43,7 @@ from coopera.application.save_watch import SaveWatch
 from coopera.application.session_context import SessionContext
 from coopera.application.stock_reservation_service import StockReservationService
 from coopera.domain.device_identity import domain_error_title
-from coopera.domain.exceptions import CooperaDomainError
+from coopera.domain.exceptions import CooperaDomainError, DeliveredElsewhereError
 from coopera.domain.value_objects import (
     Permission,
     RejectionDestination,
@@ -272,7 +273,18 @@ class SaleDeliveryEventDialog(QDialog):
                 else None,
                 accepted_quantity=accepted,
             )
-            self.created_event = self.delivery_service.record_event(dto)
+            try:
+                self.created_event = self.delivery_service.record_event(dto)
+            except DeliveredElsewhereError as exc:
+                if not SessionContext.has_permission(Permission.SYNC_RESOLVE_CONFLICT):
+                    raise
+                why = ask_reason(
+                    self, "Repor o que se Perdeu", f"{exc}\n\nSe entregar assim, o produto sai do estoque de novo.",
+                    action="Registrar Entrega",
+                )
+                if why is None:
+                    return
+                self.created_event = self.delivery_service.record_event(replace(dto, replacement_reason=why))
             self.accept()
         except CooperaDomainError as exc:
             QMessageBox.warning(self, domain_error_title(exc), str(exc))
@@ -842,6 +854,11 @@ class SaleDeliveriesDialog(QDialog):
         self.summary_note.setWordWrap(True)
         self.summary_note.setStyleSheet(f"color: {palette.text_muted};")
         layout.addWidget(self.summary_note)
+        self.elsewhere_note = QLabel()
+        self.elsewhere_note.setWordWrap(True)
+        self.elsewhere_note.setObjectName("deliveriesElsewhereNote")
+        self.elsewhere_note.setStyleSheet(f"color: {palette.expense_red};")
+        layout.addWidget(self.elsewhere_note)
 
         lbl_ev = QLabel("Histórico de Entregas e Devoluções")
         lbl_ev.setStyleSheet(f"font-weight: 700; color: {palette.text_primary};")
@@ -900,6 +917,16 @@ class SaleDeliveriesDialog(QDialog):
                 it.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 self.summary_table.setItem(row, col, it)
         finalize_table_display(self.summary_table)
+        elsewhere = {s.product_id: s for s in self.summaries if s.elsewhere_quantity}
+        self.elsewhere_note.setText("\n".join(
+            f"{self._product_names.get(s.product_id, s.product_id)}: {_qty(abs(s.elsewhere_quantity), s.unit)} desta "
+            f"venda {'saíram' if s.elsewhere_quantity > 0 else 'voltaram'} por outra estação, ou por esta antes de uma "
+            "restauração. Não aparecem na lista daqui, mas já estão descontados."
+            + (f" Somando as linhas deste produto, faltam entregar {_qty(s.product_pending_quantity, s.unit)}."
+               if sum(line.product_id == s.product_id for line in self.summaries) > 1 else "")
+            for s in elsewhere.values()
+        ))
+        self.elsewhere_note.setVisible(bool(elsewhere))
 
         self.events_table.setRowCount(len(self.events))
         for row, ev in enumerate(self.events):

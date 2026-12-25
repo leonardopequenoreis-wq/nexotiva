@@ -71,7 +71,7 @@ Estações atualizadas leem arquivos antigos no formato 1. Pacotes que carregam 
 - a lista das versões que valem cita até 20.000 lançamentos por pacote, a partir dos registros mudados por último. O registro que passar disso só é acertado quando mudar de novo;
 - estações com o mesmo conteúdo podem guardar números de versão diferentes até a próxima troca com a Sede.
 
-**Módulos que ficam só na estação (desde 9/12/2026, A02).** Títulos e baixas, contribuições, operações comerciais, custódia, reservas, entregas, documentos, extrato bancário, contratos e oferta prevista, pontos e agenda de coleta, fixação de preço e laudos de qualidade (esquemas 013 a 018) **não são sincronizados**: ficam só na estação onde foram lançados. Lance esses módulos sempre na mesma estação; a tela de sincronização mostra esse aviso de forma fixa. Para não deixar registros soltos, a estação que tem qualquer lançamento desses módulos (inclusive inativado) **não gera pacote de adesão** e **não entra nem readere** numa sincronização; o sistema recusa com a lista do que encontrou. O perfil de módulos é só configuração da estação e não trava.
+**Módulos que ficam só na estação (desde 9/12/2026, A02).** Títulos e baixas, contribuições, operações comerciais, custódia, reservas, entregas, documentos, extrato bancário, contratos e oferta prevista, pontos e agenda de coleta, fixação de preço e laudos de qualidade (esquemas 013 a 018) **não são sincronizados**: ficam só na estação onde foram lançados. Lance esses módulos sempre na mesma estação; a tela de sincronização mostra esse aviso de forma fixa. Para não deixar registros soltos, a estação que tem qualquer lançamento desses módulos (inclusive inativado) **não entra nem readere** numa sincronização; o sistema recusa com a lista do que encontrou. Desde 25/12/2026, a estação principal que os tem **prepara a adesão**: gerar o pacote só lê a base, e a tela lista antes o que a outra estação não vai ver. A entrega de venda feita em outra estação é reconhecida pela saída de estoque, por produto, e descontada do que se pode entregar ou devolver; o preço fixado em outra estação não deixa sinal e ainda pode ser repetido. O perfil de módulos é só configuração da estação e não trava.
 
 ### 3.1 Adesão de estação nova (código de uso único)
 
@@ -96,7 +96,9 @@ depois do que já veio no pacote.
 
 Recusas (nada é gravado): código errado ou pacote alterado; pacote preparado para outra estação;
 estação que já participa de uma sincronização, já tem dispositivos ou já tem dados; na estação
-principal, sincronização bloqueada, identidade já cadastrada ou já usada em lançamentos.
+principal, sincronização bloqueada, identidade já cadastrada ou já usada em lançamentos. Uma estação que sincroniza com uma principal
+também não prepara adesão: só a principal repassa lançamentos de uma estação às outras. Se a principal
+se perdeu, revogue o dispositivo dela, e a estação passa a preparar.
 
 **Readesão de estação com dados** (decisão do responsável pelo produto em 4/12/2026, "Backup +
 planilha + trocar"). Serve só para a estação que ficou na geração encerrada quando a principal

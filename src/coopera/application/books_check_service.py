@@ -18,6 +18,7 @@ from fractions import Fraction
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from coopera.application.deliveries_elsewhere import moved_elsewhere
 from coopera.application.numeric_integrity import scan_inexact_numeric_values
 from coopera.application.receiving_service import ReceivingService
 from coopera.application.session_context import SessionContext
@@ -122,7 +123,8 @@ class BooksCheckService:
         checks: tuple[Callable[[Session], BooksCheckItemDTO], ...] = (
             self._sales, self._sale_cash, self._titles, self._title_cash, self._fixations,
             self._weighing, self._acceptances, self._origins, self._contributions,
-            self._own_stock, self._cancelled_sales, self._accepted_then_cancelled, self._bank, self._stored_values,
+            self._own_stock, self._cancelled_sales, self._accepted_then_cancelled, self._delivered_by_all,
+            self._bank, self._stored_values,
             self._orphans,
         )
         with get_session_factory()() as session:
@@ -603,6 +605,56 @@ class BooksCheckService:
                 kind = "Devolução" if row.delivery_type == SaleDeliveryType.RETURN.value else "Entrega"
                 problems.append(f"{kind} da venda {row.sale_id[:8]} em {row.delivery_date:%d/%m/%Y} sem o movimento de estoque.")
         return BooksCheckItemDTO("Estoque de vendas canceladas e entregas", len(cancelled) + len(deliveries), tuple(problems))
+
+    def _delivered_by_all(self, session: Session) -> BooksCheckItemDTO:
+        """Somadas as estações, não sai mais do que foi vendido nem volta mais do que saiu (25/12/2026).
+
+        Duas estações podem entregar ou devolver antes de sincronizar; só depois a conta aparece, e nas duas.
+        Fórmula por venda e produto: o que ficou com o comprador aqui + saída na hora da venda + entregas de
+        outras estações - devoluções e recusas que voltaram lá - o que lá se perdeu e já se sabe aqui.
+        """
+        sales = {sale.id: sale for sale in _alive(session, SaleModel) if sale.status != SaleStatus.CANCELLED.value}
+        by_note = {sale_id[:8]: sale_id for sale_id in sales}
+        shared = {
+            (by_note[sale], product): found
+            for (sale, product), found in moved_elsewhere(session).items() if sale in by_note
+        }
+        sold: dict[tuple[str, str], Decimal] = defaultdict(lambda: ZERO)
+        for item in _alive(session, SaleItemModel):
+            sold[item.sale_id, item.product_id] += item.quantity
+        destined: dict[str, Decimal] = defaultdict(lambda: ZERO)
+        for row in _alive(session, DeliveryRejectionDestinationModel):
+            destined[row.source_id] += row.quantity
+        here: dict[tuple[str, str], Decimal] = defaultdict(lambda: ZERO)
+        for row in _alive(session, SaleDeliveryModel):
+            if row.delivery_type == SaleDeliveryType.RETURN.value:
+                here[row.sale_id, row.product_id] -= row.quantity
+            elif row.accepted_quantity is None:
+                here[row.sale_id, row.product_id] += row.quantity - destined[row.id]
+            else:
+                here[row.sale_id, row.product_id] += row.accepted_quantity
+        for row in _alive(session, InventoryMovementModel):
+            if row.reference_type == "SALE":
+                here[row.reference_id, row.product_id] += row.quantity
+        names = self._names(session)[1]
+        problems = []
+        for key in sorted(shared):
+            sale, product = sales[key[0]], names[key[1]]
+            total = here[key] + shared[key].with_buyer
+            what = f"Venda {sale.id[:8]}, de {sale.sale_date:%d/%m/%Y}, somadas as estações: "
+            if total > sold[key]:
+                problems.append(
+                    f"{what}saíram {format_quantity(total, product.default_unit)} de {product.name}, e foram vendidos "
+                    f"{format_quantity(sold[key], product.default_unit)}. Veja em cada estação se a mesma entrega foi "
+                    "lançada duas vezes. Se a diferença for mercadoria recusada que se perdeu ou está sem destino, não há "
+                    "entrega repetida."
+                )
+            elif total < ZERO:
+                problems.append(
+                    f"{what}voltaram {format_quantity(-total, product.default_unit)} de {product.name} a mais do que "
+                    "saíram. Veja em cada estação se a mesma devolução foi lançada duas vezes."
+                )
+        return BooksCheckItemDTO("Entregas de venda em mais de uma estação", len(shared), tuple(problems))
 
     def _accepted_then_cancelled(self, session: Session) -> BooksCheckItemDTO:
         """Venda cancelada não pode seguir contando em contrato nem em contribuição."""

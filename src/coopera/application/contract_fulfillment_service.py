@@ -31,6 +31,7 @@ from uuid import uuid4
 from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
+from coopera.application.deliveries_elsewhere import moved_elsewhere
 from coopera.application.dtos import ContractItemBalanceDTO, ContractItemSaleLinkDTO
 from coopera.application.session_context import SessionContext
 from coopera.application.sync.local_mutation_coordinator import LocalSyncMutationCoordinator
@@ -121,7 +122,7 @@ def promised_by_product(session: Session, *, linked: bool = True) -> dict[tuple[
     registrado, só o aceito conta como entregue; sem ele, vale ``left_with_buyer``.
     Venda que baixou o estoque ao ser criada não deve nada. ``linked=False`` deixa de fora a venda vinculada a
     contrato, que já aparece no que falta cumprir dele. Venda de outra estação também fica de fora: as entregas
-    dela não chegam aqui.
+    dela não chegam aqui. O que outra estação entregou de uma venda daqui é descontado, por produto.
     """
     left_at_sale = select(InventoryMovementModel.reference_id).where(
         InventoryMovementModel.reference_type == "SALE",
@@ -159,7 +160,10 @@ def promised_by_product(session: Session, *, linked: bool = True) -> dict[tuple[
         .scalar_subquery()
     )
     stmt = (
-        select(SaleItemModel.product_id, SaleItemModel.unit, SaleItemModel.quantity, SaleModel.sale_date, delivered)
+        select(
+            SaleItemModel.product_id, SaleItemModel.unit, SaleItemModel.quantity, SaleModel.sale_date, delivered,
+            SaleItemModel.sale_id,
+        )
         .join(SaleModel, SaleModel.id == SaleItemModel.sale_id)
         .where(
             SaleModel.deleted_at.is_(None),
@@ -179,8 +183,13 @@ def promised_by_product(session: Session, *, linked: bool = True) -> dict[tuple[
         )
     promised: dict[tuple[str, str], Decimal] = {}
     loose = loose_sale_exits(session)
-    for product_id, unit, sold, day, sent in session.execute(stmt):
+    elsewhere = {key: max(found.with_buyer, ZERO_QTY) for key, found in moved_elsewhere(session).items()}
+    for product_id, unit, sold, day, sent, sale_id in session.execute(stmt):
         missing = max(ZERO_QTY, _q(sold) - _q(sent))
+        there = min(missing, elsewhere.get((sale_id[:8], product_id), ZERO_QTY))
+        if there:
+            missing -= there
+            elsewhere[sale_id[:8], product_id] -= there
         if missing and not has_loose_exit(loose, product_id, sold, day):
             promised[product_id, unit] = promised.get((product_id, unit), ZERO_QTY) + missing
     return promised
