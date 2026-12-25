@@ -57,7 +57,7 @@ from coopera.presentation.dialogs.backup_protection_dialog import BackupProtecti
 from coopera.presentation.dialogs.confirm_restore_dialog import ConfirmRestoreDialog
 from coopera.presentation.dialogs.recovery_phrase_dialog import RecoveryPhraseDialog
 from coopera.presentation.styles.palette import palette
-from coopera.utils.formatting import format_date, plural
+from coopera.utils.formatting import format_count, format_date, plural
 
 
 def format_backup_success_message(dto: BackupMetadataDTO, *, quick: bool = False) -> str:
@@ -713,7 +713,7 @@ class BackupView(QWidget):
                 3,
                 QTableWidgetItem(
                     f"Protegida (folha {bkp.recovery_sheet_code})" if bkp.is_locked
-                    else f"{bkp.members_count} {plural(bkp.members_count, 'cooperado', 'cooperados')}"
+                    else f"{format_count(bkp.members_count)} {plural(bkp.members_count, 'cooperado', 'cooperados')}"
                 ),
             )
             self.table.setItem(
@@ -721,7 +721,7 @@ class BackupView(QWidget):
                 4,
                 QTableWidgetItem(
                     "—" if bkp.is_locked
-                    else f"{bkp.productions_count} {plural(bkp.productions_count, 'colheita', 'colheitas')}"
+                    else f"{format_count(bkp.productions_count)} {plural(bkp.productions_count, 'colheita', 'colheitas')}"
                 ),
             )
 

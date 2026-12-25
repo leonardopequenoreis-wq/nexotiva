@@ -30,7 +30,7 @@ from coopera.presentation.components.export_paths import default_export_path
 from coopera.presentation.components.screen_feedback import reads_screen
 from coopera.presentation.components.table_utils import configure_responsive_table
 from coopera.presentation.components.wrapping_bar import WrappingBar
-from coopera.utils.formatting import format_currency, format_month, plural
+from coopera.utils.formatting import format_count, format_currency, format_month, plural
 from coopera.utils.validators import fold_search_text
 
 
@@ -300,7 +300,7 @@ class ManagementView(QWidget):
         """Cabeçalho do detalhe; ``page`` começa em 0 e aparece a partir de 1."""
         return (
             f"Lançamentos de origem — {format_month(month) if month else 'período completo'} — "
-            f"{count} {plural(count, 'registro', 'registros')}, página {page + 1}"
+            f"{format_count(count)} {plural(count, 'registro', 'registros')}, página {page + 1}"
         )
 
     def _export(self) -> None:

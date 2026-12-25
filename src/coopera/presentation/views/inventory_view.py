@@ -67,14 +67,14 @@ from coopera.presentation.dialogs.physical_count_dialog import PhysicalCountDial
 from coopera.presentation.styles.palette import palette
 from coopera.presentation.views.custody_authorizations_panel import CustodyAuthorizationsPanel
 from coopera.presentation.views.stock_reservations_panel import StockReservationsPanel
-from coopera.utils.formatting import format_date, plural
+from coopera.utils.formatting import format_count, format_date, plural
 
 
 def count_saved_text(result: PhysicalCountResultDTO) -> str:
     """Diz que a contagem foi gravada e se o estoque mudou."""
     changed = result.movements_created
     outcome = (
-        f"Estoque ajustado em {changed} {plural(changed, 'produto', 'produtos')}."
+        f"Estoque ajustado em {format_count(changed)} {plural(changed, 'produto', 'produtos')}."
         if changed else "Nenhuma diferença: o estoque não mudou."
     )
     return f"Contagem de {format_date(result.count_date)} gravada.\n\n{outcome}"
@@ -351,7 +351,7 @@ class InventoryView(QWidget):
 
     @staticmethod
     def kardex_count_text(count: int) -> str:
-        return f"{count} {plural(count, 'movimentação exibida', 'movimentações exibidas')}"
+        return f"{format_count(count)} {plural(count, 'movimentação exibida', 'movimentações exibidas')}"
 
     @staticmethod
     def legacy_units_text(total: int, products: int) -> str:
@@ -420,9 +420,9 @@ class InventoryView(QWidget):
         in_stock_p = sum(1 for s in stock_positions if s.available_balance > Decimal("0.000"))
         low_stock_p = sum(1 for s in stock_positions if s.is_low_stock)
 
-        self.card_total_items.set_value(str(total_p))
-        self.card_in_stock.set_value(str(in_stock_p))
-        self.card_low_stock.set_value(str(low_stock_p))
+        self.card_total_items.set_value(format_count(total_p))
+        self.card_in_stock.set_value(format_count(in_stock_p))
+        self.card_low_stock.set_value(format_count(low_stock_p))
 
     def _populate_balances(self, positions: list[StockBalanceDTO]) -> None:
         products_by_id = {

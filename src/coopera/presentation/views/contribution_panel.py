@@ -566,6 +566,7 @@ class ContributionPolicyPanel(QWidget):
             f"Deseja encerrar a vigência da política '{sel.name}' na data de hoje ({date.today().strftime('%d/%m/%Y')})?\n"
             "Apurações históricas anteriores permanecerão intactas.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
         )
         if confirm != QMessageBox.StandardButton.Yes:
             return
@@ -594,6 +595,7 @@ class ContributionPolicyPanel(QWidget):
             "Reconhecer Contribuição",
             msg,
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
         )
         if confirm != QMessageBox.StandardButton.Yes:
             return

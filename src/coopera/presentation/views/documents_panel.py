@@ -50,7 +50,7 @@ from coopera.presentation.components.table_utils import (
 )
 from coopera.presentation.components.wrapping_bar import WrappingBar
 from coopera.presentation.styles.palette import palette
-from coopera.utils.formatting import format_date, plural
+from coopera.utils.formatting import format_count, format_date, plural
 
 _ENTITY_LABELS = code_labels.DOCUMENT_ENTITY_LABELS
 
@@ -230,7 +230,7 @@ class DocumentsPanel(QWidget):
 
         finalize_table_display(self.table)
         n = len(self._docs)
-        self.status_label.setText(f"{n} {plural(n, 'documento listado', 'documentos listados')}.")
+        self.status_label.setText(f"{format_count(n)} {plural(n, 'documento listado', 'documentos listados')}.")
         self._update_buttons()
 
     def _on_new_document(self) -> None:

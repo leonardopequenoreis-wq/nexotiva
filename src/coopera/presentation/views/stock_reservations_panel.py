@@ -56,7 +56,7 @@ from coopera.presentation.components.table_utils import (
     finalize_table_display,
 )
 from coopera.presentation.styles.palette import palette
-from coopera.utils.formatting import format_quantity, plural
+from coopera.utils.formatting import format_count, format_quantity, plural
 from coopera.utils.validators import parse_quantity
 
 
@@ -419,7 +419,7 @@ class StockReservationsPanel(QWidget):
                 )
             if self.empty_state.action_button is not None:
                 self.empty_state.action_button.setVisible(can_write)
-        self.status_bar.setText(f"{n} {plural(n, 'reserva registrada', 'reservas registradas')}.")
+        self.status_bar.setText(f"{format_count(n)} {plural(n, 'reserva registrada', 'reservas registradas')}.")
         self._update_actions()
 
     def open_new_dialog(self) -> None:

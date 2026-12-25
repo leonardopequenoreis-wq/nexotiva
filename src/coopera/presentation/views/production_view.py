@@ -53,7 +53,7 @@ from coopera.presentation.components.wrapping_bar import WrappingBar
 from coopera.presentation.dialogs.production_dialog import ProductionDialog
 from coopera.presentation.styles.palette import palette
 from coopera.presentation.views.products_view import ProductsView
-from coopera.utils.formatting import plural
+from coopera.utils.formatting import format_count, plural
 
 # U1 (Inc 222/223): o apontamento de colheita não movimenta estoque. Decidido em 20/12/2026 pelo responsável
 # pelo produto: "Manter só apontamento" — a única entrada física é Recebimentos (pesagem e conferência), o que
@@ -385,7 +385,7 @@ class ProductionView(QWidget):
         finalize_table_display(self.table)
         count = len(self.current_records)
         self.status_bar.setText(
-            f"{count} {plural(count, 'colheita registrada', 'colheitas registradas')} no período selecionado."
+            f"{format_count(count)} {plural(count, 'colheita registrada', 'colheitas registradas')} no período selecionado."
         )
         self._update_delivery_action()
 

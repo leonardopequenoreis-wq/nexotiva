@@ -37,7 +37,7 @@ from coopera.presentation.components.table_utils import (
     finalize_table_display,
 )
 from coopera.presentation.styles.palette import palette
-from coopera.utils.formatting import format_currency, format_date, plural
+from coopera.utils.formatting import format_count, format_currency, format_date, plural
 
 logger = logging.getLogger(__name__)
 
@@ -297,8 +297,8 @@ class DashboardView(QWidget):
         # Atualiza cartões
         total_m = metrics.total_members_count
         self.card_members.update_value(
-            str(metrics.active_members_count),
-            f"{total_m} {plural(total_m, 'cooperado cadastrado', 'cooperados cadastrados')}",
+            format_count(metrics.active_members_count),
+            f"{format_count(total_m)} {plural(total_m, 'cooperado cadastrado', 'cooperados cadastrados')}",
         )
         if can_read_finance:
             self.card_income.update_value(metrics.formatted_month_income)

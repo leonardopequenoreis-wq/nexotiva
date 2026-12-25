@@ -77,7 +77,7 @@ from coopera.presentation.dialogs.sale_payments_dialog import (
 from coopera.presentation.styles.palette import palette
 from coopera.presentation.views.commercial_operations_panel import CommercialOperationsPanel
 from coopera.presentation.views.contracts_supply_panel import ContractsSupplyPanel
-from coopera.utils.formatting import format_currency, plural
+from coopera.utils.formatting import format_count, format_currency, plural
 from coopera.utils.validators import parse_decimal
 
 
@@ -491,9 +491,9 @@ class SalesView(QWidget):
         buyers_count = len(self.buyer_service.list_buyers(include_inactive=False))
 
         period = "Em todo o histórico" if since is None else f"No ano de {since.year}"
-        self.card_sales_count.set_value(str(len(valid_sales)), period)
+        self.card_sales_count.set_value(format_count(len(valid_sales)), period)
         self.card_total_revenue.set_value(format_currency(total_rev), period)
-        self.card_active_buyers.set_value(str(buyers_count))
+        self.card_active_buyers.set_value(format_count(buyers_count))
 
     @staticmethod
     def _with_payment(sales: list[SaleDTO], payment_filter: str | None) -> list[SaleDTO]:
@@ -514,12 +514,12 @@ class SalesView(QWidget):
             total = len(older)
             receivable = sum(s.is_receivable for s in older)
             to_check = sum(s.payment_alert is not None for s in older)  # recebida a mais, cancelada com baixa...
-            pending = [f"{receivable} ainda a receber"] if receivable else []
+            pending = [f"{format_count(receivable)} ainda a receber"] if receivable else []
             if to_check:
-                pending.append(f"{to_check} com pagamento a conferir")
+                pending.append(f"{format_count(to_check)} com pagamento a conferir")
             details = f": {' e '.join(pending)}" if pending else ""
             self.older_sales_note.setText(
-                f"{total} {plural(total, 'venda anterior', 'vendas anteriores')} a {since:%d/%m/%Y} fora desta "
+                f"{format_count(total)} {plural(total, 'venda anterior', 'vendas anteriores')} a {since:%d/%m/%Y} fora desta "
                 f'lista{details}. Para ver, escolha "{ALL_HISTORY}" em Período.'
             )
             color = palette.expense_red if to_check else palette.text_secondary

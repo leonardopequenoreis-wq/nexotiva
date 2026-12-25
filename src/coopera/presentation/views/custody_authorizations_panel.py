@@ -64,6 +64,7 @@ from coopera.presentation.components.table_utils import (
 from coopera.presentation.components.wrapping_bar import WrappingBar
 from coopera.presentation.styles.palette import palette
 from coopera.utils.formatting import (
+    format_count,
     format_currency,
     format_quantity,
     id_mark,
@@ -609,15 +610,15 @@ class CustodyAuthorizationsPanel(QWidget):
             finalize_table_display(self.table)
 
         n = len(self.current_rows)
-        text = f"{n} {plural(n, 'autorização registrada', 'autorizações registradas')}."
+        text = f"{format_count(n)} {plural(n, 'autorização registrada', 'autorizações registradas')}."
         away = sum(isinstance(a, ReleaseElsewhereDTO) for a in self.current_rows)
         if away:
-            text += f" {away} {plural(away, 'foi feita', 'foram feitas')} em outra estação."
+            text += f" {format_count(away)} {plural(away, 'foi feita', 'foram feitas')} em outra estação."
         if self._principal is not None:
             text += f" O preço é fixado em «{self._principal}», a estação principal."
             if self._own_prices:
                 text += (
-                    f" {self._own_prices} {plural(self._own_prices, 'preço fixado aqui não aparece', 'preços fixados aqui não aparecem')} "
+                    f" {format_count(self._own_prices)} {plural(self._own_prices, 'preço fixado aqui não aparece', 'preços fixados aqui não aparecem')} "
                     "lá: avise antes que seja fixado de novo."
                 )
         self.status_bar.setText(text)

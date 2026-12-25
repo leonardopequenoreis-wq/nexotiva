@@ -11,7 +11,6 @@ from pathlib import Path
 
 from PySide6.QtCore import QDate, QStringListModel, Qt
 from PySide6.QtWidgets import (
-    QApplication,
     QComboBox,
     QFileDialog,
     QFrame,
@@ -43,6 +42,7 @@ from coopera.domain.exceptions import (
 )
 from coopera.domain.value_objects import AuditAction, Permission
 from coopera.presentation.components.action_state import set_action_state
+from coopera.presentation.components.background_task import run_in_background
 from coopera.presentation.components.date_field import DateField, dates_are_valid
 from coopera.presentation.components.export_paths import default_export_path
 from coopera.presentation.components.readable_tooltip import as_wrapped_tooltip
@@ -61,7 +61,7 @@ from coopera.presentation.dialogs.audit_details_dialog import (
 )
 from coopera.presentation.dialogs.books_check_dialog import BooksCheckDialog
 from coopera.presentation.styles.palette import palette
-from coopera.utils.formatting import plural
+from coopera.utils.formatting import format_count, plural
 
 logger = logging.getLogger(__name__)
 
@@ -472,12 +472,12 @@ class AuditLogView(QWidget):
             self.lbl_count.setText("Nenhum registro de auditoria encontrado para os filtros aplicados.")
         elif total_count > shown:
             self.lbl_count.setText(
-                f"Mostrando os {shown} registros mais recentes de {total_count} encontrados no período. "
+                f"Mostrando os {format_count(shown)} registros mais recentes de {format_count(total_count)} encontrados no período. "
                 "Refine os filtros ou exporte para ver o resultado completo."
             )
         else:
             self.lbl_count.setText(
-                f"Exibindo {shown} {plural(shown, 'registro encontrado', 'registros encontrados')} no período."
+                f"Exibindo {format_count(shown)} {plural(shown, 'registro encontrado', 'registros encontrados')} no período."
             )
         self._update_action_states()
 
@@ -491,19 +491,17 @@ class AuditLogView(QWidget):
 
     def _check_books(self) -> None:
         """Refaz as contas gravadas e mostra o que não fecha. Não altera nada."""
-        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
-            result = self.books_check_service.run()
+            result = run_in_background(
+                self, "Conferir Números", "Refazendo as contas gravadas. Aguarde...", self.books_check_service.run
+            )
         except CooperaDomainError as e:
-            QApplication.restoreOverrideCursor()
             QMessageBox.warning(self, "Conferência não realizada", str(e))
             return
         except Exception:
-            QApplication.restoreOverrideCursor()
             logger.exception("Falha ao conferir os números gravados")
             QMessageBox.critical(self, "Conferência não realizada", "Não foi possível ler os registros. Tente de novo.")
             return
-        QApplication.restoreOverrideCursor()
         BooksCheckDialog(result, self).exec()
 
     def _open_details(self) -> None:
@@ -575,7 +573,7 @@ class AuditLogView(QWidget):
             QMessageBox.warning(
                 self,
                 "Exportação Acima do Limite",
-                f"Foram encontrados {total} registros, acima do limite de {MAX_AUDIT_EXPORT_ROWS} por exportação.\n\n"
+                f"Foram encontrados {format_count(total)} registros, acima do limite de {format_count(MAX_AUDIT_EXPORT_ROWS)} por exportação.\n\n"
                 "Restrinja o período ou os filtros antes de exportar.",
             )
             return None
