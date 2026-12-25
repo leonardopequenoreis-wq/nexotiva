@@ -624,7 +624,12 @@ class MainWindow(QMainWindow):
 
         Sem isto, a Auditoria e a Análise Gerencial deixavam de fora, sem avisar, o que foi lançado no dia novo.
         """
-        for field in (self.view_audit.date_to, self.view_management.end):
+        analysis = self.view_management
+        this_year = QDate(before.year, 1, 1)
+        if today.year != before.year and analysis.end.date() == QDate(before) and analysis.start.date() == this_year:
+            # "Este ano até hoje" passa a ser o ano novo: dois anos juntos passariam do limite de 366 dias.
+            analysis.start.setDate(QDate(today.year, 1, 1))
+        for field in (self.view_audit.date_to, analysis.end):
             if field.date() == QDate(before.year, before.month, before.day):
                 field.setDate(QDate(today.year, today.month, today.day))
 

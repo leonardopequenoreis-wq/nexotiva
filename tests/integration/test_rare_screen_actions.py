@@ -290,6 +290,15 @@ def test_q3_a_failure_while_attesting_is_no_longer_silent(old_sale, told, monkey
     assert not dialog.changed
 
 
+def test_q3_a_failure_while_reading_the_evidence_is_told_too(old_sale, told, monkeypatch):
+    monkeypatch.setattr(payments.AttestLegacyBalanceDialog, "exec", lambda _dialog: pytest.fail("abriu o formulário"))
+    dialog = _ledger(old_sale.sv, old_sale.sale.id)
+    monkeypatch.setattr(old_sale.sv.sale_service, "get_legacy_attestation_evidence", _broken)
+    dialog._attest_legacy_balance()
+    assert [message[:2] for message in told.messages] == [("warning", "Não foi possível abrir")]
+    assert "Nada foi gravado" in told.messages[0][2] and not dialog.changed
+
+
 @pytest.mark.parametrize(
     ("amount", "reason", "title"),
     [("abc", "Recibo", "Valor inválido"), ("500,00", "  ", "Motivo obrigatório"), ("99999,00", "Recibo", "Saldo não atestado")],

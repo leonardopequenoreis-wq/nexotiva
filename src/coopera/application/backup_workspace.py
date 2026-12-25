@@ -26,7 +26,8 @@ logger = logging.getLogger(__name__)
 _IN_USE = "em-uso"
 # Só nomes que o próprio programa cria: o sufixo é o que ``tempfile`` e ``safe_create_temp_file`` geram.
 _WORK_FOLDER = re.compile(r"coopera_(?:bkp|rst|insp|enc)_[a-z0-9_]{8}")
-_STAGED_BASE = re.compile(r"coopera\.restore\.[0-9a-f]{32}\.tmp(?:-wal|-shm|-journal)?")
+# Base inteira ao lado da ativa: a que ia entrar na restauração, ou a que ia voltar quando ela falhou.
+_STAGED_BASE = re.compile(r"(?:coopera\.restore\.|\.rollback_)[0-9a-f]{32}\.tmp(?:-wal|-shm|-journal)?")
 _UNFINISHED_COPY = re.compile(r"\.coopera_bkp_[0-9a-f]{16}\.tmp")
 _STARTING = 5  # segundos entre criar a pasta e travá-la, com folga
 _ABANDONED = 3600  # sem trava (versões anteriores, arquivos avulsos): nenhuma cópia leva uma hora
@@ -55,7 +56,7 @@ def remove_interrupted_work(active_db: Path, *folders: Path) -> int:
     ``folders`` são as pastas de destino das cópias. Devolve quantas sobras saíram.
     """
     removed = 0
-    for folder in _entries(Path(tempfile.gettempdir()), _WORK_FOLDER):
+    for folder in _entries(_temporary_folder(), _WORK_FOLDER):
         if folder.is_dir() and not folder.is_symlink() and _abandoned_folder(folder):
             removed += _remove(folder)
     if active_db.is_file():
@@ -72,7 +73,17 @@ def remove_unfinished_copies(folder: Path) -> int:
     return _remove_old_files(folder, _UNFINISHED_COPY)
 
 
-def _entries(folder: Path, name: re.Pattern[str]) -> list[Path]:
+def _temporary_folder() -> Path | None:
+    try:
+        return Path(tempfile.gettempdir())
+    except OSError:  # o computador não tem pasta temporária que aceite escrita
+        logger.warning("Sem pasta temporária: as sobras de cópia não foram procuradas.")
+        return None
+
+
+def _entries(folder: Path | None, name: re.Pattern[str]) -> list[Path]:
+    if folder is None:
+        return []
     try:
         return [entry for entry in folder.iterdir() if name.fullmatch(entry.name)]
     except OSError:
@@ -80,12 +91,15 @@ def _entries(folder: Path, name: re.Pattern[str]) -> list[Path]:
 
 
 def _age(path: Path) -> float:
-    """Segundos desde a última mudança; zero se não der para saber, para nada recente ser apagado."""
+    """Segundos entre a última mudança e agora; zero se não der para saber, para nada recente ser apagado.
+
+    Sem sinal: uma data no futuro é relógio que estava adiantado e foi acertado, e não coisa recente.
+    """
     try:
         info = path.stat()
     except OSError:
         return 0.0
-    return time.time() - max(info.st_mtime, info.st_ctime)
+    return abs(time.time() - max(info.st_mtime, info.st_ctime))
 
 
 def _abandoned_folder(folder: Path) -> bool:

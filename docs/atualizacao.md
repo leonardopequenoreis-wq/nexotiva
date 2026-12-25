@@ -117,6 +117,7 @@ Depois da etapa 4, compare o saldo de **cada produto** em **Estoque → Posiçã
 | "Venda cancelada …: voltaram ao estoque … a mais" | O cancelamento devolveu mais do que tinha saído | Faça uma **Contagem Física** do produto em **Estoque** |
 | "o comprador devolveu … a mais do que recebeu" | A devolução foi lançada com quantidade maior que a entregue | Faça uma **Contagem Física** do produto em **Estoque** |
 | Título em aberto de um preço cancelado | O preço foi cancelado, e o valor a pagar ficou | Cancele o título em **Financeiro → Títulos** |
+| Outro ponto | A própria mensagem diz quais números não batem | Se ela indicar o que fazer, siga-a. Se não indicar, não ajuste por conta própria: guarde a cópia de segurança e peça suporte |
 
 Se parte do que foi liberado já foi vendida, o programa não deixa revogar a liberação. Nesse caso, lance a entrega que faltou ou peça suporte.
 

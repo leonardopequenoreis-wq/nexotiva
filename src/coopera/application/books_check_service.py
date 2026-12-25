@@ -68,7 +68,7 @@ from coopera.infrastructure.database.models import (
     SalePaymentReversalModel,
     StockReservationModel,
 )
-from coopera.utils.formatting import format_currency, format_quantity, plural
+from coopera.utils.formatting import format_count, format_currency, format_quantity, plural
 
 CENT = Decimal("0.01")
 ZERO = Decimal(0)
@@ -95,8 +95,8 @@ class BooksCheckDTO:
         """Resultado em texto simples, para a tela e para copiar."""
         lines = []
         for item in self.items:
-            state = "confere" if not item.problems else f"{len(item.problems)} para verificar"
-            amount = f"{item.checked} {'conferido' if item.checked == 1 else 'conferidos'}"
+            state = "confere" if not item.problems else f"{format_count(len(item.problems))} para verificar"
+            amount = f"{format_count(item.checked)} {'conferido' if item.checked == 1 else 'conferidos'}"
             lines.append(f"{item.name}: {state} ({amount})" if item.checked else f"{item.name}: sem registros")
             lines += [f"   • {problem}" for problem in item.problems]
         return "\n".join(lines)
@@ -768,7 +768,7 @@ class BooksCheckService:
             if table.foreign_key_constraints
         )
         problems = tuple(
-            f"{count} {plural(count, 'registro aponta', 'registros apontam')} para um registro que não existe "
+            f"{format_count(count)} {plural(count, 'registro aponta', 'registros apontam')} para um registro que não existe "
             f"({table}, {parent}). Avise o suporte."
             for (table, parent), count in sorted(lost.items())
         )

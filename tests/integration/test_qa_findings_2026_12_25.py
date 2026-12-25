@@ -19,6 +19,7 @@ from PySide6.QtCore import QDate
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from coopera.application import backup_workspace
+from coopera.application.books_check_service import BooksCheckDTO, BooksCheckItemDTO
 from coopera.application.bootstrap import build_application_services
 from coopera.application.session_context import SessionContext
 from coopera.config import config
@@ -140,6 +141,7 @@ def test_midnight_updates_the_header_and_the_open_periods(test_engine, admin, mo
     try:
         audit, management = window.view_audit, window.view_management
         audit.date_to.setDate(QDate(2026, 12, 31))
+        management.start.setDate(QDate(2026, 1, 1))
         management.end.setDate(QDate(2026, 12, 31))
         assert window.header.date_label.text() == "Data: 31/12/2026 • Local"
         assert window.header._day_timer.isActive() and window.header._day_timer.interval() <= 60_000
@@ -148,13 +150,21 @@ def test_midnight_updates_the_header_and_the_open_periods(test_engine, admin, mo
         window.header._day_timer.timeout.emit()
         assert window.header.date_label.text() == "Data: 01/01/2027 • Local"
         assert audit.date_to.date() == management.end.date() == QDate(2027, 1, 1)
+        assert management.start.date() == QDate(2027, 1, 1)  # "este ano" virou o ano novo
 
-        management.end.setDate(QDate(2026, 11, 30))  # período antigo escolhido de propósito não muda
         monkeypatch.setattr(_Clock, "now", date(2027, 1, 2))
+        window.header._day_timer.timeout.emit()
+        assert (management.start.date(), management.end.date()) == (QDate(2027, 1, 1), QDate(2027, 1, 2))
+        management.refresh()  # 01/01/2026 a 02/01/2027 passaria do limite, e a tela ficaria sem números
+        assert "1 a 366 dias" not in management.status.text() and management.report is not None
+
+        management.start.setDate(QDate(2026, 12, 15))  # começo escolhido pela pessoa não muda
+        management.end.setDate(QDate(2026, 11, 30))  # período antigo escolhido de propósito não muda
+        monkeypatch.setattr(_Clock, "now", date(2027, 1, 3))
         window.header.set_title("Painel de Gestão")
-        assert window.header.date_label.text() == "Data: 02/01/2027 • Local"
-        assert management.end.date() == QDate(2026, 11, 30)
-        assert audit.date_to.date() == QDate(2027, 1, 2)
+        assert window.header.date_label.text() == "Data: 03/01/2027 • Local"
+        assert (management.start.date(), management.end.date()) == (QDate(2026, 12, 15), QDate(2026, 11, 30))
+        assert audit.date_to.date() == QDate(2027, 1, 3)
     finally:
         window.close()
 
@@ -226,6 +236,15 @@ def test_counts_use_a_dot_in_the_thousands(count, text):
     assert format_count(count) == text
 
 
+def test_screens_and_the_books_check_show_large_counts_with_a_dot(test_engine, admin, monkeypatch):
+    view = AuditLogView(build_application_services().audit_service)
+    monkeypatch.setattr(view.audit_service, "count_logs", lambda *_a, **_k: 45210)
+    view.refresh()
+    assert "de 45.210 encontrados" in view.lbl_count.text()
+    result = BooksCheckDTO((BooksCheckItemDTO("Vendas", 45210), BooksCheckItemDTO("Caixa", 1, ("não bate",) * 1200)))
+    assert result.as_text().startswith("Vendas: confere (45.210 conferidos)\nCaixa: 1.200 para verificar (1 conferido)")
+
+
 def test_category_gets_room_and_gives_it_back_in_a_narrow_window(test_engine, admin):
     services = build_application_services()
     view = FinanceView(services.finance_service, services.member_service)
@@ -249,3 +268,10 @@ def test_upgrade_guide_covers_the_books_check_and_the_old_refusal():
     guide = (ROOT / "docs" / "atualizacao.md").read_text(encoding="utf-8")
     assert "Auditoria → Conferir Números" in guide
     assert "Estrutura de pacote inválida: esperado ['batch.json', 'manifest.json']" in guide
+    # O que o roteiro cita entre aspas é o que o programa escreve; mudou lá, muda aqui.
+    source = (ROOT / "src/coopera/application/books_check_service.py").read_text(encoding="utf-8")
+    for words in (
+        "com preço fixado, mas só", "entregues", "os cooperados somam", "voltaram ao estoque", "o comprador devolveu",
+        "a mais do que recebeu",
+    ):
+        assert words in guide and words in source, words

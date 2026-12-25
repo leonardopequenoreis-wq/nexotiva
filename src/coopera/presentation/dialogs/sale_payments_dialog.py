@@ -44,7 +44,7 @@ from coopera.domain.exceptions import CooperaDomainError
 from coopera.domain.value_objects import Permission
 from coopera.presentation.components.action_state import guard_consult_mode, set_action_state
 from coopera.presentation.components.readable_tooltip import plain_tooltip
-from coopera.presentation.components.screen_feedback import report_failure
+from coopera.presentation.components.screen_feedback import report_failure, warn_not_read
 from coopera.presentation.components.table_utils import (
     configure_responsive_table,
     finalize_table_display,
@@ -410,6 +410,9 @@ class SalePaymentsDialog(QDialog):
             evidence = self.sale_service.get_legacy_attestation_evidence(self.sale.id)
         except CooperaDomainError as exc:
             QMessageBox.warning(self, domain_error_title(exc, "Saldo antigo"), str(exc))
+            return
+        except Exception:
+            warn_not_read(self, "o que a venda tem gravado sobre o saldo antigo")
             return
         dlg = AttestLegacyBalanceDialog(evidence, parent=self)
         if dlg.exec() != QDialog.DialogCode.Accepted:

@@ -147,6 +147,31 @@ def test_half_written_files_beside_the_base_and_in_the_destination(temp, base, t
     assert not staged.exists() and not half.exists() and base.exists()
 
 
+def test_base_left_by_an_interrupted_rollback_is_removed(temp, base, monkeypatch):
+    staged = base.parent / f".rollback_{'0a' * 16}.tmp"
+    staged.write_bytes(b"base inteira")
+    assert work.remove_interrupted_work(base) == 0 and staged.exists()
+    _later(monkeypatch, 2 * HOURS)
+    assert work.remove_interrupted_work(base) == 1 and not staged.exists()
+
+
+def test_a_clock_that_was_ahead_does_not_protect_the_leftovers(temp, base, monkeypatch):
+    """O relógio estava um ano adiantado na queda e foi acertado depois: as datas ficam no futuro."""
+    locked, older = _crashed(temp), _crashed(temp, "coopera_rst_ab12cd_9", locked=False)
+    _later(monkeypatch, -400 * 24 * HOURS)
+    assert work.remove_interrupted_work(base) == 2
+    assert not locked.exists() and not older.exists()
+
+
+def test_no_temporary_folder_does_not_stop_the_opening(temp, base, monkeypatch, caplog):
+    def missing():
+        raise FileNotFoundError("nenhuma pasta temporária aceita escrita")
+
+    monkeypatch.setattr(work.tempfile, "gettempdir", missing)
+    assert work.remove_interrupted_work(base) == 0
+    assert "Sem pasta temporária" in caplog.text
+
+
 def test_staged_base_is_kept_when_the_main_one_is_missing(temp, base, monkeypatch):
     staged = base.parent / f"coopera.restore.{'0a' * 16}.tmp"
     staged.write_bytes(b"x")

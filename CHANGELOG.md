@@ -5,8 +5,8 @@ Este arquivo resume, para quem usa o Nexotiva, o que muda em cada versão e o qu
 ## [Não lançado]
 
 - Segurança: se o programa cair no meio de uma cópia ou restauração, a próxima abertura apaga o que ficou na pasta temporária. Antes, uma base inteira sem cifra podia ficar no computador para sempre, mesmo para quem usa cópia com frase-senha. A cópia que outra janela estiver fazendo não é tocada.
-- Atenção ao atualizar da 0.9.4: abra **Auditoria → Conferir Números** depois da atualização. Aquela versão deixava gravar alguns erros que a atual impede, e o roteiro de atualização diz o que fazer com cada um. Uma estação ainda na 0.9.4 recusa o pacote da versão nova com "Estrutura de pacote inválida": atualize-a e importe de novo.
-- Correção: em **Vendas → Baixas**, uma falha ao atestar um saldo antigo agora é avisada. Antes, a janela não dizia nada e a pessoa podia achar que tinha gravado.
+- Atenção ao atualizar da 0.9.4: abra **Auditoria → Conferir Números** depois da atualização. Aquela versão deixava gravar alguns erros que a atual impede, e o roteiro de atualização diz o que fazer com os mais comuns. Uma estação ainda na 0.9.4 recusa o pacote da versão nova com "Estrutura de pacote inválida": atualize-a e importe de novo.
+- Correção: em **Vendas → Baixas**, uma falha ao atestar um saldo antigo agora é avisada, na leitura ou na gravação. Antes, a janela não dizia nada e a pessoa podia achar que tinha gravado.
 - Melhoria: **Conferir Números** não prende mais a janela enquanto refaz as contas.
 - Correção: com o programa aberto na virada do dia, a data no alto da tela muda, e **Auditoria** e **Análise Gerencial** passam a incluir o dia novo. Antes, o que era lançado depois da meia-noite ficava fora da lista, sem aviso.
 - Melhoria: encerrar uma política de contribuição, reconhecer uma contribuição e inativar ou reativar um operador perguntam com "Não" já escolhido.
