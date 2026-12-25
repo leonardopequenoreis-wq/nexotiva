@@ -64,7 +64,7 @@ from coopera.infrastructure.repositories.finance_repo import (
     settlement_reversal_transaction_id,
 )
 from coopera.infrastructure.repositories.title_repo import TitleRepository
-from coopera.utils.formatting import format_currency, plural
+from coopera.utils.formatting import format_count, format_currency, plural
 from coopera.utils.validators import parse_decimal
 
 ZERO = Decimal("0.00")
@@ -89,7 +89,7 @@ def _split_installments_cent_exact(total_amount: Decimal, installments: int) -> 
     total_cents = int((total_amount * 100).to_integral_exact())
     if installments > total_cents:
         raise ValidationError(  # D11: uma parcela de R$ 0,00 nunca poderia ser baixada
-            f"O valor de {format_currency(total_amount)} permite no máximo {total_cents} "
+            f"O valor de {format_currency(total_amount)} permite no máximo {format_count(total_cents)} "
             f"{plural(total_cents, 'parcela', 'parcelas')}, de R$ 0,01 cada. Diminua o número de parcelas."
         )
     base_cents, remainder = divmod(total_cents, installments)

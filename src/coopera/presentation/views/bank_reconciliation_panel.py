@@ -497,7 +497,7 @@ class BankReconciliationPanel(QWidget):
         answer = QMessageBox.question(
             self,
             "Entrada ou saída?",
-            f"O arquivo não diz se {plural(count, 'este lançamento é', f'estes {count} lançamentos são')} entrada ou "
+            f"O arquivo não diz se {plural(count, 'este lançamento é', f'estes {format_count(count)} lançamentos são')} entrada ou "
             f"saída:\n\n{shown}\n\nSe continuar, {plural(count, 'ele entra', 'eles entram')} como ENTRADA. Se houver "
             f"alguma saída, responda Não e baixe o extrato em OFX.\n\n{plural(count, 'É entrada', 'São entradas')} mesmo?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,

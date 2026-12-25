@@ -76,6 +76,7 @@ from coopera.infrastructure.repositories.sale_repo import (
     duplicate_reversal_compensation_id,
 )
 from coopera.utils.formatting import (
+    format_count,
     format_currency,
     format_date,
     format_local_datetime,
@@ -1364,7 +1365,7 @@ class SaleService:
             if active:
                 received = sum((p.amount for p in active), Decimal("0.00"))
                 raise ValidationError(
-                    f"Esta venda tem {format_currency(received)} recebidos em {len(active)} "
+                    f"Esta venda tem {format_currency(received)} recebidos em {format_count(len(active))} "
                     f"{plural(len(active), 'baixa', 'baixas')}. "
                     "Peça a um Gestor ou Administrador para estornar as baixas em \"Baixas\" e depois "
                     "cancele a venda."

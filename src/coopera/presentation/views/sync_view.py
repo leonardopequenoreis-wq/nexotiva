@@ -1294,7 +1294,7 @@ class SyncView(QWidget):
             "Nenhuma pendência aguardando outro registro."
             if pending_count == 0
             else (
-                f"{pending_count} "
+                f"{format_count(pending_count)} "
                 f"{plural(pending_count, 'pendência aguardando outro registro', 'pendências aguardando outro registro')}."
             )
         )
@@ -2140,7 +2140,7 @@ class SyncView(QWidget):
             return ""
         shown = [_entity_text(kind) + (f" «{summary}»" if summary else "") for kind, summary in refused[:5]]
         rest = len(refused) - len(shown)
-        more = f" e mais {rest}" if rest else ""
+        more = f" e mais {format_count(rest)}" if rest else ""
         total = len(refused)
         return (
             f"\n\nAviso: a Sede não aceitou {format_count(total)} {plural(total, 'lançamento', 'lançamentos')} de outras estações, "
@@ -2155,7 +2155,7 @@ class SyncView(QWidget):
         if relayed:
             notes += f"\n{format_count(relayed)} {plural(relayed, 'veio de outra estação', 'vieram de outras estações')}."
         if remaining:
-            left = plural(remaining, "Falta 1 lançamento", f"Faltam {remaining} lançamentos")
+            left = plural(remaining, "Falta 1 lançamento", f"Faltam {format_count(remaining)} lançamentos")
             notes += (
                 f"\n\n{left}, que não {plural(remaining, 'coube', 'couberam')} neste pacote. Importe aqui o comprovante "
                 "da outra estação e exporte de novo; antes disso, um novo pacote repete os mesmos lançamentos."
@@ -2401,7 +2401,7 @@ class SyncView(QWidget):
     def disagreement_warning(count: int) -> str:
         """S-21 (24/12/2026): os dispositivos discordam de lançamentos que esta base não tem."""
         return (
-            f"Os dispositivos devolveram versões diferentes de {count} "
+            f"Os dispositivos devolveram versões diferentes de {format_count(count)} "
             f"{plural(count, 'lançamento que falta', 'lançamentos que faltam')} nesta base.\n\n"
             "Se continuar, nenhuma dessas versões entra, nem o que o mesmo dispositivo lançou depois ou que se apoia "
             "nelas. Tudo continua guardado e sai na planilha de “Recomeçar em nova geração”, para você relançar o que valer. O resto é "
@@ -2875,7 +2875,7 @@ class SyncView(QWidget):
                 else ""
             )
             refused_note = (
-                f"\nAviso: {res.refused_origins} "
+                f"\nAviso: {format_count(res.refused_origins)} "
                 f"{plural(res.refused_origins, 'estação está suspensa', 'estações estão suspensas')} aqui, e os "
                 f"lançamentos {plural(res.refused_origins, 'dela', 'delas')} não entraram. Avise o responsável técnico."
                 if res.refused_origins

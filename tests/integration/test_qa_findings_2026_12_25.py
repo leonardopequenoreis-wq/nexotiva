@@ -4,10 +4,12 @@
 """Achados Q3 a Q9 da análise de QA de 25/12/2026, e a ligação do Q1 com a abertura e a cópia."""
 
 import os
+import re
 import sys
 import threading
 import tomllib
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -16,7 +18,7 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QDate
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtWidgets import QApplication, QLabel, QMessageBox
 
 from coopera.application import backup_workspace
 from coopera.application.books_check_service import BooksCheckDTO, BooksCheckItemDTO
@@ -253,7 +255,7 @@ def test_category_gets_room_and_gives_it_back_in_a_narrow_window(test_engine, ad
         view.resize(1180, 760)
         view.show()
         QApplication.processEvents()
-        assert table.columnWidth(3) >= 210  # "Repasse / Pagamento a Cooperado" cabe
+        assert table.columnWidth(3) >= 224  # "Repasse / Pagamento a Cooperados" cabe
         view.resize(720, 760)
         QApplication.processEvents()
         assert 96 <= table.columnWidth(3) < 210  # cede a folga em vez de esconder o valor
@@ -275,3 +277,33 @@ def test_upgrade_guide_covers_the_books_check_and_the_old_refusal():
         "a mais do que recebeu",
     ):
         assert words in guide and words in source, words
+
+
+def test_no_count_goes_to_the_screen_without_the_thousands_dot():
+    """Olhar tela por tela deixou passar "12001 vendas em aberto" no painel; esta varredura não deixa."""
+    number_and_noun = re.compile(r"""\{(?!(?:formatting\.)?format_|plural\()[^{}"]+\}[ "\n]+(?:f")?\{plural\(""")
+    # "e mais 2 campos": um registro tem poucas dezenas de campos.
+    few = {("reconciliation_service.py", "rest")}
+    found = {
+        (path.name, match.group().split("}")[0].strip("{"))
+        for path in (ROOT / "src/coopera").rglob("*.py")
+        for match in number_and_noun.finditer(path.read_text(encoding="utf-8"))
+    }
+    assert found - few == set()
+
+
+def test_dashboard_warnings_show_large_counts_with_a_dot(test_engine, admin):
+    window = MainWindow(services=build_application_services())
+    try:
+        view = window.view_dashboard
+        metrics = view.dashboard_service.get_metrics()
+        late = SimpleNamespace(sale_id="v1", buyer_name="Comprador", amount=Decimal("1.00"), days=40)
+        metrics.receivable_alerts = [late] * 12001
+        metrics.overdue_receivables_count = 11762
+        metrics.total_receivable_amount = Decimal("12001.00")
+        view.dashboard_service = SimpleNamespace(get_metrics=lambda: metrics)
+        view.refresh()
+        shown = " ".join(label.text() + label.toolTip() for label in view.findChildren(QLabel))
+        assert "12.001 vendas em aberto" in shown and "(11.762 em atraso" in shown
+    finally:
+        window.close()

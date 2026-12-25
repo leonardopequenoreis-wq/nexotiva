@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QPushButton, QTextEd
 from coopera.application.books_check_service import BooksCheckDTO
 from coopera.presentation.components.responsive_layout import make_dialog_scrollable
 from coopera.presentation.styles.palette import palette
+from coopera.utils.formatting import format_count
 
 
 class BooksCheckDialog(QDialog):
@@ -23,7 +24,7 @@ class BooksCheckDialog(QDialog):
         self.lbl_result = QLabel(
             "Tudo confere: cada total bate com os registros que o formam." if not found
             else "1 ponto para verificar." if found == 1
-            else f"{found} pontos para verificar."
+            else f"{format_count(found)} pontos para verificar."
         )
         self.lbl_result.setWordWrap(True)
         self.lbl_result.setStyleSheet(f"font-size: 16px; font-weight: bold; color: {palette.primary_dark};")

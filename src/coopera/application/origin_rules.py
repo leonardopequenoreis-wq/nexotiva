@@ -35,7 +35,7 @@ from coopera.infrastructure.database.models import (
     SaleItemModel,
     SaleModel,
 )
-from coopera.utils.formatting import plural
+from coopera.utils.formatting import format_count, plural
 
 ZERO = Decimal("0.000")
 
@@ -168,7 +168,7 @@ def refuse_if_price_was_sold(session: Session, fixations: Iterable[PriceFixation
     if not sales:
         return
     shown = "; ".join(f"{sale_calendar_date(row.sale_date):%d/%m/%Y}, {row.name}" for row in sales[:3])
-    more = f" e mais {len(sales) - 3}" if len(sales) > 3 else ""
+    more = f" e mais {format_count(len(sales) - 3)}" if len(sales) > 3 else ""
     # Depois da primeira entrega a origem não pode ser informada de novo: retirá-la perderia a contribuição.
     way_out = (
         "Como já houve entrega, cancele a venda em Vendas, corrija o preço e registre a venda de novo, com as mesmas "
@@ -178,7 +178,7 @@ def refuse_if_price_was_sold(session: Session, fixations: Iterable[PriceFixation
         "a origem de novo."
     )
     raise ValidationError(
-        f"{subject}: o preço fixado já foi usado como origem em {len(sales)} "
+        f"{subject}: o preço fixado já foi usado como origem em {format_count(len(sales))} "
         f"{plural(len(sales), 'venda', 'vendas')} ({shown}{more}). {way_out}"
     )
 

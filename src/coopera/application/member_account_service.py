@@ -59,7 +59,13 @@ from coopera.infrastructure.database.models import (
     ProductModel,
     ReceivingModel,
 )
-from coopera.utils.formatting import format_currency, format_date, format_quantity, plural
+from coopera.utils.formatting import (
+    format_count,
+    format_currency,
+    format_date,
+    format_quantity,
+    plural,
+)
 
 ZERO = Decimal("0.00")
 
@@ -213,7 +219,7 @@ class MemberAccountService:
                 )
             )
             if waiting:
-                lines.append(f"{waiting} {plural(waiting, 'entrega', 'entregas')} por conferir")
+                lines.append(f"{format_count(waiting)} {plural(waiting, 'entrega', 'entregas')} por conferir")
             hidden = hidden_private_title_ids(s)
             owed = {TitleType.PAYABLE.value: ZERO, TitleType.RECEIVABLE.value: ZERO}
             for title in s.scalars(

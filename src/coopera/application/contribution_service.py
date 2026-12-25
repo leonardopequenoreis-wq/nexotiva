@@ -59,7 +59,7 @@ from coopera.infrastructure.database.models import (
 )
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
 from coopera.infrastructure.repositories.finance_repo import reversal_transaction_ids
-from coopera.utils.formatting import format_currency, plural
+from coopera.utils.formatting import format_count, format_currency, plural
 from coopera.utils.validators import parse_decimal, parse_percent
 
 ZERO = Decimal("0.00")
@@ -1121,13 +1121,13 @@ class ContributionService:
                 )
             elif all(Decimal(str(p.rate_percent)) == ZERO for p in active_policies):
                 policy_note = (
-                    f"{len(active_policies)} "
+                    f"{format_count(len(active_policies))} "
                     f"{plural(len(active_policies), 'política ativa', 'políticas ativas')} "
                     "com isenção deliberada (0,00%)."
                 )
             else:
                 policy_note = (
-                    f"{len(active_policies)} "
+                    f"{format_count(len(active_policies))} "
                     f"{plural(len(active_policies), 'política ativa configurada', 'políticas ativas configuradas')} "
                     "livremente pela cooperativa."
                 )
