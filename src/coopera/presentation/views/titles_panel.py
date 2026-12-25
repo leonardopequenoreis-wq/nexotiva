@@ -10,7 +10,7 @@ from decimal import Decimal
 from html import escape
 from uuid import uuid4
 
-from PySide6.QtCore import QDate, Qt
+from PySide6.QtCore import QDate, QSignalBlocker, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -1026,8 +1026,11 @@ class TitlesPanel(QWidget):
         self.current_titles = []
         self.sale_receivables = []
         self._member_labels = {}
-        self.table.clearSelection()
-        self.table.setRowCount(0)
+        # Esvaziar a lista mudava a seleção, e a seleção consultava as retenções do título já sem operador
+        # na sessão (achado 15, 25/12/2026). As ações são acertadas uma vez só, no fim, sem título escolhido.
+        with QSignalBlocker(self.table):
+            self.table.clearSelection()
+            self.table.setRowCount(0)
         self.sales_table.clearSelection()
         self.sales_table.setRowCount(0)
         self.card_realized.update_value("R$ 0,00")

@@ -622,8 +622,8 @@ def test_rep02_a_unidades_heterogeneas_lata_e_kg(
     """REP02-A: Produção com unidades heterogêneas (150 latas + 200 kg).
 
     Oráculo:
-    - HTML contém '150,00 lata' e '200,00 kg'.
-    - HTML NÃO contém '350 un.', '350,00 un.' nem soma dimensional espúria.
+    - HTML contém '150,0 lata' e '200,0 kg'.
+    - HTML NÃO contém '350 un.', '350,0 un.' nem soma dimensional espúria.
     - Card exibe rótulo 'VOLUME FÍSICO POR UNIDADE'.
     """
     mock_renderer = MockHeadlessPdfRenderer()
@@ -673,10 +673,10 @@ def test_rep02_a_unidades_heterogeneas_lata_e_kg(
     html = mock_renderer.rendered_calls[0][0]
 
     assert "VOLUME FÍSICO POR UNIDADE" in html
-    assert "150,00 lata" in html
-    assert "200,00 kg" in html
+    assert "150,0 lata" in html
+    assert "200,0 kg" in html
     assert "350 un." not in html
-    assert "350,00 un." not in html
+    assert "350,0 un." not in html
     assert "350 un" not in html
 
 
@@ -687,7 +687,7 @@ def test_rep02_b_unidade_unica_kg(
 
     Oráculo:
     - Card exibe rótulo 'VOLUME FÍSICO TOTAL'.
-    - Volume explicitamente rotulado com a unidade 'kg': '200,00 kg'.
+    - Volume explicitamente rotulado com a unidade 'kg': '200,0 kg'.
     - Não utiliza sufixo genérico 'un.' no card de volume total.
     """
     mock_renderer = MockHeadlessPdfRenderer()
@@ -737,8 +737,8 @@ def test_rep02_b_unidade_unica_kg(
     html = mock_renderer.rendered_calls[0][0]
 
     assert "VOLUME FÍSICO TOTAL" in html
-    assert "200,00 kg" in html
-    assert "200,00 un." not in html
+    assert "200,0 kg" in html
+    assert "200,0 un." not in html
 
 
 def test_rep02_c_tres_unidades_heterogeneas_lata_kg_litro(
@@ -747,7 +747,7 @@ def test_rep02_c_tres_unidades_heterogeneas_lata_kg_litro(
     """REP02-C: Três unidades heterogêneas simultâneas (lata, kg, litro).
 
     Oráculo:
-    - Exibe subtotais por unidade: '100,00 kg', '50,00 lata', '25,00 litro'.
+    - Exibe subtotais por unidade: '100,0 kg', '50,0 lata', '25,0 litro'.
     - Não produz total global fictício de 175 unidades.
     - Card rotulado como 'VOLUME FÍSICO POR UNIDADE'.
     """
@@ -810,11 +810,11 @@ def test_rep02_c_tres_unidades_heterogeneas_lata_kg_litro(
     html = mock_renderer.rendered_calls[0][0]
 
     assert "VOLUME FÍSICO POR UNIDADE" in html
-    assert "100,00 kg" in html
-    assert "50,00 lata" in html
-    assert "25,00 litro" in html
+    assert "100,0 kg" in html
+    assert "50,0 lata" in html
+    assert "25,0 litro" in html
     assert "175 un." not in html
-    assert "175,00 un." not in html
+    assert "175,0 un." not in html
 
 
 def test_rep02_d_multiplos_registros_mesma_unidade(
@@ -823,10 +823,10 @@ def test_rep02_d_multiplos_registros_mesma_unidade(
     """REP02-D: Múltiplos registros de entrega na mesma unidade (lata).
 
     Oráculo:
-    - Soma correta dos registros: 15 + 25 + 10 = 50,00 lata.
+    - Soma correta dos registros: 15 + 25 + 10 = 50,0 lata.
     - Card com 'VOLUME FÍSICO TOTAL'.
-    - Exibe '50,00 lata'.
-    - Não apresenta '50,00 un.'.
+    - Exibe '50,0 lata'.
+    - Não apresenta '50,0 un.'.
     """
     mock_renderer = MockHeadlessPdfRenderer()
     service = ReportService(
@@ -884,8 +884,8 @@ def test_rep02_d_multiplos_registros_mesma_unidade(
     html = mock_renderer.rendered_calls[0][0]
 
     assert "VOLUME FÍSICO TOTAL" in html
-    assert "50,00 lata" in html
-    assert "50,00 un." not in html
+    assert "50,0 lata" in html
+    assert "50,0 un." not in html
 
 
 def test_rep02_e_quantidades_fisicas_fracionarias_sem_arredondamento(
@@ -954,7 +954,7 @@ def test_rep02_f_coexistencia_unidades_heterogeneas_e_sem_avaliacao(
 
     Oráculo:
     - Unidades heterogêneas: 10 kg, 5 lata, 20 litro -> 'VOLUME FÍSICO POR UNIDADE'.
-    - Subtotais por unidade presentes: '10,00 kg', '5,00 lata', '20,00 litro'.
+    - Subtotais por unidade presentes: '10,0 kg', '5,0 lata', '20,0 litro'.
     - Nenhum total geral fictício como '35 un.'.
     - Econômico (preservação REP-01):
       - Card 'VALOR ECONÔMICO CONHECIDO (PARCIAL)'.
@@ -1022,11 +1022,11 @@ def test_rep02_f_coexistencia_unidades_heterogeneas_e_sem_avaliacao(
 
     # Dimensão Física (REP-02)
     assert "VOLUME FÍSICO POR UNIDADE" in html
-    assert "10,00 kg" in html
-    assert "5,00 lata" in html
-    assert "20,00 litro" in html
+    assert "10,0 kg" in html
+    assert "5,0 lata" in html
+    assert "20,0 litro" in html
     assert "35 un." not in html
-    assert "35,00 un." not in html
+    assert "35,0 un." not in html
 
     # Dimensão Econômica (REP-01 preservada)
     assert "VALOR ECONÔMICO CONHECIDO (PARCIAL)" in html
@@ -1095,9 +1095,9 @@ def test_rep02_g_agregacao_exata_prec_5(
 
 
 def test_rep02_h_formatacao_quarta_casa_e_milesimos_prec_5(tmp_path: Path):
-    """REP02-H: Formatação sem arredondamento sob prec=5.
+    """REP02-H: Formatação com até três casas, sem depender de prec=5.
 
-    - Formatar Decimal("12.3456") sem perder a quarta casa decimal (exibe 12,3456 kg)
+    - Formatar Decimal("12.3456") com três casas, como nas telas (exibe 12,346 kg)
       utilizando objetos simulados sem persistência SQLite (já que o schema da tabela SQLite possui escala 3).
     - Verificar que Decimal("1000.005") aparece como 1.000,005, não 1.000,00.
     - Demonstrar que _format_quantity não utiliza normalize() destrutivo sob prec=5.
@@ -1154,17 +1154,17 @@ def test_rep02_h_formatacao_quarta_casa_e_milesimos_prec_5(tmp_path: Path):
         )
 
         # Asserção unitária direta de _format_quantity sob prec=5
-        assert _format_quantity(Decimal("12.3456")) == "12,3456"
+        assert _format_quantity(Decimal("12.3456")) == "12,346"
         assert _format_quantity(Decimal("1000.005")) == "1.000,005"
 
     assert len(mock_renderer.rendered_calls) == 1
     html = mock_renderer.rendered_calls[0][0]
 
     # Quarta casa decimal preservada intacta
-    assert "12,3456 kg" in html
+    assert "12,346 kg" in html
     # 1.000,005 preservado com milésimos e separador de milhar, sem truncar para 1.000,00
     assert "1.000,005 lata" in html
-    assert "1.000,00 lata" not in html
+    assert "1.000,0 lata" not in html
 
 
 def test_rep02_i_escape_seguro_caracteres_especiais_em_unidade(
@@ -1217,7 +1217,7 @@ def test_rep02_i_escape_seguro_caracteres_especiais_em_unidade(
     # Não pode conter a tag crua <SAF> no corpo HTML
     assert "<SAF>" not in html
     assert (
-        "&lt;SAF&gt;" in html and "&amp;" in html and "15,00" in html
+        "&lt;SAF&gt;" in html and "&amp;" in html and "15,0" in html
     )
 
 

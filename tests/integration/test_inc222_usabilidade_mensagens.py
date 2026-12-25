@@ -96,7 +96,7 @@ def test_sale_with_custody_points_to_the_release_screen(db_session):
     with pytest.raises(ValidationError) as exc:
         svcs.sale_service.create_sale(_sale(svcs, product, buyer, "50"))
     msg = str(exc.value)
-    assert "Há 128,000 kg em custódia (guardado em nome do cooperado)." in msg
+    assert "Há 128,0 kg em custódia (guardado em nome do cooperado)." in msg
     assert "Para vender, libere em Estoque → Custódia → Autorizar Liberação." in msg
     assert "Produção não entra no estoque" not in msg
 

@@ -171,6 +171,7 @@ def test_jornada04_caminho_feliz_venda_entrega_aceite_titulo_pagamento_devolucao
         dlg.doc_input.setText("11.222.333/0001-81")
         dlg.phone_input.setText("91999112233")
         dlg.email_input.setText("compras@marajo.sintetico.br")
+        dlg.type_combo.setCurrentIndex(dlg.type_combo.findData(BuyerType.PUBLICO))
         dlg._on_save()
         return int(QDialog.DialogCode.Accepted)
 

@@ -108,9 +108,9 @@ class DashboardView(QWidget):
             variant="danger",
         )
         self.card_balance = StatCard(
-            title="Saldo do Mês",
+            title="Resultado do Mês",
             value="R$ 0,00",
-            subtitle="Resultado líquido do mês",
+            subtitle="Entradas menos saídas do mês",
             icon="finance",
             variant="default",
         )
@@ -304,7 +304,7 @@ class DashboardView(QWidget):
             self.card_income.update_value(metrics.formatted_month_income)
             self.card_expense.update_value(metrics.formatted_month_expenses)
             self.card_balance.update_value(
-                metrics.formatted_month_balance, metrics.current_month_refunds_note or "Resultado líquido do mês"
+                metrics.formatted_month_balance, metrics.current_month_refunds_note or "Entradas menos saídas do mês"
             )
 
         # Atualiza painel de alertas operacionais (estoque baixo e contas a receber)

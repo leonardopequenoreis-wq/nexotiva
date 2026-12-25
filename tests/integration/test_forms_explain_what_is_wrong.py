@@ -100,7 +100,7 @@ FORMS = {
     "produto": (lambda w: ProductDialog(), "save_btn", [
         ({}, "O nome do produto é obrigatório."), ({"name_input": "Cupuaçu", "unit_combo": ""}, "A unidade de medida é obrigatória."), ({"unit_combo": "kg"}, None)]),
     "comprador": (lambda w: BuyerDialog(), "save_btn", [
-        ({}, "O nome ou razão social do comprador é obrigatório."), ({"name_input": "Feirante"}, None)]),
+        ({}, "O nome ou razão social do comprador é obrigatório."), ({"name_input": "Feirante"}, "Escolha o tipo de comprador."), ({"type_combo": 1}, None)]),
     "custo": (lambda w: CostDialog(_products(w)), "*_on_confirm", [
         ({}, "Informe a descrição do custo."), ({"description_input": "Adubo"}, "Informe o valor do custo."), ({"amount_input": "abc"}, "“abc” não é um número"), ({"amount_input": "0"}, "O valor deve ser maior que zero."),
         ({"amount_input": "10,00", "allocation_combo": 0, "product_combo": 1}, None)]),

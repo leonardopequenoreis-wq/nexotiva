@@ -142,8 +142,8 @@ class InventoryService:
                 reserved = self.inventory_repo.get_active_reserved_by_product(product.id, session=s)
                 free_balance = (current_balance - reserved).quantize(Decimal("0.001"))
                 if free_balance < qty:
-                    avail_ptbr = f"{free_balance:,.3f}".replace(",", "_").replace(".", ",").replace("_", ".")
-                    req_ptbr = f"{qty:,.3f}".replace(",", "_").replace(".", ",").replace("_", ".")
+                    avail_ptbr = format_quantity(free_balance)
+                    req_ptbr = format_quantity(qty)
                     raise ValidationError(
                         f"Estoque insuficiente para registrar a saída de '{product.name}'. "
                         f"Saldo disponível: {avail_ptbr} {product.default_unit}, solicitado: {req_ptbr} {product.default_unit}."

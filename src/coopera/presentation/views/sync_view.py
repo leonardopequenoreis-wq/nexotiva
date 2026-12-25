@@ -1843,8 +1843,9 @@ class SyncView(QWidget):
         reply = QMessageBox.question(
             self, title,
             f"Esta estação tem lançamentos que ficam só aqui, e a outra estação não vai vê-los:\n\n{listed}\n\n"
-            "Lá, uma reserva feita aqui não aparece, e um preço já fixado aqui pode ser fixado de novo. "
-            "Continue lançando esses módulos sempre nesta estação.\n\nPreparar a adesão?",
+            "Uma reserva feita aqui, por exemplo, não aparece lá. Continue lançando esses módulos sempre nesta "
+            "estação.\n\nO preço só é fixado aqui, na estação principal, inclusive o das liberações feitas na outra "
+            "estação. Lá, o botão Fixar Preço fica desligado.\n\nPreparar a adesão?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.Yes,
         )

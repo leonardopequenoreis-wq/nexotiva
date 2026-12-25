@@ -179,11 +179,11 @@ def test_statement_separates_harvest_from_delivery_and_shows_the_balance(coop, t
         coop.member, TODAY - timedelta(days=5), TODAY, tmp_path / "e.pdf"
     )
     text = renderer.text
-    assert "COLHEITAS (1) 40,00 kg" in text and "1. Colheitas Registradas" in text
+    assert "COLHEITAS (1) 40,0 kg" in text and "1. Colheitas Registradas" in text
     assert "ENTREGAS (" not in text and "Entregas de Produção" not in text
     # Só a entrega do período aparece na lista: 20,125 trazidos e aceitos, nada recusado, 5 liberados e 15,125 guardados.
-    assert text.count("20,125 kg") == 2 and "30,00 kg" not in text
-    assert f"{recent.id[:8].upper()} 20,125 kg 0,00 kg 20,125 kg 5,00 kg 15,125 kg" in text
+    assert text.count("20,125 kg") == 2 and "30,0 kg" not in text
+    assert f"{recent.id[:8].upper()} 20,125 kg 0,0 kg 20,125 kg 5,0 kg 15,125 kg" in text
     # O saldo de hoje não depende do período do extrato.
     assert f"em {TODAY:%d/%m/%Y}, somando todas as entregas: Castanha: 15,125 kg" in text
 

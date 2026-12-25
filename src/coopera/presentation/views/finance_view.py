@@ -6,6 +6,7 @@
 import calendar
 from collections.abc import Callable
 from datetime import date
+from decimal import Decimal
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
@@ -175,6 +176,13 @@ class LinkTransactionMemberDialog(QDialog):
                 self.accept()
 
 
+def _period_result_text(result: Decimal) -> str:
+    """Entradas menos saídas do período, que não é o dinheiro em caixa (achado 18, 25/12/2026)."""
+    if result == 0:
+        return "Entradas menos saídas de todo o período"
+    return ("Entrou mais do que saiu" if result > 0 else "Saiu mais do que entrou") + " em todo o período"
+
+
 class FinanceView(QWidget):
     """Tela para visualização, lançamento e consolidação do fluxo financeiro."""
 
@@ -341,7 +349,7 @@ class FinanceView(QWidget):
             variant="danger",
         )
         self.card_balance = StatCard(
-            title="Saldo do Período",
+            title="Resultado do Período",
             value="R$ 0,00",
             subtitle="Entradas menos saídas de todo o período",
             icon="finance",
@@ -458,8 +466,7 @@ class FinanceView(QWidget):
         self.card_expenses.update_value(summary.formatted_expenses)
         self.card_balance.update_value(
             summary.formatted_balance,
-            summary.refunds_note
-            or ("Sobra em todo o período" if summary.is_positive else "Falta em todo o período"),
+            summary.refunds_note or _period_result_text(summary.net_balance),
         )
 
         # Obtém lista de transações

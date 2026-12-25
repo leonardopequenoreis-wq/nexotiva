@@ -686,9 +686,7 @@ class ReceivingService:
             (f"Saldo em custódia em {_today():%d/%m/%Y}", row.custody_balance),
         ):
             if quantity is not None:
-                # Três casas fixas no comprovante impresso, com ponto de milhar ("1.250,000 kg").
-                number = f"{quantity:,.3f}".translate(str.maketrans(",.", ".,"))
-                fields.append((label, f"{number} {row.unit}"))
+                fields.append((label, format_quantity(quantity, row.unit)))
         for label, value in (
             ("Conferente", full_names.get(row.decision_by, row.decision_by)),
             ("Conferido em", self._local_time(row.decision_at)),

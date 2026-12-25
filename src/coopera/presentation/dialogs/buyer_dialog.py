@@ -61,6 +61,7 @@ class BuyerDialog(QDialog):
 
         self.type_combo = QComboBox()
         self.type_combo.setAccessibleName("Tipo de Comprador")
+        self.type_combo.addItem("Selecione o tipo", None)
         for b_type, label in BUYER_TYPE_OPTIONS:
             self.type_combo.addItem(label, b_type)
 
@@ -154,6 +155,10 @@ class BuyerDialog(QDialog):
         if not name:
             QMessageBox.warning(self, "Campo Obrigatório", "O nome ou razão social do comprador é obrigatório.")
             self.name_input.setFocus()
+            return
+        if self.type_combo.currentData() is None:
+            QMessageBox.warning(self, "Campo Obrigatório", "Escolha o tipo de comprador.")
+            self.type_combo.setFocus()
             return
 
         self.accept()

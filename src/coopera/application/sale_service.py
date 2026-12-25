@@ -327,18 +327,18 @@ class SaleService:
                     )
                     free_balance = (current_balance - reserved_balance).quantize(Decimal("0.001"))
                     if free_balance < total_needed:
-                        avail_ptbr = f"{free_balance:,.3f}".replace(",", "_").replace(".", ",").replace("_", ".")
-                        req_ptbr = f"{total_needed:,.3f}".replace(",", "_").replace(".", ",").replace("_", ".")
+                        avail_ptbr = format_quantity(free_balance)
+                        req_ptbr = format_quantity(total_needed)
                         extra_notes = ""
                         if reserved_balance > Decimal("0.000"):
-                            res_ptbr = f"{reserved_balance:,.3f}".replace(",", "_").replace(".", ",").replace("_", ".")
+                            res_ptbr = format_quantity(reserved_balance)
                             extra_notes += f" Há {res_ptbr} {prod.default_unit} comprometidos em reserva ativa."
                         custody_balance = self.inventory_repo.get_balance_by_product(
                             prod_id, session=s, unit=prod.default_unit, custody_regime="CUSTODY"
                         )
                         # U1 (Inc 222): a mensagem diz onde resolver, em vez de só informar o saldo.
                         if custody_balance > Decimal("0.000"):
-                            cust_ptbr = f"{custody_balance:,.3f}".replace(",", "_").replace(".", ",").replace("_", ".")
+                            cust_ptbr = format_quantity(custody_balance)
                             extra_notes += (
                                 f" Há {cust_ptbr} {prod.default_unit} em custódia (guardado em nome do cooperado). "
                                 "Para vender, libere em Estoque → Custódia → Autorizar Liberação."

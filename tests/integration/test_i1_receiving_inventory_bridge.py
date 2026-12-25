@@ -425,7 +425,7 @@ def test_member_statement_pdf_includes_accepted_custody_receivings_separately(db
     assert "Entregas à Cooperativa e Saldo em Custódia" in renderer.last_html
     assert "Polpa de Cupuaçu" in renderer.last_html
     assert "Pomar Sul" in renderer.last_html
-    assert "32,50 kg" in renderer.last_html or "32,500 kg" in renderer.last_html
+    assert "32,5 kg" in renderer.last_html or "32,5 kg" in renderer.last_html
 
 
 def test_migration_011_to_012_preserves_existing_rows_without_fabricating_data(tmp_path):
