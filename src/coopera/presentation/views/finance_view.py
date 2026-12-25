@@ -28,7 +28,12 @@ from PySide6.QtWidgets import (
 
 from coopera.application.bank_reconciliation_service import BankReconciliationService
 from coopera.application.contribution_service import ContributionService
-from coopera.application.dtos import MemberDTO, TransactionDTO
+from coopera.application.dtos import (
+    MemberDTO,
+    NegativeCashDTO,
+    TransactionCreateDTO,
+    TransactionDTO,
+)
 from coopera.application.finance_service import FinanceService
 from coopera.application.member_service import MemberService
 from coopera.application.save_watch import SaveWatch
@@ -40,6 +45,7 @@ from coopera.domain.value_objects import Permission, TransactionType
 from coopera.presentation.components.action_state import guard_consult_mode, set_action_state
 from coopera.presentation.components.correction import ask_annul_reason
 from coopera.presentation.components.lazy_tabs import LazyTabs
+from coopera.presentation.components.negative_cash import accepts_negative_cash
 from coopera.presentation.components.period_combo import include_years_since
 from coopera.presentation.components.responsive_layout import (
     install_responsive_dialog_fit,
@@ -69,6 +75,7 @@ from coopera.presentation.views.bank_reconciliation_panel import BankReconciliat
 from coopera.presentation.views.contribution_panel import ContributionPolicyPanel
 from coopera.presentation.views.titles_panel import TitlesPanel
 from coopera.utils.formatting import NO_CATEGORY_LABEL, plural
+from coopera.utils.validators import parse_decimal
 
 
 class LinkTransactionMemberDialog(QDialog):
@@ -608,10 +615,27 @@ class FinanceView(QWidget):
         dialog = TransactionDialog(categories=cats, members=members, parent=self)
         while dialog.exec():
             dto = dialog.get_dto()
+            if not self._accepts_outflow(dto):
+                continue  # reabre com o que foi digitado
             if try_save(self, self.finance_service.record_transaction, dto, refused="Erro ao Registrar"):
                 QMessageBox.information(self, "Sucesso", "Lançamento financeiro registrado com sucesso!")
                 refresh_after_save(self, self.refresh)
                 break
+
+    def _accepts_outflow(self, dto: TransactionCreateDTO) -> bool:
+        """Avisa quando a saída deixa o caixa negativo. Quem lança decide (achado 18)."""
+        if dto.transaction_type != TransactionType.SAIDA:
+            return True
+        found: list[NegativeCashDTO | None] = []
+        if not try_save(
+            self,
+            lambda: found.append(
+                self.finance_service.negative_cash_after(parse_decimal(dto.amount), dto.transaction_date)
+            ),
+            refused="Erro ao Registrar",
+        ):
+            return False
+        return accepts_negative_cash(self, found[0], go_on="Registrar Assim Mesmo")
 
     def _selected_transaction(self) -> TransactionDTO | None:
         row = self.table.currentRow()

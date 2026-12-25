@@ -467,6 +467,14 @@ class FinanceRepository(BaseRepository):
         models = self.session.execute(stmt).scalars().all()
         return [self._to_domain_transaction(m) for m in models]
 
+    def cash_moves_until(self, end_date: date) -> list[tuple[date, str, Decimal]]:
+        """Data, tipo e valor de cada lançamento até o dia informado. A soma é de quem chama, em ``Decimal``."""
+        model = FinancialTransactionModel
+        return [tuple(row) for row in self.session.execute(
+            select(model.transaction_date, model.transaction_type, model.amount)
+            .where(model.deleted_at.is_(None), model.transaction_date <= end_date)
+        )]
+
     def get_period_totals(self, start_date: date, end_date: date) -> CashTotals:
         """Totais do período, com os estornos à parte."""
         return self.summarize(self.list_transactions(start_date=start_date, end_date=end_date))

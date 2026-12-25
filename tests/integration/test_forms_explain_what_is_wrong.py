@@ -32,6 +32,7 @@ from coopera.domain.value_objects import (  # noqa: E402
     BuyerType,
     CostCategory,
     SaleDeliveryType,
+    TransactionType,
     UserRole,
 )
 from coopera.presentation.dialogs.buyer_dialog import BuyerDialog  # noqa: E402
@@ -153,6 +154,8 @@ FORMS = {
 @pytest.mark.parametrize("name", sorted(FORMS))
 def test_form_explains_and_only_accepts_when_complete(w, warnings, name):
     build, button, steps = FORMS[name]
+    w.s.finance_service.record_transaction(  # sem dinheiro em caixa, a baixa perguntaria antes
+        d.TransactionCreateDTO(DAY, "Saldo inicial", "1000", TransactionType.ENTRADA))
     form = build(w)
     seen, before = [], scenario._counts()
     for values, _expected in steps:

@@ -27,6 +27,7 @@ from coopera.application.dtos import (
     FinancialTitleCreateDTO,
     MemberCreateDTO,
     ProductCreateDTO,
+    TransactionCreateDTO,
     UserDTO,
 )
 from coopera.application.receiving_contracts import ReceivingDecisionDTO, ReceivingProposalDTO
@@ -36,6 +37,7 @@ from coopera.domain.value_objects import (
     ContributionPolicyState,
     TitleOriginType,
     TitleType,
+    TransactionType,
     UserRole,
 )
 from coopera.presentation.dialogs.member_account_dialog import MemberAccountDialog
@@ -169,7 +171,9 @@ def test_i2_desktop_ui_end_to_end_and_privacy(db_session, tmp_path: Path, monkey
     assert len(title_dlg.created_titles) == 1
     created_title = title_dlg.created_titles[0]
 
-    # Baixa parcial de R$ 200,00 via SettleTitleDialog
+    # Com dinheiro em caixa, a baixa parcial de R$ 200,00 não pergunta nada
+    svcs.finance_service.record_transaction(
+        TransactionCreateDTO(date.today(), "Saldo inicial", "200.00", TransactionType.ENTRADA))
     settle_dlg = SettleTitleDialog(svcs.title_service, created_title, parent=window)
     settle_dlg.amount_input.setText("200,00")
     settle_dlg._on_confirm()

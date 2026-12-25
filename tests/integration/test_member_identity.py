@@ -173,6 +173,7 @@ def test_new_release_and_new_delivery_start_without_a_member(twins, monkeypatch)
 
 def test_payment_shows_who_receives_and_reaches_that_person(twins, monkeypatch):
     svcs = twins.svcs
+    svcs.finance_service.record_transaction(d.TransactionCreateDTO(DAY, "Saldo inicial", "200", TransactionType.ENTRADA))
     for member, amount in ((twins.first, "300"), (twins.second, "200")):
         svcs.title_service.create_title(d.FinancialTitleCreateDTO(
             TitleType.PAYABLE, DAY, DAY, Decimal(amount), TitleOriginType.MANUAL, "Mel", member_id=member.id
@@ -195,7 +196,7 @@ def test_payment_shows_who_receives_and_reaches_that_person(twins, monkeypatch):
     monkeypatch.setattr(titles_panel.SettleTitleDialog, "exec", pay)
     monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
     panel.open_settle_dialog()
-    (paid,) = svcs.finance_service.list_transactions()
+    (paid,) = svcs.finance_service.list_transactions(tx_type=TransactionType.SAIDA)
     assert (paid.member_id, paid.amount, paid.transaction_type) == (twins.second.id, Decimal("200.00"), TransactionType.SAIDA)
     cash = FinanceView(svcs.finance_service, svcs.member_service)
     cash.refresh()

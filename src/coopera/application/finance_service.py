@@ -5,10 +5,13 @@
 
 import calendar
 from datetime import UTC, date, datetime
+from decimal import Decimal
 
+from coopera.application.cash_rules import negative_cash_after
 from coopera.application.corrections import changed_fields, required_reason, snapshot
 from coopera.application.dtos import (
     CategoryDTO,
+    NegativeCashDTO,
     PeriodSummaryDTO,
     TransactionCreateDTO,
     TransactionDTO,
@@ -175,6 +178,10 @@ class FinanceService:
         transaction.validate()
         check_money_date(dto.transaction_date, date.today(), what="do lançamento")  # R5-06
         return transaction
+
+    def negative_cash_after(self, amount: Decimal, paid_on: date) -> NegativeCashDTO | None:
+        """Diz se uma saída deixa o caixa negativo. É aviso: a gravação não impede (``cash_rules``)."""
+        return negative_cash_after(self.finance_repo.session, amount, paid_on)
 
     def record_transaction(
         self, dto: TransactionCreateDTO

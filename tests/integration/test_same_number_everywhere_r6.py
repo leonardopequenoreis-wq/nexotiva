@@ -20,6 +20,7 @@ from coopera.application.dtos import (
     ProductionRecordCreateDTO,
     SaleCreateDTO,
     SaleItemCreateDTO,
+    TransactionCreateDTO,
 )
 from coopera.application.report_service import ReportService
 from coopera.domain.value_objects import (
@@ -27,6 +28,7 @@ from coopera.domain.value_objects import (
     CostCategory,
     TitleOriginType,
     TitleType,
+    TransactionType,
 )
 from tests.integration.test_numbers_on_paper_r6 import _Coop, _Renderer, _sell_everything
 from tests.open_tabs import open_every_tab
@@ -138,6 +140,7 @@ def test_settlement_without_a_clear_origin_goes_to_other_category(coop):
     assert category_of(energy) == "Outras Despesas Operacionais"
     assert category_of(rent) == "Outras Receitas"
 
+    finance.record_transaction(TransactionCreateDTO(TODAY, "Saldo inicial", "100", TransactionType.ENTRADA))
     dialog = SettleTitleDialog(coop.svcs.title_service, energy)
     assert dialog.category_combo.currentText() == "Outras Despesas Operacionais"
     names = [dialog.category_combo.itemText(i) for i in range(dialog.category_combo.count())]
