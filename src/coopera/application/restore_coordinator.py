@@ -486,6 +486,8 @@ class RestoreCoordinator:
                                 user_id=operator_id,
                                 details={
                                     "backup_date": format_backup_datetime(metadata.get("created_at_local", "")),
+                                    # Reconhece a cópia restaurada como cópia destes dados (BackupService).
+                                    "sha256": metadata["database"]["sha256"],
                                     "schema_version": CURRENT_SCHEMA_VERSION,
                                     "safety_snapshot": str(safety_snapshot_file),
                                     "origin_verified": origin_verified,

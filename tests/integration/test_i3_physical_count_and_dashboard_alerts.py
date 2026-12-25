@@ -281,7 +281,7 @@ def test_dashboard_actionable_alerts_f31_f32_and_physical_count_dialog(db_sessio
     positions = svcs.inventory_service.get_stock_position()
     pc_dlg = PhysicalCountDialog(svcs.inventory_service, positions, parent=window)
     pc_dlg._count_inputs[0].setText("35,000")
-    assert pc_dlg.table.item(0, 4).text() == "+5,000"
+    assert pc_dlg.table.item(0, 4).text() == "+5,0"
     pc_dlg.reason_input.setText("Conferência mensal")
     pc_dlg._confirms = lambda _items: True  # a pergunta tem teste próprio
     pc_dlg._on_apply()

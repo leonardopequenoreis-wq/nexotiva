@@ -260,6 +260,8 @@ class BackupHealthDTO:
     stale_threshold_days: int = 7
     backups_count: int = 0
     invalid_backups_count: int = 0
+    # Cópias não reconhecidas como destes dados: de outro computador, ou de antes de uma restauração ou adesão.
+    other_copies_count: int = 0
 
 
 @dataclass
