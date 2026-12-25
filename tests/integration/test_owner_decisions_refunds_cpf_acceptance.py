@@ -274,7 +274,7 @@ def test_two_members_with_the_same_name_do_not_reveal_the_cpf():
         ]
         return member_labels(pair)["m1"]
 
-    assert shown(HIDDEN) == f"Bia [CPF {HIDDEN}]"
+    assert shown(HIDDEN) == "Bia · m1"  # 25/12/2026: sem permissão, uma referência no lugar dos pedaços do CPF
     assert shown(CPF) == "Bia [CPF •••4725]"
 
 

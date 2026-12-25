@@ -94,9 +94,9 @@ class DashboardService:
         # Total e ativos de cooperados (respeitando MEMBER_READ)
         if SessionContext.has_permission(Permission.MEMBER_READ):
             active_count = self.member_repo.count_active()
-            total_count = self.member_repo.count_total()
             recent_members = self.member_service.list_recent_members(limit=5)
-            every_label = self.member_service.member_labels() if recent_members else {}
+            every_label = self.member_service.member_labels()  # um rótulo por cooperado cadastrado, ativo ou não
+            total_count = len(every_label)
         else:
             active_count = 0
             total_count = 0
