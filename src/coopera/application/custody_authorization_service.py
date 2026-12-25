@@ -16,7 +16,7 @@ from datetime import date
 from decimal import Decimal
 from uuid import uuid4
 
-from sqlalchemy import or_, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from coopera.application.dtos import (
@@ -25,6 +25,7 @@ from coopera.application.dtos import (
     ReleaseElsewhereDTO,
 )
 from coopera.application.fixation_rules import end_fixations, fixations_of_authorization
+from coopera.application.lot_quality import reports_by_lot
 from coopera.application.origin_rules import origin_balance, sales_using_release
 from coopera.application.session_context import SessionContext
 from coopera.application.stock_on_date import refuse_exit_before_the_goods
@@ -39,7 +40,6 @@ from coopera.domain.value_objects import (
     CustodyAuthorizationStatus,
     MovementType,
     Permission,
-    QualityVerdict,
     SyncStatus,
 )
 from coopera.infrastructure.database.connection import get_session_factory
@@ -47,7 +47,6 @@ from coopera.infrastructure.database.models import (
     CustodyAuthorizationModel,
     MemberModel,
     ProductModel,
-    QualityInspectionModel,
     ReceivingModel,
 )
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
@@ -103,58 +102,33 @@ class CustodyAuthorizationService:
         member_id: str,
         product_id: str,
         receiving_id: str | None,
-        message: str | None = None,
+        blocked: str = "a liberação da custódia para venda está bloqueada",
     ) -> None:
         """A06 (Inc 122): lote com laudo reprovado não sai da custódia para venda.
 
-        Inc 171: a fixação de preço usa a mesma regra (``message`` troca o texto do aviso).
+        Inc 171: a fixação de preço usa a mesma regra (``blocked`` diz o que ficou bloqueado).
 
         Cada lote é um recebimento do cooperado/produto; laudos sem recebimento, mas com o
-        cooperado, formam um lote "geral". Vale o laudo mais recente de cada lote (data da
-        inspeção e, no empate, o registro mais novo), de modo que revisar o veredito no laudo
-        (auditado) ou registrar nova inspeção libera o lote.
+        cooperado, formam um lote "geral". Vale o laudo mais recente de cada lote
+        (:func:`reports_by_lot`), de modo que revisar o veredito no laudo (auditado) ou
+        registrar nova inspeção libera o lote.
         Com recebimento informado, só aquele lote conta; sem recebimento, qualquer lote do
         cooperado/produto cujo laudo mais recente seja REPROVADO bloqueia a autorização.
         DECISÃO (11/12/2026, responsável pelo produto: "Só Reprovado bloqueia"): CONDITIONAL e
         PENDING não bloqueiam. DECISÃO (11/12/2026, responsável pelo produto: "Manter sem bloqueio"):
         venda de estoque próprio (OWN) com laudo reprovado não é bloqueada.
         """
-        member_receivings = select(ReceivingModel.id).where(
-            ReceivingModel.member_id == member_id,
-            ReceivingModel.product_id == product_id,
-            ReceivingModel.deleted_at.is_(None),
-        )
-        rows = s.execute(
-            select(QualityInspectionModel).where(
-                QualityInspectionModel.deleted_at.is_(None),
-                QualityInspectionModel.product_id == product_id,
-                or_(
-                    QualityInspectionModel.receiving_id.in_(member_receivings),
-                    (QualityInspectionModel.receiving_id.is_(None))
-                    & (QualityInspectionModel.member_id == member_id),
-                ),
-            )
-        ).scalars().all()
-        latest: dict[str | None, QualityInspectionModel] = {}
-        for row in rows:
-            current = latest.get(row.receiving_id)
-            if current is None or (row.inspection_date, row.created_at) > (
-                current.inspection_date,
-                current.created_at,
-            ):
-                latest[row.receiving_id] = row
-        if receiving_id is not None:
-            lots = [latest[receiving_id]] if receiving_id in latest else []
-        else:
-            lots = list(latest.values())
-        if any(lot.verdict == QualityVerdict.REJECTED.value for lot in lots):
+        reports = reports_by_lot(s, member_id, product_id)
+        for lot in reports.rejected(receiving_id):
+            which = ""
+            if lot is not None:
+                row = reports.deliveries[lot]
+                quantity = row.net_quantity if row.accepted_quantity is None else row.accepted_quantity
+                which = f" (entrega de {format_date(row.occurred_on)}, {format_quantity(quantity, row.unit)})"
             raise ValidationError(
-                message
-                or (
-                    "Lote com laudo de qualidade reprovado: a liberação da custódia para venda está "
-                    "bloqueada. Revise o veredito do laudo (fica registrado na auditoria) ou registre "
-                    "uma nova inspeção antes de autorizar."
-                )
+                f"Lote com laudo de qualidade reprovado{which}: {blocked}. Se o produto voltou para o cooperado, estorne a "
+                "entrega. Se ele foi aprovado depois, mude o veredito do laudo (fica registrado na auditoria) ou registre "
+                "outro laudo da mesma entrega."
             )
 
     @staticmethod

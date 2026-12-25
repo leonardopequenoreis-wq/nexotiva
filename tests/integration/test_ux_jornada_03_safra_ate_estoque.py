@@ -260,10 +260,10 @@ def test_jornada03_caminho_feliz_safra_ate_estoque(db_session, monkeypatch):
         quality_panel._on_new()
 
     assert quality_panel.table.rowCount() == 1
-    assert quality_panel.table.item(0, 6).text() == "Aguardando"
+    assert quality_panel.table.item(0, 7).text() == "Aguardando"
     quality_panel.table.selectRow(0)
     quality_panel._on_set_verdict(QualityVerdict.APPROVED)
-    assert quality_panel.table.item(0, 6).text() == "Aprovado"
+    assert quality_panel.table.item(0, 7).text() == "Aprovado"
 
     # 6. GESTOR consulta estoque (custódia + próprio) e lança entrada de estoque próprio
     _set_role(UserRole.GESTOR, "gestor_safra")

@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+import logging
+from collections import Counter
 from datetime import date
 from decimal import Decimal
 
@@ -13,6 +15,7 @@ from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
+    QDialogButtonBox,
     QFormLayout,
     QHBoxLayout,
     QLabel,
@@ -26,43 +29,114 @@ from PySide6.QtWidgets import (
 )
 
 from coopera.application import code_labels
-from coopera.application.dtos import ProductDTO, QualityInspectionCreateDTO, QualityInspectionDTO
+from coopera.application.dtos import (
+    ProductDTO,
+    QualityDeliveryDTO,
+    QualityInspectionCreateDTO,
+    QualityInspectionDTO,
+)
 from coopera.application.member_service import MemberService
 from coopera.application.product_service import ProductService
 from coopera.application.quality_inspection_service import QualityInspectionService
 from coopera.application.save_watch import SaveWatch
 from coopera.application.session_context import SessionContext
 from coopera.domain.device_identity import domain_error_title
-from coopera.domain.exceptions import CooperaDomainError
+from coopera.domain.exceptions import CooperaDomainError, ValidationError
 from coopera.domain.value_objects import Permission, QualityVerdict
 from coopera.presentation.components.action_state import set_action_state
+from coopera.presentation.components.correction import in_lines
 from coopera.presentation.components.date_field import DateField, dates_are_valid
 from coopera.presentation.components.responsive_layout import (
     keep_rows_visible,
     make_dialog_scrollable,
     scrollable_page_layout,
 )
-from coopera.presentation.components.screen_feedback import reads_screen, report_failure
+from coopera.presentation.components.screen_feedback import (
+    reads_screen,
+    report_failure,
+    warn_not_read,
+)
+from coopera.presentation.components.searchable_combo import (
+    configure_searchable_combo,
+    resolve_combo_data,
+)
 from coopera.presentation.components.table_utils import (
     configure_responsive_table,
     finalize_table_display,
 )
 from coopera.presentation.styles.palette import palette
-from coopera.utils.formatting import format_date
+from coopera.utils.formatting import format_date, format_quantity
 from coopera.utils.validators import parse_percent
 
+logger = logging.getLogger(__name__)
 _VERDICT_LABELS = code_labels.QUALITY_VERDICT_LABELS
 
 
-def _tell_who_fixes_the_price(parent: QWidget, service: QualityInspectionService, verdict: str) -> None:
-    """O laudo fica nesta estação, e com mais de uma o preço é fixado na Sede (25/12/2026)."""
-    principal = service.principal_station() if verdict == QualityVerdict.REJECTED else None
-    if principal is not None:
-        QMessageBox.information(
-            parent, "Laudo Registrado",
-            f"«{principal}» fixa o preço e não vê este laudo.\n\nSe o produto já foi liberado, avise lá antes que o preço "
-            "seja fixado.",
+def _tell_what_is_left(parent: QWidget, service: QualityInspectionService, inspection: QualityInspectionDTO) -> None:
+    """O laudo reprovado bloqueia dali em diante; o que já foi feito, ou é feito em outro lugar, a pessoa resolve."""
+    try:
+        said = service.what_the_rejection_leaves(inspection.id)
+    except Exception:  # o laudo já está gravado: a falha aqui não pode parecer que ele não foi
+        logger.exception("Falha ao conferir o que o laudo reprovado não alcança.")
+        unchecked = (
+            "O laudo foi gravado, mas não foi possível conferir se já há liberação ou preço deste produto. "
+            "Confira em Estoque, na aba Custódia."
         )
+        said = [unchecked]
+    if said:
+        QMessageBox.information(parent, "Laudo Registrado", "\n\n".join(said))
+
+
+class DeliveryCombo(QComboBox):
+    """De qual entrega é o laudo. O laudo reprovado precisa dizer; é por aí que ele bloqueia a liberação e o preço."""
+
+    OWN_STOCK = "OWN_STOCK"
+
+    def __init__(self, parent: QWidget | None = None):
+        super().__init__(parent)
+        self.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.setMinimumContentsLength(24)
+        configure_searchable_combo(self, placeholder="Digite o nome ou a data", accessible_name="Entrega do laudo de qualidade")
+
+    def load(self, deliveries: list[QualityDeliveryDTO]) -> None:
+        texts = [
+            f"{format_date(d.occurred_on)} · {d.member_label} · {format_quantity(d.quantity, d.unit)}"
+            + (" · a conferir" if d.is_pending else "")
+            for d in deliveries
+        ]
+        repeated = {text for text, times in Counter(texts).items() if times > 1}
+        self.clear()
+        self.addItem("— Selecione a entrega —", None)
+        self.addItem("Produto da cooperativa, sem entrega", self.OWN_STOCK)
+        for delivery, text in zip(deliveries, texts, strict=True):
+            self.addItem(f"{text} · nº {delivery.id[:8].upper()}" if text in repeated else text, delivery.id)
+        self.setCurrentIndex(0)
+
+    def choice(self) -> tuple[str | None, bool]:
+        """Entrega escolhida e se o produto é da cooperativa. Texto que não está na lista não vale."""
+        data, matched = resolve_combo_data(self)
+        if not matched:
+            raise ValidationError("A entrega digitada não está na lista. Escolha uma da lista.")
+        return (None, True) if data == self.OWN_STOCK else (data, False)
+
+
+class RejectedDeliveryDialog(QDialog):
+    """Pergunta de qual entrega é o laudo que vai ser reprovado, quando ele ainda não diz."""
+
+    def __init__(self, product_name: str, deliveries: list[QualityDeliveryDTO], parent: QWidget | None = None):
+        super().__init__(parent)
+        self.setWindowTitle("Reprovar Laudo")
+        layout = QVBoxLayout(self)
+        layout.addWidget(QLabel(in_lines(
+            f"De qual entrega de {product_name} é este laudo? A liberação e o preço dela ficam bloqueados enquanto ele "
+            "estiver reprovado.", 60)))
+        self.combo_d = DeliveryCombo(self)
+        self.combo_d.load(deliveries)
+        layout.addWidget(self.combo_d)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
 
 
 class QualityInspectionDialog(QDialog):
@@ -90,6 +164,11 @@ class QualityInspectionDialog(QDialog):
         for p in products:
             self.combo_p.addItem(p.name, p.id)
         form.addRow("Produto:", self.combo_p)
+
+        self.combo_d = DeliveryCombo(self)
+        self.combo_p.currentIndexChanged.connect(self._product_changed)
+        self._load_deliveries()
+        form.addRow("Entrega:", self.combo_d)
 
         self.dt_insp = DateField(QDate.currentDate())
         self.dt_insp.setAccessibleName("Data da inspeção de qualidade")
@@ -174,6 +253,18 @@ class QualityInspectionDialog(QDialog):
             return False, None
         return True, value
 
+    def _load_deliveries(self) -> None:
+        self.combo_d.load(self.quality_service.list_deliveries(self.combo_p.currentData()))
+
+    def _product_changed(self) -> None:
+        self.combo_d.load([])  # a entrega do produto anterior não pode ficar na lista
+        try:
+            self._load_deliveries()
+        except CooperaDomainError as exc:
+            QMessageBox.warning(self, domain_error_title(exc), str(exc))
+        except Exception:
+            warn_not_read(self, "as entregas deste produto")
+
     def _on_save(self) -> None:
         ok_moist, moist = self._parse_percentage(self.ed_moist, "umidade")
         if not ok_moist:
@@ -187,8 +278,11 @@ class QualityInspectionDialog(QDialog):
         qd = self.dt_insp.date()
         watch = SaveWatch()
         try:
-            self.quality_service.record_inspection(
+            receiving_id, own_stock = self.combo_d.choice()
+            saved = self.quality_service.record_inspection(
                 QualityInspectionCreateDTO(
+                    receiving_id=receiving_id,
+                    own_stock=own_stock,
                     product_id=self.combo_p.currentData(),
                     inspection_date=date(qd.year(), qd.month(), qd.day()),
                     verdict=self.combo_v.currentData(),
@@ -198,7 +292,7 @@ class QualityInspectionDialog(QDialog):
                     impurity_pct=imp,
                 )
             )
-            _tell_who_fixes_the_price(self, self.quality_service, self.combo_v.currentData())
+            _tell_what_is_left(self, self.quality_service, saved)
             self.accept()
         except CooperaDomainError as exc:
             QMessageBox.warning(self, domain_error_title(exc), str(exc))
@@ -251,7 +345,7 @@ class QualityInspectionPanel(QWidget):
         self.btn_approve.clicked.connect(lambda: self._on_set_verdict(QualityVerdict.APPROVED))
         bar.addWidget(self.btn_approve)
 
-        self.btn_reject = QPushButton("Rejeitar")
+        self.btn_reject = QPushButton("Reprovar")
         self.btn_reject.setObjectName("secondaryBtn")
         self.btn_reject.clicked.connect(lambda: self._on_set_verdict(QualityVerdict.REJECTED))
         bar.addWidget(self.btn_reject)
@@ -259,14 +353,14 @@ class QualityInspectionPanel(QWidget):
 
         self.table = QTableWidget()
         self.table.setAccessibleName("Tabela de laudos de qualidade")
-        self.table.setColumnCount(7)
+        self.table.setColumnCount(8)
         self.table.setHorizontalHeaderLabels(
-            ["Data", "Produto", "Lote / Classe", "Umidade", "Impureza", "Responsável", "Veredito"]
+            ["Data", "Produto", "Entrega", "Lote / Classe", "Umidade", "Impureza", "Responsável", "Veredito"]
         )
         configure_responsive_table(
             self.table,
-            {0: 82, 1: 135, 2: 145, 3: 74, 4: 74, 5: 110, 6: 86},
-            fit_content_cols=(0, 3, 4, 6),
+            {0: 82, 1: 110, 2: 170, 3: 120, 4: 74, 5: 74, 6: 100, 7: 86},
+            fit_content_cols=(0, 4, 5, 7),
             stretch_col=2,
         )
         self.table.setAlternatingRowColors(True)
@@ -297,13 +391,15 @@ class QualityInspectionPanel(QWidget):
             reject_reason = no_profile
         elif it is None:
             approve_reason = "Selecione um laudo na tabela para aprovar."
-            reject_reason = "Selecione um laudo na tabela para rejeitar."
+            reject_reason = "Selecione um laudo na tabela para reprovar."
         else:
             approve_reason = (
                 "Este laudo já está aprovado." if it.verdict == QualityVerdict.APPROVED.value else ""
             )
+            # O reprovado sem entrega não bloqueia nada: o botão continua aceso para dizer de qual entrega ele é.
             reject_reason = (
-                "Este laudo já está rejeitado." if it.verdict == QualityVerdict.REJECTED.value else ""
+                "Este laudo já está reprovado."
+                if it.verdict == QualityVerdict.REJECTED.value and it.is_linked else ""
             )
         set_action_state(self.btn_approve, not approve_reason, approve_reason)
         set_action_state(self.btn_reject, not reject_reason, reject_reason)
@@ -323,28 +419,41 @@ class QualityInspectionPanel(QWidget):
         for idx, it in enumerate(self._items):
             self.table.setItem(idx, 0, QTableWidgetItem(format_date(it.inspection_date)))
             self.table.setItem(idx, 1, QTableWidgetItem(it.product_name))
+            if it.is_linked:
+                whose = " · ".join(filter(None, [it.member_name, format_date(it.delivered_on) if it.delivered_on else ""]))
+                whose = whose or "De outro coletor"
+            else:
+                whose = "Sem entrega: não bloqueia" if it.verdict == QualityVerdict.REJECTED.value else "—"
+            self.table.setItem(idx, 2, QTableWidgetItem(whose))
             lot_cls = " · ".join(filter(None, [it.lot_code, it.grade_or_class])) or "—"
-            self.table.setItem(idx, 2, QTableWidgetItem(lot_cls))
+            self.table.setItem(idx, 3, QTableWidgetItem(lot_cls))
             moist = f"{it.moisture_pct:.2f}%".replace(".", ",") if it.moisture_pct is not None else "—"
             impur = f"{it.impurity_pct:.2f}%".replace(".", ",") if it.impurity_pct is not None else "—"
-            self.table.setItem(idx, 3, QTableWidgetItem(moist))
-            self.table.setItem(idx, 4, QTableWidgetItem(impur))
-            self.table.setItem(idx, 5, QTableWidgetItem(it.inspector_name))
+            self.table.setItem(idx, 4, QTableWidgetItem(moist))
+            self.table.setItem(idx, 5, QTableWidgetItem(impur))
+            self.table.setItem(idx, 6, QTableWidgetItem(it.inspector_name))
             v_item = QTableWidgetItem(_VERDICT_LABELS.get(it.verdict, it.verdict))
             if it.verdict == QualityVerdict.APPROVED.value:
                 v_item.setForeground(QColor(palette.income_green))
             elif it.verdict == QualityVerdict.REJECTED.value:
                 v_item.setForeground(QColor(palette.expense_red))
-            self.table.setItem(idx, 6, v_item)
+            self.table.setItem(idx, 7, v_item)
         finalize_table_display(self.table)
         self._update_buttons()
 
     def _on_new(self) -> None:
-        products = self.product_service.list_products(include_inactive=False)
-        if not products:
-            QMessageBox.warning(self, "Produto Necessário", "Cadastre ao menos um produto ativo.")
+        try:
+            products = self.product_service.list_products(include_inactive=False)
+            if not products:
+                QMessageBox.warning(self, "Produto Necessário", "Cadastre ao menos um produto ativo.")
+                return
+            dlg = QualityInspectionDialog(self.quality_service, products, parent=self)
+        except CooperaDomainError as exc:
+            QMessageBox.warning(self, domain_error_title(exc), str(exc))
             return
-        dlg = QualityInspectionDialog(self.quality_service, products, parent=self)
+        except Exception:
+            warn_not_read(self, "os produtos e as entregas")
+            return
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self.refresh()
 
@@ -354,8 +463,16 @@ class QualityInspectionPanel(QWidget):
             return
         watch = SaveWatch()
         try:
-            self.quality_service.update_verdict(it.id, verdict)
-            _tell_who_fixes_the_price(self, self.quality_service, verdict)
+            receiving_id, own_stock = None, False
+            if verdict == QualityVerdict.REJECTED and not it.is_linked:
+                ask = RejectedDeliveryDialog(
+                    it.product_name, self.quality_service.list_deliveries(it.product_id), parent=self)
+                if ask.exec() != QDialog.DialogCode.Accepted:
+                    return
+                receiving_id, own_stock = ask.combo_d.choice()
+            saved = self.quality_service.update_verdict(
+                it.id, verdict, receiving_id=receiving_id, own_stock=own_stock)
+            _tell_what_is_left(self, self.quality_service, saved)
             self.refresh()
         except CooperaDomainError as exc:
             QMessageBox.warning(self, domain_error_title(exc), str(exc))

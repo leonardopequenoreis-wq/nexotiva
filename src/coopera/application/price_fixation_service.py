@@ -68,11 +68,6 @@ from coopera.utils.validators import parse_decimal, parse_quantity
 ZERO_QTY = Decimal("0.000")
 ZERO_MONEY = Decimal("0.00")
 
-_FIXATION_REJECTED_LOT = (
-    "Lote com laudo de qualidade reprovado: a fixação de preço está bloqueada. Revise o veredito "
-    "do laudo (fica registrado na auditoria) ou registre uma nova inspeção antes de fixar."
-)
-
 
 @dataclass(frozen=True)
 class _Release:
@@ -330,7 +325,7 @@ class PriceFixationService:
                     member_id=member.id,
                     product_id=prod.id,
                     receiving_id=auth.receiving_id if auth is not None else dto.receiving_id,
-                    message=_FIXATION_REJECTED_LOT,
+                    blocked="a fixação de preço está bloqueada",
                 )
 
                 now = utc_now()
