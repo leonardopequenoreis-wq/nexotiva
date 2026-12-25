@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 from coopera.application.dtos import QualityInspectionCreateDTO, QualityInspectionDTO
 from coopera.application.session_context import SessionContext
 from coopera.application.sync.local_mutation_coordinator import LocalSyncMutationCoordinator
+from coopera.application.sync.principal_station import principal_station_name
 from coopera.domain.entities import utc_now
 from coopera.domain.exceptions import EntityNotFoundError, ValidationError
 from coopera.domain.money_dates import check_money_date
@@ -93,6 +94,12 @@ class QualityInspectionService:
             inspector_name=row.inspector_name,
             notes=row.notes,
         )
+
+    def principal_station(self) -> str | None:
+        """Nome da Sede, que fixa o preço e não vê os laudos desta estação. ``None`` na própria Sede."""
+        SessionContext.require_any_permission(Permission.PRODUCTION_WRITE, Permission.INVENTORY_WRITE)
+        with self._create_session() as s:
+            return principal_station_name(s)
 
     def record_inspection(self, dto: QualityInspectionCreateDTO) -> QualityInspectionDTO:
         """Registra um laudo de qualidade opcional com validação de faixas (0..100%)."""

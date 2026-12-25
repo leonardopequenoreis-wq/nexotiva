@@ -542,6 +542,11 @@ class AutomaticContributionService:
         if fix is not None:
             if authorization_id and fix.custody_authorization_id != authorization_id:
                 raise ValidationError("O preço fixado não é desta liberação. Escolha só uma das duas provas.")
+            if fix.custody_authorization_id and s.get(CustodyAuthorizationModel, fix.custody_authorization_id) is None:
+                raise ValidationError(
+                    "Este preço é de uma liberação feita em outra estação. A origem deste produto só pode ser informada na "
+                    "estação que liberou."
+                )
             ensure(cls._left_in_fixation(balance, fix), _q3(fix.fixed_quantity), "neste preço fixado")
         elif authorization_id:
             total = balance.released.get(authorization_id, ZERO_QTY)

@@ -35,6 +35,7 @@ from coopera.application.dtos import (
     MemberDTO,
     PriceFixationCreateDTO,
     ProductDTO,
+    ReleaseElsewhereDTO,
 )
 from coopera.application.member_service import MemberService
 from coopera.application.price_fixation_service import PriceFixationService
@@ -43,8 +44,9 @@ from coopera.application.save_watch import SaveWatch
 from coopera.application.session_context import SessionContext
 from coopera.domain.device_identity import domain_error_title
 from coopera.domain.exceptions import CooperaDomainError
-from coopera.domain.value_objects import CustodyAuthorizationStatus, Permission
+from coopera.domain.value_objects import CustodyAuthorizationStatus, Permission, PriceFixationStatus
 from coopera.presentation.components.action_state import set_action_state
+from coopera.presentation.components.correction import in_lines
 from coopera.presentation.components.date_field import DateField, dates_are_valid
 from coopera.presentation.components.responsive_layout import (
     keep_rows_visible,
@@ -57,7 +59,12 @@ from coopera.presentation.components.table_utils import (
 )
 from coopera.presentation.components.wrapping_bar import WrappingBar
 from coopera.presentation.styles.palette import palette
-from coopera.utils.formatting import format_currency, format_member_display, format_quantity, plural
+from coopera.utils.formatting import (
+    format_currency,
+    format_member_display,
+    format_quantity,
+    plural,
+)
 from coopera.utils.validators import parse_decimal, parse_quantity
 
 
@@ -209,8 +216,11 @@ class CustodyAuthorizationsPanel(QWidget):
         self.product_service = product_service
         self.price_fixation_service = price_fixation_service
         self._on_stock_changed = on_stock_changed
-        self.current_rows: list[CustodyAuthorizationDTO] = []
+        self.current_rows: list[CustodyAuthorizationDTO | ReleaseElsewhereDTO] = []
+        self._principal: str | None = None  # nome da Sede, quando esta estação é um posto
+        self._own_prices = 0  # fixados neste posto antes de 25/12/2026, que a Sede não vê
         self._member_labels: dict[str, str] = {}
+        self._namesake_labels: dict[str, str] = {}  # com CPF escondido ou comunidade, para separar nomes iguais
         self._product_labels: dict[str, str] = {}
         self._init_ui()
 
@@ -285,7 +295,7 @@ class CustodyAuthorizationsPanel(QWidget):
             Permission.SALES_WRITE
         )
 
-    def _selected_auth(self) -> CustodyAuthorizationDTO | None:
+    def _selected_auth(self) -> CustodyAuthorizationDTO | ReleaseElsewhereDTO | None:
         row = self.table.currentRow()
         if row < 0:
             return None
@@ -304,12 +314,17 @@ class CustodyAuthorizationsPanel(QWidget):
         elif sel is None:
             revoke_reason = "Selecione uma autorização na tabela para revogar."
             fix_reason = "Selecione uma autorização na tabela para fixar o preço."
+        elif isinstance(sel, ReleaseElsewhereDTO):
+            revoke_reason = "Esta liberação foi feita em outra estação e só pode ser revogada nela."
+            fix_reason = ""
         elif sel.status != CustodyAuthorizationStatus.ACTIVE:
             revoke_reason = "Somente autorizações ativas podem ser revogadas."
             fix_reason = "Somente autorizações ativas permitem fixação posterior de preço."
         else:
             revoke_reason = ""
             fix_reason = "" if self.price_fixation_service is not None else "Serviço de fixação indisponível."
+        if can_w and self._principal is not None:
+            fix_reason = f"O preço é fixado em «{self._principal}», a estação principal."
         set_action_state(self.btn_revoke, not revoke_reason, revoke_reason)
         set_action_state(self.btn_fix_price, not fix_reason, fix_reason)
 
@@ -321,6 +336,23 @@ class CustodyAuthorizationsPanel(QWidget):
         dlg.setWindowTitle("Fixação Posterior de Preço")
         dlg.resize(400, 220)
         form = QFormLayout(dlg)
+        elsewhere = isinstance(sel, ReleaseElsewhereDTO)
+        ed_member = QComboBox()
+        ed_member.setAccessibleName("Cooperado dono do produto")
+        if elsewhere:
+            form.addRow(QLabel(in_lines(
+                "Esta liberação foi feita em outra estação. Os laudos de qualidade e os preços registrados lá não "
+                "aparecem aqui. Confirme com ela que o produto não foi reprovado e ainda não tem preço.", 60)))
+            # O nome escrito na liberação pode ser de mais de um cooperado, ou de ninguém depois de uma troca de nome.
+            for member_id in sel.member_ids or self._member_labels:
+                ed_member.addItem(self._namesake_labels.get(member_id, member_id), member_id)
+            if ed_member.count() != 1:
+                ed_member.insertItem(0, "Escolha o cooperado", None)
+                ed_member.setCurrentIndex(0)
+                form.addRow(QLabel(in_lines(
+                    f"O nome escrito nela, «{sel.owner_name}», não identifica um só cooperado. Confira com a outra "
+                    "estação antes de escolher.", 60)))
+                form.addRow("Cooperado:", ed_member)
         ed_qty = QLineEdit(str(sel.quantity).replace(".", ","))
         form.addRow(f"Quantidade a fixar ({sel.unit}):", ed_qty)
         ed_qty.setAccessibleName("Quantidade a fixar")
@@ -340,6 +372,19 @@ class CustodyAuthorizationsPanel(QWidget):
 
         def _save() -> None:
             """Grava antes de fechar; toda recusa é explicada e mantém o que foi digitado (A6)."""
+            member_id = ed_member.currentData() if elsewhere else sel.member_id
+            if member_id is None:
+                QMessageBox.warning(dlg, "Escolha o cooperado", "Escolha de quem é o produto liberado.")
+                ed_member.setFocus()
+                return
+            who = ed_member.currentText()
+            if elsewhere and sum(ed_member.itemText(n) == who for n in range(ed_member.count())) > 1:
+                QMessageBox.warning(
+                    dlg, "Cadastros iguais",
+                    f"Há mais de um cadastro «{who}», e não dá para saber qual é qual.\n\nPreencha o código interno deles em "
+                    "Cooperados e tente de novo.",
+                )
+                return
             field = ed_qty
             try:
                 quantity = parse_quantity(ed_qty.text())
@@ -350,15 +395,22 @@ class CustodyAuthorizationsPanel(QWidget):
                 field.setFocus()
                 field.selectAll()
                 return
+            if elsewhere and len(sel.member_ids) != 1 and QMessageBox.question(
+                dlg, "Confirme o cooperado",
+                f"O pagamento será para «{who}», e a liberação sai da custódia dele.\n\nVocê confirmou com a outra "
+                "estação que o produto é desta pessoa?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No,
+            ) != QMessageBox.StandardButton.Yes:
+                return
             watch = SaveWatch()
             try:
                 fix = self.price_fixation_service.create_fixation(
                     PriceFixationCreateDTO(
                         command_id=command_id,
-                        member_id=sel.member_id,
+                        member_id=member_id,
                         product_id=sel.product_id,
                         custody_authorization_id=sel.id,
-                        receiving_id=sel.receiving_id,
+                        receiving_id=None if elsewhere else sel.receiving_id,
                         fixation_date=date.today(),
                         fixed_quantity=quantity,
                         unit=sel.unit,
@@ -387,7 +439,9 @@ class CustodyAuthorizationsPanel(QWidget):
 
     def _clear_data(self, status_text: str = "Nenhuma autorização carregada.") -> None:
         self.current_rows = []
+        self._principal = None
         self._member_labels = {}
+        self._namesake_labels = {}
         self._product_labels = {}
         self.table.clearSelection()
         self.table.setRowCount(0)
@@ -403,14 +457,26 @@ class CustodyAuthorizationsPanel(QWidget):
             self._clear_data("Seu perfil de acesso não permite consultar autorizações de custódia.")
             return
         try:
-            self._member_labels = {
-                m.id: format_member_display(m.name, m.internal_code)
-                for m in self.member_service.list_members(include_inactive=True)
+            members = self.member_service.list_members(include_inactive=True)
+            self._member_labels = {m.id: format_member_display(m.name, m.internal_code) for m in members}
+            self._namesake_labels = {
+                m.id: format_member_display(m.name, m.internal_code, m.cpf, m.community, is_homonym=True)
+                for m in members
             }
             self._product_labels = {
                 p.id: p.name for p in self.product_service.list_products(include_inactive=True)
             }
-            self.current_rows = self.custody_service.list_authorizations()
+            service = self.price_fixation_service
+            self._principal = service.fixed_only_at() if service is not None else None
+            self._own_prices = (
+                len(service.list_fixations(status=PriceFixationStatus.CONFIRMED.value)) if self._principal else 0
+            )
+            # Só onde o preço é fixado: no posto, o que a Sede liberou não abre nenhuma ação.
+            elsewhere = self.custody_service.list_releases_elsewhere() if service and self._principal is None else []
+            self.current_rows = sorted(
+                [*self.custody_service.list_authorizations(), *elsewhere],
+                key=lambda row: row.authorization_date, reverse=True,
+            )
         except Exception as exc:  # o motivo da regra aparece; falha técnica vai para o log (R40)
             self._clear_data(
                 plain_reason(exc, "Não foi possível carregar as autorizações de custódia no momento.")
@@ -423,18 +489,28 @@ class CustodyAuthorizationsPanel(QWidget):
             for row, a in enumerate(self.current_rows):
                 d_it = QTableWidgetItem(a.authorization_date.strftime("%d/%m/%Y"))
                 d_it.setData(Qt.ItemDataRole.UserRole, a)
-                m_it = QTableWidgetItem(self._member_labels.get(a.member_id, a.member_id))
+                elsewhere = isinstance(a, ReleaseElsewhereDTO)
+                if not elsewhere:
+                    who = self._member_labels.get(a.member_id, a.member_id)
+                elif len(a.member_ids) == 1:
+                    who = self._member_labels.get(a.member_ids[0], a.owner_name)
+                else:
+                    who = f"{a.owner_name} (a confirmar)"
+                m_it = QTableWidgetItem(who)
                 p_it = QTableWidgetItem(self._product_labels.get(a.product_id, a.product_id))
                 q_it = QTableWidgetItem(format_quantity(a.quantity, a.unit))
                 q_it.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 doc_it = QTableWidgetItem(a.document_reference)
                 st_it = QTableWidgetItem(
-                    code_labels.label(code_labels.CUSTODY_AUTHORIZATION_STATUS_LABELS, a.status)
+                    "Outra estação" if elsewhere
+                    else code_labels.label(code_labels.CUSTODY_AUTHORIZATION_STATUS_LABELS, a.status)
                 )
+                if elsewhere:
+                    st_it.setToolTip("Liberação ativa, registrada em outra estação.")
                 st_it.setForeground(
                     QColor(
                         palette.income_green
-                        if a.status == CustodyAuthorizationStatus.ACTIVE
+                        if elsewhere or a.status == CustodyAuthorizationStatus.ACTIVE
                         else palette.text_muted
                     )
                 )
@@ -449,7 +525,18 @@ class CustodyAuthorizationsPanel(QWidget):
             finalize_table_display(self.table)
 
         n = len(self.current_rows)
-        self.status_bar.setText(f"{n} {plural(n, 'autorização registrada', 'autorizações registradas')}.")
+        text = f"{n} {plural(n, 'autorização registrada', 'autorizações registradas')}."
+        away = sum(isinstance(a, ReleaseElsewhereDTO) for a in self.current_rows)
+        if away:
+            text += f" {away} {plural(away, 'foi feita', 'foram feitas')} em outra estação."
+        if self._principal is not None:
+            text += f" O preço é fixado em «{self._principal}», a estação principal."
+            if self._own_prices:
+                text += (
+                    f" {self._own_prices} {plural(self._own_prices, 'preço fixado aqui não aparece', 'preços fixados aqui não aparecem')} "
+                    "lá: avise antes que seja fixado de novo."
+                )
+        self.status_bar.setText(text)
         self._update_actions()
 
     def open_new_dialog(self) -> None:
@@ -477,7 +564,10 @@ class CustodyAuthorizationsPanel(QWidget):
         reason, ok = QInputDialog.getText(
             self,
             "Revogar Autorização de Custódia",
-            "Informe o motivo da revogação:",
+            in_lines((
+                f"Esta estação não vê os preços fixados em «{self._principal}». Antes de revogar, confira lá se este "
+                "produto já tem preço.\n\n" if self._principal is not None else ""
+            ) + "Informe o motivo da revogação:"),
         )
         if not ok or not reason.strip():
             return

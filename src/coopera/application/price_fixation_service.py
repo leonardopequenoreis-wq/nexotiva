@@ -12,6 +12,7 @@ preservando memória de cálculo e gerando opcionalmente o título a pagar
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from uuid import uuid4
@@ -29,10 +30,12 @@ from coopera.application.fixation_rules import (
     fixations_of_authorization,
     fixed_quantity_of_member,
     fixed_quantity_of_receiving,
+    released_and_priced,
 )
 from coopera.application.origin_rules import refuse_if_price_was_sold
 from coopera.application.session_context import SessionContext
 from coopera.application.sync.local_mutation_coordinator import LocalSyncMutationCoordinator
+from coopera.application.sync.principal_station import principal_station_name
 from coopera.application.title_service import TitleService
 from coopera.domain.calculations import calculate_line_amount
 from coopera.domain.entities import utc_now
@@ -69,6 +72,18 @@ _FIXATION_REJECTED_LOT = (
     "Lote com laudo de qualidade reprovado: a fixação de preço está bloqueada. Revise o veredito "
     "do laudo (fica registrado na auditoria) ou registre uma nova inspeção antes de fixar."
 )
+
+
+@dataclass(frozen=True)
+class _Release:
+    """Liberação de custódia que terá o preço fixado, daqui ou de outra estação (que não informa a entrega)."""
+
+    id: str
+    product_id: str
+    quantity: Decimal
+    unit: str
+    released_on: date
+    receiving_id: str | None
 
 
 class PriceFixationService:
@@ -119,8 +134,46 @@ class PriceFixationService:
         if fixation < base:
             raise ValidationError(f"A data da fixação não pode ser anterior à data d{what} ({format_date(base)}).")
 
+    @staticmethod
+    def _release_to_price(s: Session, authorization_id: str, member_id: str, product_id: str) -> _Release:
+        """A liberação que terá o preço: a registrada aqui ou a de outra estação."""
+        auth = s.get(CustodyAuthorizationModel, authorization_id)
+        if auth is not None and auth.deleted_at is None:
+            if auth.status != "ACTIVE":
+                raise ValidationError("A autorização de custódia não está ativa.")
+            owners = {auth.member_id}
+            release = _Release(
+                auth.id, auth.product_id, auth.quantity, auth.unit, auth.authorization_date, auth.receiving_id
+            )
+        else:
+            found = next(
+                (r for r in ReceivingRepository(session=s).releases_elsewhere() if r.id == authorization_id), None
+            )
+            if found is None:
+                raise EntityNotFoundError(
+                    "Autorização de custódia não encontrada. Se ela foi feita em outra estação, pode ter sido revogada lá."
+                )
+            owners = found.owners or {member_id}
+            release = _Release(found.id, found.product_id, found.quantity, found.unit, found.released_on, None)
+        if member_id not in owners or release.product_id != product_id:
+            raise ValidationError("A autorização de custódia não pertence ao cooperado/produto da fixação.")
+        return release
+
+    def fixed_only_at(self) -> str | None:
+        """Nome da Sede, quando esta estação é um posto e por isso não fixa preço. ``None`` quando fixa."""
+        SessionContext.require_any_permission(
+            Permission.FINANCE_READ, Permission.SALES_READ, Permission.INVENTORY_READ
+        )
+        with self._create_session() as s:
+            return principal_station_name(s)
+
     def create_fixation(self, dto: PriceFixationCreateDTO) -> PriceFixationDTO:
-        """Registra fixação posterior de preço (idempotente por command_id)."""
+        """Registra fixação posterior de preço (idempotente por command_id).
+
+        DECISÃO (25/12/2026, responsável pelo produto: "Só na Sede"): o preço fixado não é sincronizado, e duas
+        estações podiam fixar e pagar a mesma mercadoria. Com mais de uma estação, só a Sede fixa, inclusive nas
+        liberações feitas em outra estação, que ela reconhece pelas movimentações de estoque.
+        """
         SessionContext.require_any_permission(Permission.FINANCE_WRITE, Permission.SALES_WRITE)
         cmd_id = (dto.command_id or "").strip()
         if not cmd_id:
@@ -160,6 +213,15 @@ class PriceFixationService:
                     ):
                         raise ValidationError("O identificador da fixação já foi usado com outros dados.")
                     return self._to_dto(s, prior)
+
+                principal = principal_station_name(s)
+                if principal is not None:
+                    raise ValidationError(
+                        f"O preço é fixado em «{principal}», a estação principal. O preço fixado não é enviado às outras "
+                        "estações, e o mesmo produto poderia ser pago duas vezes. A liberação feita aqui aparece lá, em "
+                        f"Estoque → Custódia, depois da sincronização. Se «{principal}» se perdeu, um Administrador "
+                        "revoga o dispositivo dela em Sincronização."
+                    )
 
                 member = s.get(MemberModel, dto.member_id)
                 if member is None or member.deleted_at is not None:
@@ -201,16 +263,8 @@ class PriceFixationService:
                 # Se vinculado a uma autorização de custódia, impede fixar além da quantidade autorizada
                 auth = None
                 if dto.custody_authorization_id:
-                    auth = s.get(CustodyAuthorizationModel, dto.custody_authorization_id)
-                    if auth is None or auth.deleted_at is not None:
-                        raise EntityNotFoundError("Autorização de custódia não encontrada.")
-                    if auth.status != "ACTIVE":
-                        raise ValidationError("A autorização de custódia não está ativa.")
-                    if auth.member_id != member.id or auth.product_id != prod.id:
-                        raise ValidationError(
-                            "A autorização de custódia não pertence ao cooperado/produto da fixação."
-                        )
-                    self._refuse_date_before(dto.fixation_date, auth.authorization_date, "a liberação")
+                    auth = self._release_to_price(s, dto.custody_authorization_id, member.id, prod.id)
+                    self._refuse_date_before(dto.fixation_date, auth.released_on, "a liberação")
                     existing_fixed = sum(
                         (
                             Decimal(str(r.fixed_quantity)) for r in fixations_of_authorization(s, auth.id)
@@ -225,6 +279,21 @@ class PriceFixationService:
                             f"autorização ({format_quantity(rem, auth.unit)})."
                         )
                     unit = auth.unit
+                    released, priced = released_and_priced(s, member.id, prod.id, auth.id)
+                    if qty > released - priced:
+                        possible, _ = released_and_priced(s, member.id, prod.id, auth.id, in_doubt=True)
+                        raise ValidationError(
+                            f"Não é possível fixar {format_quantity(qty, unit)}: {member.name} tem "
+                            f"{format_quantity(released, unit)} de {prod.name} liberados, e "
+                            f"{format_quantity(priced, unit)} já têm preço. O preço de uma liberação que foi revogada e "
+                            "feita de novo continua valendo. Se ele está errado, cancele o título dele em Financeiro, na "
+                            "aba Títulos."
+                            + (
+                                " Outra estação liberou este produto para um nome que mais de um cooperado usa. Se essa "
+                                "liberação é dele, fixe o preço por ela."
+                                if possible > released else ""
+                            )
+                        )
 
                 # A liberação pode não citar a entrega: só o total do cooperado mostra que é a mesma mercadoria.
                 lots = ReceivingRepository(session=s).accepted_lots(member_id=member.id, product_id=prod.id)

@@ -569,11 +569,12 @@ class SpokeJoinExporter:
         gen_id = generation.generation_id
         # 25/12/2026: só a Sede repassa o que recebe. Os lançamentos de quem entrasse por um posto parariam
         # nele, sem aviso. O posto que revogou a Sede perdida não tem mais pareamento ativo com ela e pode.
+        # Sem a chave do canal (RECOVERY_REQUIRED) ele continua sendo um posto.
         hub_name = session.scalar(select(SyncPeerModel.device_name).join(
             SyncPairingModel, SyncPairingModel.peer_id == SyncPeerModel.peer_id,
         ).where(
             SyncPeerModel.role == SyncPeerRole.HUB.value, SyncPairingModel.sync_generation_id == gen_id,
-            SyncPairingModel.status == SyncPairingStatus.ACTIVE.value,
+            SyncPairingModel.status.in_((SyncPairingStatus.ACTIVE.value, SyncPairingStatus.RECOVERY_REQUIRED.value)),
         ).limit(1))
         if hub_name is not None:
             raise SyncCausalError(

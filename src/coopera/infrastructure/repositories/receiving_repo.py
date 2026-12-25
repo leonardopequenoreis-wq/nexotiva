@@ -9,14 +9,15 @@ from decimal import Decimal
 
 from sqlalchemy import select
 
-from coopera.domain.custody import CustodyLot, CustodyRelease, custody_key
+from coopera.domain.custody import CustodyLot, CustodyRelease, ReleaseElsewhere, custody_key
 from coopera.domain.stock_notes import OWNER_SEPARATOR, RELEASE_REFERENCE, REVOKE_REFERENCE
-from coopera.domain.value_objects import SyncConflictStatus, SyncOperation
+from coopera.domain.value_objects import PriceFixationStatus, SyncConflictStatus, SyncOperation
 from coopera.infrastructure.database.models import (
     CooperativeModel,
     CustodyAuthorizationModel,
     InventoryMovementModel,
     MemberModel,
+    PriceFixationModel,
     ProductionOriginModel,
     ReceivingModel,
     SyncConflictModel,
@@ -118,10 +119,26 @@ class ReceivingRepository(BaseRepository):
         O nome serve quando só um cooperado o usa (hoje ou em alguma entrega). ``in_doubt`` devolve as
         outras, em nome de ``member_id``: as que podem ser dele, porque o nome é de mais de um ou de ninguém.
         """
+        result = []
+        for release in self.releases_elsewhere(product_id=product_id):
+            owners = release.owners
+            if in_doubt:
+                if member_id is not None and len(owners) != 1 and (not owners or member_id in owners):
+                    result.append(CustodyRelease(custody_key(member_id, release.product_id, release.unit), release.quantity))
+            elif len(owners) == 1 and (member_id is None or member_id in owners):
+                key = custody_key(next(iter(owners)), release.product_id, release.unit)
+                result.append(CustodyRelease(key, release.quantity))
+        return result
+
+    def releases_elsewhere(self, *, product_id: str | None = None) -> list[ReleaseElsewhere]:
+        """Liberações de outras estações que ainda têm quantidade liberada, na ordem em que chegaram.
+
+        O preço fixado aqui numa delas diz de quem ela é: a pessoa já respondeu, mesmo que o nome se repita.
+        """
         movement, auth = InventoryMovementModel, CustodyAuthorizationModel
         stmt = select(
             movement.reference_id, movement.product_id, movement.unit, movement.quantity,
-            movement.reference_type, movement.notes,
+            movement.reference_type, movement.notes, movement.movement_date, movement.created_at,
         ).where(
             movement.deleted_at.is_(None),
             movement.custody_regime == "CUSTODY",
@@ -135,13 +152,13 @@ class ReceivingRepository(BaseRepository):
         if not rows:
             return []
         quantities: dict[tuple[str, str, str], Decimal] = {}
-        notes: dict[str, str] = {}
+        written: dict[str, tuple[str, date]] = {}
         for row in rows:
             released = row.reference_type == RELEASE_REFERENCE
             key = (row.reference_id, row.product_id, row.unit or "")
             quantities[key] = quantities.get(key, Decimal("0.000")) + (row.quantity if released else -row.quantity)
             if released:
-                notes[row.reference_id] = (row.notes or "").strip().casefold()
+                written[row.reference_id] = ((row.notes or "").strip(), row.movement_date or row.created_at.date())
         people: dict[str, set[str]] = {}
         for source in (
             select(MemberModel.id, MemberModel.name),
@@ -150,17 +167,23 @@ class ReceivingRepository(BaseRepository):
             for person, name in self.session.execute(source):
                 if name and name.strip():
                     people.setdefault(OWNER_SEPARATOR + name.strip().casefold(), set()).add(person)
+        price = PriceFixationModel
+        confirmed: dict[str, set[str]] = {}
+        for reference, person in self.session.execute(
+            select(price.custody_authorization_id, price.member_id).where(
+                price.custody_authorization_id.is_not(None), price.deleted_at.is_(None),
+                price.status == PriceFixationStatus.CONFIRMED.value,
+            )
+        ):
+            confirmed.setdefault(reference, set()).add(person)
         result = []
         for (reference, product, unit), quantity in quantities.items():
             if quantity <= 0:
                 continue
-            endings = [ending for ending in people if notes.get(reference, "").endswith(ending)]
-            owners = people[max(endings, key=len)] if endings else set()
-            if in_doubt:
-                if member_id is not None and len(owners) != 1 and (not owners or member_id in owners):
-                    result.append(CustodyRelease(custody_key(member_id, product, unit), quantity))
-            elif len(owners) == 1 and (member_id is None or member_id in owners):
-                result.append(CustodyRelease(custody_key(next(iter(owners)), product, unit), quantity))
+            notes, day = written[reference]
+            endings = [ending for ending in people if notes.casefold().endswith(ending)]
+            owners = frozenset(confirmed.get(reference) or (people[max(endings, key=len)] if endings else ()))
+            result.append(ReleaseElsewhere(reference, product, unit, quantity, day, notes, owners))
         return result
 
     def accepted_lots(

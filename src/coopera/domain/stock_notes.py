@@ -17,6 +17,8 @@ RELEASE_REFERENCE = "CUSTODY_AUTHORIZATION"
 REVOKE_REFERENCE = "CUSTODY_AUTHORIZATION_REVOKE"
 OWNER_SEPARATOR = " — "  # a observação da liberação termina com o nome do cooperado
 
+_RELEASE = re.compile(r"^Liberação comercial de custódia \((.*?)\) — (.+)$", re.DOTALL)
+
 DELIVERY_NOTE = "Entrega parcial da venda"
 RETURN_NOTE = "Devolução da venda"
 REJECTION_NOTE = "Retorno ao estoque de quantidade recusada na entrega"
@@ -25,6 +27,17 @@ REJECTION_NOTE = "Retorno ao estoque de quantidade recusada na entrega"
 # de entrega, devolução ou recusa termina com o que já se perdeu na venda. É um total que só cresce: chegando
 # fora de ordem, vale o maior. O texto que a pessoa digita fica antes, entre parênteses.
 _LOST = re.compile(r"(?:\)|^[^()]*) · perdido na venda até aqui: (\d+,\d{3}) \S+(?:, e (\d+,\d{3}) \S+ em outra estação)?$")
+
+
+def release_note(document: str, owner: str) -> str:
+    """Observação da saída da custódia: o documento e, no fim, o nome do cooperado."""
+    return f"Liberação comercial de custódia ({document}){OWNER_SEPARATOR}{owner}"
+
+
+def release_document_and_owner(notes: str) -> tuple[str, str]:
+    """Documento e nome escritos em :func:`release_note`, só para mostrar na tela."""
+    found = _RELEASE.match(notes)
+    return (found[1], found[2]) if found else ("", "")
 
 
 def lost_note(here: Decimal, elsewhere: Decimal, unit: str) -> str:
