@@ -41,6 +41,7 @@ from coopera.infrastructure.repositories.production_repo import ProductionReposi
 from coopera.infrastructure.repositories.sale_repo import SaleRepository
 from coopera.utils.formatting import (
     NO_CATEGORY_LABEL,
+    format_count,
     format_cpf,
     format_currency,
     format_date,
@@ -489,7 +490,7 @@ class ReportService:
             val_card_value = "Valor não informado"
             val_card_sub = (
                 f'<div style="font-size: 7.5pt; color: #64748B; margin-top: 2px;">'
-                f'({unvalued_count} registro{"s" if unvalued_count > 1 else ""} sem avaliação econômica)</div>'
+                f'({format_count(unvalued_count)} registro{"s" if unvalued_count > 1 else ""} sem avaliação econômica)</div>'
             )
         else:
             val_card_title = "VALOR ECONÔMICO CONHECIDO (PARCIAL)"
@@ -497,7 +498,7 @@ class ReportService:
             val_card_value = format_currency(known_total)
             val_card_sub = (
                 f'<div style="font-size: 7.5pt; color: #16472C; margin-top: 2px;">'
-                f'Valor econômico conhecido (parcial): {unvalued_count} registro{"s" if unvalued_count > 1 else ""} sem avaliação econômica</div>'
+                f'Valor econômico conhecido (parcial): {format_count(unvalued_count)} registro{"s" if unvalued_count > 1 else ""} sem avaliação econômica</div>'
             )
 
         summary_html = f"""
@@ -505,7 +506,7 @@ class ReportService:
             <tr>
                 <td width="33%" style="background-color: #E6F4EE; border-left: 4px solid #075E3B; padding: 10px;">
                     <div style="font-size: 8pt; color: #16472C; font-weight: bold;">TOTAL DE REGISTROS</div>
-                    <div style="font-size: 13pt; color: #10331F; font-weight: bold; margin-top: 4px;">{total_records} {plural(total_records, 'colheita', 'colheitas')}</div>
+                    <div style="font-size: 13pt; color: #10331F; font-weight: bold; margin-top: 4px;">{format_count(total_records)} {plural(total_records, 'colheita', 'colheitas')}</div>
                 </td>
                 <td width="33%" style="background-color: #E6F4EE; border-left: 4px solid #075E3B; padding: 10px;">
                     <div style="font-size: 8pt; color: #16472C; font-weight: bold;" data-title="{vol_card_data_title}">{vol_card_title}</div>
@@ -889,13 +890,13 @@ class ReportService:
             prod_value_display = "Não informado"
             prod_value_note = (
                 f'<div style="font-size: 7.5pt; color: #475569; margin-top: 2px;">'
-                f"{unvalued_count} {unvalued_label} sem avaliação</div>"
+                f"{format_count(unvalued_count)} {unvalued_label} sem avaliação</div>"
             )
         elif unvalued_count > 0:
             prod_value_display = format_currency(known_total)
             prod_value_note = (
                 f'<div style="font-size: 7.5pt; color: #16472C; margin-top: 2px;">'
-                f"Parcial ({unvalued_count} {unvalued_label} sem avaliação)</div>"
+                f"Parcial ({format_count(unvalued_count)} {unvalued_label} sem avaliação)</div>"
             )
         else:
             prod_value_display = format_currency(known_total)
@@ -925,7 +926,7 @@ class ReportService:
         <table width="100%" cellpadding="6" cellspacing="0" style="margin-bottom: 14px; font-family: sans-serif;">
             <tr>
                 <td width="25%" valign="top" style="background-color: #E6F4EE; border-left: 4px solid #075E3B; padding: 8px;">
-                    <div style="font-size: 7.5pt; color: #16472C; font-weight: bold;">COLHEITAS ({len(records)})</div>
+                    <div style="font-size: 7.5pt; color: #16472C; font-weight: bold;">COLHEITAS ({format_count(len(records))})</div>
                     <div style="font-size: 9.5pt; color: #10331F; font-weight: bold; margin-top: 4px; line-height: 1.3;">{volume_summary}</div>
                 </td>
                 <td width="25%" valign="top" style="background-color: #E6F4EE; border-left: 4px solid #075E3B; padding: 8px;">
@@ -1043,7 +1044,7 @@ class ReportService:
             )
             unlinked_note_html = f"""
             <div style="margin-top: 10px; padding: 8px 10px; background-color: #F8FAFC; border-left: 3px solid #64748B; font-family: sans-serif; font-size: 8.5pt; color: #334155;">
-                <b>Nota sobre lançamentos sem vínculo:</b> {verb} {unlinked_count} {tx_noun} no período sem cooperado vinculado (movimentos próprios da cooperativa ou lançamentos sem vínculo). Caso algum repasse ou entrada deste cooperado não conste acima, vincule-o na tela Financeiro e emita o extrato novamente.
+                <b>Nota sobre lançamentos sem vínculo:</b> {verb} {format_count(unlinked_count)} {tx_noun} no período sem cooperado vinculado (movimentos próprios da cooperativa ou lançamentos sem vínculo). Caso algum repasse ou entrada deste cooperado não conste acima, vincule-o na tela Financeiro e emita o extrato novamente.
             </div>
             """
 
@@ -1631,7 +1632,7 @@ class ReportService:
                 <td style="padding: 5px 3px; border-bottom: 1px solid #E2E8F0; font-size: 7.5pt; font-weight: bold;">{html.escape(item.policy_name, quote=True)}</td>
                 <td style="padding: 5px 3px; border-bottom: 1px solid #E2E8F0; font-size: 7.5pt;">{mod_str}</td>
                 <td align="right" style="padding: 5px 3px; border-bottom: 1px solid #E2E8F0; font-size: 7.5pt;">{rate_str}</td>
-                <td align="right" style="padding: 5px 3px; border-bottom: 1px solid #E2E8F0; font-size: 7.5pt;">{item.assessments_count}</td>
+                <td align="right" style="padding: 5px 3px; border-bottom: 1px solid #E2E8F0; font-size: 7.5pt;">{format_count(item.assessments_count)}</td>
                 <td align="right" style="padding: 5px 3px; border-bottom: 1px solid #E2E8F0; font-size: 7.5pt;">{format_currency(item.total_base_amount)}</td>
                 <td align="right" style="padding: 5px 3px; border-bottom: 1px solid #E2E8F0; font-size: 7.5pt; font-weight: bold; color: #075E3B;">{format_currency(item.total_collected_amount)}</td>
                 <td align="right" style="padding: 5px 3px; border-bottom: 1px solid #E2E8F0; font-size: 7.5pt;">{format_currency(item.total_pending_amount)}</td>
@@ -1649,7 +1650,7 @@ class ReportService:
             exp_rows += f"""
             <tr>
                 <td style="padding: 5px; border-bottom: 1px solid #E2E8F0; font-size: 8.5pt; font-weight: bold;">{html.escape(cat.category_name, quote=True)}</td>
-                <td align="right" style="padding: 5px; border-bottom: 1px solid #E2E8F0; font-size: 8.5pt;">{cat.transactions_count}</td>
+                <td align="right" style="padding: 5px; border-bottom: 1px solid #E2E8F0; font-size: 8.5pt;">{format_count(cat.transactions_count)}</td>
                 <td align="right" style="padding: 5px; border-bottom: 1px solid #E2E8F0; font-size: 8.5pt; font-weight: bold; color: #991B1B;">{format_currency(cat.total_amount)}</td>
             </tr>
             """

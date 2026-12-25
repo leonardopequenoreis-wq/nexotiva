@@ -30,6 +30,7 @@ from coopera.domain.exceptions import ValidationError
 from coopera.domain.value_objects import Permission
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
 from coopera.utils.atomic_io import replace_export_file, safe_create_temp_file
+from coopera.utils.formatting import format_count
 
 MAX_AUDIT_EXPORT_ROWS = 10_000
 
@@ -135,7 +136,7 @@ class AuditService:
         total = self.count_logs(base)
         if total > MAX_AUDIT_EXPORT_ROWS:
             raise ValidationError(
-                f"A consulta encontrou {total} registros, acima do limite de {MAX_AUDIT_EXPORT_ROWS} por exportação. "
+                f"A consulta encontrou {format_count(total)} registros, acima do limite de {format_count(MAX_AUDIT_EXPORT_ROWS)} por exportação. "
                 "Restrinja o período ou os filtros antes de exportar."
             )
         export_filter = AuditLogFilterDTO(

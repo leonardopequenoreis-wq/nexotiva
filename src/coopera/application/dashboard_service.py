@@ -49,7 +49,7 @@ from coopera.infrastructure.repositories.member_repo import MemberRepository
 from coopera.infrastructure.repositories.product_repo import ProductRepository
 from coopera.infrastructure.repositories.production_repo import ProductionRepository
 from coopera.infrastructure.repositories.sale_repo import SaleRepository
-from coopera.utils.formatting import format_currency, plural
+from coopera.utils.formatting import format_count, format_currency, plural
 
 OVERDUE_DAYS_THRESHOLD = 30
 
@@ -266,7 +266,7 @@ class DashboardService:
                             code="OVERDUE_TITLES",
                             severity="danger",
                             message=(
-                                f"Títulos vencidos: {n} {plural(n, 'título', 'títulos')} em aberto "
+                                f"Títulos vencidos: {format_count(n)} {plural(n, 'título', 'títulos')} em aberto "
                                 f"totalizando {format_currency(total_open)}."
                             ),
                             action_label="Abrir Títulos",
@@ -291,7 +291,7 @@ class DashboardService:
                             code="PENDING_RECEIVINGS",
                             severity="warning",
                             message=(
-                                f"Recebimentos: {n} {plural(n, 'entrega pendente', 'entregas pendentes')} "
+                                f"Recebimentos: {format_count(n)} {plural(n, 'entrega pendente', 'entregas pendentes')} "
                                 "de conferência."
                             ),
                             action_label="Recebimentos",
@@ -317,7 +317,7 @@ class DashboardService:
                             code="CUSTODY_STOCK_AVAILABLE",
                             severity="info",
                             message=(
-                                f"Custódia: {custody_products} "
+                                f"Custódia: {format_count(custody_products)} "
                                 f"{plural(custody_products, 'produto com saldo', 'produtos com saldo')} "
                                 "em custódia bloqueado para venda."
                             ),
@@ -347,7 +347,7 @@ class DashboardService:
                             code="EXPIRING_RESERVATIONS",
                             severity="warning",
                             message=(
-                                f"Reservas: {n} {plural(n, 'reserva vence', 'reservas vencem')} "
+                                f"Reservas: {format_count(n)} {plural(n, 'reserva vence', 'reservas vencem')} "
                                 "em até 7 dias."
                             ),
                             action_label="Ver Reservas",
@@ -382,7 +382,7 @@ class DashboardService:
                             code="DOCUMENT_ALERTS",
                             severity="warning",
                             message=(
-                                f"Documentos: {n} {plural(n, 'pendência ou vencimento', 'pendências ou vencimentos')} "
+                                f"Documentos: {format_count(n)} {plural(n, 'pendência ou vencimento', 'pendências ou vencimentos')} "
                                 "nos próximos 30 dias."
                             ),
                             action_label="Documentos",
@@ -408,7 +408,7 @@ class DashboardService:
                             code="UNRECONCILED_BANK_ENTRIES",
                             severity="info",
                             message=(
-                                f"Conciliação bancária: {n} "
+                                f"Conciliação bancária: {format_count(n)} "
                                 f"{plural(n, 'lançamento pendente', 'lançamentos pendentes')} de conferência."
                             ),
                             action_label="Conciliação",
@@ -436,7 +436,7 @@ class DashboardService:
                             code="UPCOMING_CONTRACT_DEADLINES",
                             severity="warning",
                             message=(
-                                f"Contratos: {n} {plural(n, 'contrato vence', 'contratos vencem')} "
+                                f"Contratos: {format_count(n)} {plural(n, 'contrato vence', 'contratos vencem')} "
                                 "em até 15 dias."
                             ),
                             action_label="Contratos",
@@ -463,7 +463,7 @@ class DashboardService:
                             code="UPCOMING_COLLECTIONS",
                             severity="info",
                             message=(
-                                f"Logística: {n} {plural(n, 'coleta/expedição agendada', 'coletas/expedições agendadas')} "
+                                f"Logística: {format_count(n)} {plural(n, 'coleta/expedição agendada', 'coletas/expedições agendadas')} "
                                 "para os próximos 7 dias."
                             ),
                             action_label="Coletas",
