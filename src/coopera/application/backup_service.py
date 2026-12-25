@@ -208,16 +208,17 @@ def _copies_of_this_database() -> set[str]:
     """
     try:
         with get_session_factory()() as session:  # fechada aqui: aberta, atrasaria a troca do banco na restauração
-            audit = AuditRepository(session=session)
-            copies = audit.details_of("DatabaseBackup", (AuditAction.BACKUP_CREATED, AuditAction.BACKUP_RESTORED))
-            joins = audit.details_of(SPOKE_JOIN_AUDIT_ENTITY)
+            records = AuditRepository(session=session).details_of(("DatabaseBackup", SPOKE_JOIN_AUDIT_ENTITY))
     except SQLAlchemyError:
         logger.exception("Não foi possível ler o registro das cópias de segurança.")
         return set()
-    joined = max((moment for moment, record in joins if record.get("event") == "JOIN_PACKAGE_ACCEPTED"), default=None)
+    joined = max(
+        (log.timestamp for log, details in records if details.get("event") == "JOIN_PACKAGE_ACCEPTED"), default=None
+    )
     return {
-        str(record["sha256"]).lower() for moment, record in copies
-        if record.get("sha256") and (joined is None or moment > joined)
+        str(details["sha256"]).lower() for log, details in records
+        if log.action in (AuditAction.BACKUP_CREATED, AuditAction.BACKUP_RESTORED)
+        and details.get("sha256") and (joined is None or log.timestamp > joined)
     }
 
 
