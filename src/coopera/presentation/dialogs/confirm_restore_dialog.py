@@ -155,7 +155,6 @@ class ConfirmRestoreDialog(QDialog):
         self.lbl_consult_mode: QLabel | None = None
         if consult_mode is not None:
             self.lbl_consult_mode = QLabel(consult_mode_text(consult_mode))
-            self.lbl_consult_mode.setAccessibleName("Como a base fica depois da restauração")
             self.lbl_consult_mode.setStyleSheet(
                 "font-size: 12px; color: #78350F; background: transparent; border: none;"
             )

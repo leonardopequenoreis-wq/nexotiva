@@ -113,7 +113,7 @@ def test_the_rejected_report_typed_on_the_screen_blocks_release_and_price(db_ses
     with pytest.raises(ValidationError, match=r"reprovado .*a fixação de preço está bloqueada"):
         _price(svcs, member, product, 10, receiving_id=receipt)
     panel = _panel(svcs)
-    assert panel.table.item(0, 2).text() == "Produtora A06 · 01/12/2026"
+    assert panel.table.item(0, 2).text() == "Produtora A06 — 01/12/2026"
     assert panel.table.item(0, 7).text() == "Reprovado"
     panel.table.selectRow(0)
     assert not panel.btn_reject.isEnabled()

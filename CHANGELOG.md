@@ -4,7 +4,7 @@ Este arquivo resume, para quem usa o Nexotiva, o que muda em cada versão e o qu
 
 ## [Não lançado]
 
-- Melhoria: cooperados com o mesmo nome não se confundem mais. Listas e escolhas mostram nome, comunidade e código interno e, se ainda assim ficarem iguais, uma parte do CPF (para quem pode vê-lo) ou uma referência. Vale para liberação, origem da venda, laudos, entregas, contratos, documentos, coleta, títulos e caixa. A janela da baixa mostra quem recebe.
+- Melhoria: cooperados com o mesmo nome não se confundem mais. Listas e escolhas mostram nome, comunidade e código interno e, se ainda assim ficarem iguais, uma parte do CPF (para quem pode vê-lo) ou uma referência. Vale para liberação, origem da venda, laudos, entregas, contratos, documentos, coleta, títulos e caixa. A janela da baixa mostra quem recebe. Quando a coluna é estreita, o corte tira parte do nome e mantém o que separa as pessoas.
 - Mudança: o recebimento e a liberação de custódia novos não trazem mais o primeiro cooperado da lista já escolhido. É preciso selecionar a pessoa.
 - Melhoria: ao cadastrar um cooperado com nome que já existe, a tela mostra quem já está cadastrado e pergunta se é outra pessoa.
 - Melhoria: antes de restaurar, a tela avisa se a cópia escolhida deixará a base em modo de consulta. Nesse modo, uma faixa no alto do programa diz o próximo passo, o botão e a estação, e ficam apagadas as ações que a base recusaria. Antes, a pessoa só descobria ao tentar gravar.
