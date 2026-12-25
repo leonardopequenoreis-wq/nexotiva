@@ -16,7 +16,6 @@ import logging
 import os
 import shutil
 import sqlite3
-import tempfile
 import time
 import uuid
 from dataclasses import dataclass
@@ -26,6 +25,7 @@ from typing import Any
 
 from coopera.application.backup_encryption_service import BackupEncryptionService
 from coopera.application.backup_service import expected_quarantine_digests, place_quarantine_copies
+from coopera.application.backup_workspace import work_folder
 from coopera.application.dtos import RestoreAccountsDTO, RestoreResultDTO, format_backup_datetime
 from coopera.application.session_context import SessionContext
 from coopera.application.sync.keystore import KeyStoreUnavailableError, get_default_channel_keystore
@@ -251,7 +251,7 @@ class RestoreCoordinator:
         receber ``recovery_phrase``.
         """
         SessionContext.require_any_permission(Permission.BACKUP_CREATE, Permission.BACKUP_RESTORE)
-        with tempfile.TemporaryDirectory(prefix="coopera_insp_") as tmp_dir:
+        with work_folder("coopera_insp_") as tmp_dir:
             private_archive = Path(tmp_dir) / "package.coopera-backup"
             archive_sha256 = self._copy_archive_bounded_and_hash(Path(backup_path), private_archive)
             package, _phrase_key = self._open_private_package(private_archive, Path(tmp_dir), recovery_phrase)
@@ -371,7 +371,7 @@ class RestoreCoordinator:
         # -------------------------------------------------------------
         # FASE 1: Cópia Privada, Inspeção e Staging no Mesmo Filesystem
         # -------------------------------------------------------------
-        with tempfile.TemporaryDirectory(prefix="coopera_rst_") as tmp_dir:
+        with work_folder("coopera_rst_") as tmp_dir:
             # Cópia privada única com limite defensivo e SHA-256 em streaming (elimina TOCTOU e DoS)
             private_archive = Path(tmp_dir) / "package.coopera-backup"
             actual_archive_sha256 = self._copy_archive_bounded_and_hash(backup_file, private_archive)

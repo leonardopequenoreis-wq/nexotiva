@@ -18,12 +18,12 @@ import hashlib
 import hmac
 import secrets
 import sys
-import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from coopera.application.backup_workspace import work_folder
 from coopera.application.dtos import BackupEncryptionStatusDTO
 from coopera.application.session_context import SessionContext
 from coopera.application.sync.keystore import (
@@ -260,8 +260,8 @@ class BackupEncryptionService:
 
     @staticmethod
     def _prove_phrase_opens(key: RecoveryKey, typed_again: str) -> None:
-        with tempfile.TemporaryDirectory(prefix="coopera_enc_") as folder:
-            sample, sealed, opened = (Path(folder) / name for name in ("amostra", "cifrada", "aberta"))
+        with work_folder("coopera_enc_") as folder:
+            sample, sealed, opened = (folder / name for name in ("amostra", "cifrada", "aberta"))
             sample.write_bytes(secrets.token_bytes(64))
             encrypt_file(sample, sealed, key)
             decrypt_file(sealed, opened, recovery_key_from_phrase(typed_again, read_encrypted_header(sealed)))
