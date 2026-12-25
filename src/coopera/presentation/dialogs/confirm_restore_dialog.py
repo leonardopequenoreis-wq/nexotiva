@@ -34,7 +34,7 @@ from coopera.presentation.components.responsive_layout import (
     install_responsive_dialog_fit,
 )
 from coopera.presentation.styles.palette import palette
-from coopera.utils.formatting import plural
+from coopera.utils.formatting import format_count, plural
 
 
 def accounts_text(users: int | None, admins: int | None) -> str:
@@ -203,11 +203,11 @@ class ConfirmRestoreDialog(QDialog):
             ("Data da Cópia", format_backup_datetime(metadata.get("created_at_local"))),
             ("Cooperativa de Origem", coop_info.get("trade_name") or "Não identificada"),
             ("Versão do Nexotiva", version_text),
-            ("Cooperados", f"{members_count} {plural(members_count, 'cadastro', 'cadastros')}"),
+            ("Cooperados", f"{format_count(members_count)} {plural(members_count, 'cadastro', 'cadastros')}"),
             (
                 "Produção e Vendas",
-                (f"{prod_count} {plural(prod_count, 'colheita', 'colheitas')} | "
-                f"{sales_count} {plural(sales_count, 'venda', 'vendas')}"),
+                (f"{format_count(prod_count)} {plural(prod_count, 'colheita', 'colheitas')} | "
+                f"{format_count(sales_count)} {plural(sales_count, 'venda', 'vendas')}"),
             ),
             ("Origem da Cópia", origin_label),
         ]

@@ -74,7 +74,7 @@ from coopera.presentation.styles.palette import palette
 from coopera.presentation.views.bank_reconciliation_panel import BankReconciliationPanel
 from coopera.presentation.views.contribution_panel import ContributionPolicyPanel
 from coopera.presentation.views.titles_panel import TitlesPanel
-from coopera.utils.formatting import NO_CATEGORY_LABEL, plural
+from coopera.utils.formatting import NO_CATEGORY_LABEL, format_count, plural
 from coopera.utils.validators import parse_decimal
 
 
@@ -384,7 +384,7 @@ class FinanceView(QWidget):
         ])
         configure_responsive_table(
             self.table,
-            {0: 80, 1: 58, 2: 140, 3: 110, 4: 150, 5: 120},
+            {0: 80, 1: 58, 2: 140, 3: 210, 4: 150, 5: 120},
             fit_content_cols=(0, 1, 5),
             stretch_col=2,
         )
@@ -597,7 +597,7 @@ class FinanceView(QWidget):
         finalize_table_display(self.table)
         n = len(self.current_transactions)
         self.status_bar.setText(
-            f"{n} {plural(n, 'lançamento encontrado', 'lançamentos encontrados')} no período."
+            f"{format_count(n)} {plural(n, 'lançamento encontrado', 'lançamentos encontrados')} no período."
         )
 
     def open_new_transaction_dialog(self) -> None:

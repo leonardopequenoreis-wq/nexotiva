@@ -39,7 +39,7 @@ from coopera.presentation.components.action_state import guard_consult_mode
 from coopera.presentation.components.responsive_layout import make_dialog_scrollable
 from coopera.presentation.components.screen_feedback import NOT_SAVED, plain_reason, report_failure
 from coopera.presentation.styles.palette import palette
-from coopera.utils.formatting import plural
+from coopera.utils.formatting import format_count, plural
 
 logger = logging.getLogger(__name__)
 
@@ -249,7 +249,7 @@ class CooperativeSettingsDialog(QDialog):
                 QMessageBox.information(
                     self,
                     "Modelo de Catálogo",
-                    f"Todos os {existing} {plural(existing, 'produto', 'produtos')} do modelo '{label}' "
+                    f"Todos os {format_count(existing)} {plural(existing, 'produto', 'produtos')} do modelo '{label}' "
                     "já estão cadastrados na cooperativa.\n\n"
                     "Nenhum produto será acrescentado e os cadastros atuais permanecem sem alteração.",
                 )
@@ -258,9 +258,9 @@ class CooperativeSettingsDialog(QDialog):
             if existing > 0:
                 confirm_text = (
                     f"Deseja aplicar o modelo '{label}'?\n\n"
-                    f"Serão acrescentados {to_create} {plural(to_create, 'produto novo', 'produtos novos')} "
+                    f"Serão acrescentados {format_count(to_create)} {plural(to_create, 'produto novo', 'produtos novos')} "
                     "ao catálogo.\n"
-                    f"{existing} {plural(existing, 'produto já cadastrado', 'produtos já cadastrados')} "
+                    f"{format_count(existing)} {plural(existing, 'produto já cadastrado', 'produtos já cadastrados')} "
                     f"com o mesmo nome (inclusive inativos) "
                     f"{plural(existing, 'será mantido', 'serão mantidos')} sem alteração e sem duplicar, "
                     "assim como os demais produtos da cooperativa."
@@ -268,7 +268,7 @@ class CooperativeSettingsDialog(QDialog):
             else:
                 confirm_text = (
                     f"Deseja aplicar o modelo '{label}'?\n\n"
-                    f"Serão acrescentados {to_create} {plural(to_create, 'produto novo', 'produtos novos')} "
+                    f"Serão acrescentados {format_count(to_create)} {plural(to_create, 'produto novo', 'produtos novos')} "
                     "ao catálogo.\n"
                     "Os produtos já cadastrados na cooperativa não serão alterados nem apagados."
                 )

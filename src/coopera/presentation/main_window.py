@@ -4,8 +4,9 @@
 """Janela principal da aplicação COOPERA (PySide6) com suporte pleno a RBAC e auditoria."""
 
 import logging
+from datetime import date
 
-from PySide6.QtCore import QCoreApplication, QSize, QThread, QTimer
+from PySide6.QtCore import QCoreApplication, QDate, QSize, QThread, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QHBoxLayout,
@@ -158,6 +159,7 @@ class MainWindow(QMainWindow):
         self.header.cooperative_settings_requested.connect(self.open_cooperative_settings)
         self.header.sidebar_toggle_requested.connect(self.toggle_sidebar)
         self.header.logout_requested.connect(self._handle_logout)
+        self.header.day_changed.connect(self._extend_periods_to_today)
         self.sidebar.collapsed_changed.connect(self.header.set_sidebar_collapsed)
         content_box.addWidget(self.header)
 
@@ -616,6 +618,15 @@ class MainWindow(QMainWindow):
             return False
         QMessageBox.information(self, "Modo de consulta", CONSULT_MODE_REASON.replace("\n", " "))
         return True
+
+    def _extend_periods_to_today(self, before: date, today: date) -> None:
+        """Um período que ia até "hoje" continua indo até hoje depois da meia-noite.
+
+        Sem isto, a Auditoria e a Análise Gerencial deixavam de fora, sem avisar, o que foi lançado no dia novo.
+        """
+        for field in (self.view_audit.date_to, self.view_management.end):
+            if field.date() == QDate(before.year, before.month, before.day):
+                field.setDate(QDate(today.year, today.month, today.day))
 
     def _on_navigate(self, key: str) -> None:
         """Trata a troca de páginas via menu lateral."""

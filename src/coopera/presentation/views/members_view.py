@@ -43,7 +43,7 @@ from coopera.presentation.components.wrapping_bar import WrappingBar
 from coopera.presentation.dialogs.member_account_dialog import MemberAccountDialog
 from coopera.presentation.dialogs.member_dialog import MemberDialog
 from coopera.presentation.styles.palette import palette
-from coopera.utils.formatting import plural
+from coopera.utils.formatting import format_count, plural
 
 logger = logging.getLogger(__name__)
 
@@ -270,8 +270,8 @@ class MembersView(QWidget):
             self.status_bar.setText("Nenhum cooperado cadastrado ainda.")
         else:
             self.status_bar.setText(
-                f"Exibindo {total} {plural(total, 'cooperado', 'cooperados')} "
-                f"({active_count} {plural(active_count, 'ativo', 'ativos')})."
+                f"Exibindo {format_count(total)} {plural(total, 'cooperado', 'cooperados')} "
+                f"({format_count(active_count)} {plural(active_count, 'ativo', 'ativos')})."
             )
         self._update_buttons_state()
 

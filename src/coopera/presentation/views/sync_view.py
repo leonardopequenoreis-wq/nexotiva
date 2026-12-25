@@ -118,7 +118,7 @@ from coopera.presentation.components.table_utils import (
     finalize_table_display,
 )
 from coopera.presentation.styles.palette import palette
-from coopera.utils.formatting import distinct_labels, format_cpf, plural
+from coopera.utils.formatting import distinct_labels, format_count, format_cpf, plural
 
 logger = logging.getLogger(__name__)
 
@@ -423,16 +423,16 @@ def retry_result_text(summaries: Sequence, still_waiting: int | None) -> str:
     applied = sum(s.applied_count for s in summaries)
     rejected = sum(s.rejected_count for s in summaries)
     conflicts = sum(s.conflict_count for s in summaries)
-    lines = [f"{applied} {plural(applied, 'alteração aplicada', 'alterações aplicadas')}."]
+    lines = [f"{format_count(applied)} {plural(applied, 'alteração aplicada', 'alterações aplicadas')}."]
     if rejected:
         lines.append(
-            f"{rejected} {plural(rejected, 'alteração recusada', 'alterações recusadas')} "
+            f"{format_count(rejected)} {plural(rejected, 'alteração recusada', 'alterações recusadas')} "
             "por dado inválido ou por não ser sincronizada entre estações. "
             f"{plural(rejected, 'Ela fica registrada', 'Elas ficam registradas')} na trilha de auditoria."
         )
     if conflicts:
         lines.append(
-            f"{conflicts} {plural(conflicts, 'conflito aberto', 'conflitos abertos')}: "
+            f"{format_count(conflicts)} {plural(conflicts, 'conflito aberto', 'conflitos abertos')}: "
             "veja a lista de conflitos para decidir."
         )
     reasons = list(dict.fromkeys(
@@ -445,7 +445,7 @@ def retry_result_text(summaries: Sequence, still_waiting: int | None) -> str:
         lines.append("Não foi possível conferir quantas alterações continuam aguardando.")
     else:
         lines.append(
-            f"{still_waiting} {plural(still_waiting, 'alteração continua', 'alterações continuam')} "
+            f"{format_count(still_waiting)} {plural(still_waiting, 'alteração continua', 'alterações continuam')} "
             "aguardando na caixa de entrada."
         )
     return "\n".join(lines)
@@ -1256,7 +1256,7 @@ class SyncView(QWidget):
         self.lbl_conflicts_status.setText(
             "Nenhum conflito em aberto."
             if conflict_count == 0
-            else f"{conflict_count} {plural(conflict_count, 'conflito em aberto', 'conflitos em aberto')}."
+            else f"{format_count(conflict_count)} {plural(conflict_count, 'conflito em aberto', 'conflitos em aberto')}."
         )
 
         self.txt_local_payload.clear()
@@ -1667,7 +1667,7 @@ class SyncView(QWidget):
                 f"{_entity_text(d.entity_type)} ({d.entity_id[:8]})" for d in discarded
             )
             text = (
-                f"{count} {plural(count, 'pendência descartada', 'pendências descartadas')}: {kinds}. "
+                f"{format_count(count)} {plural(count, 'pendência descartada', 'pendências descartadas')}: {kinds}. "
                 "Ficam registradas na trilha de auditoria."
             )
             if discarded and not discarded[-1].resumed:
@@ -2128,7 +2128,7 @@ class SyncView(QWidget):
         if not count:
             return ""
         return (
-            f"\n\n{count} {plural(count, 'registro passou', 'registros passaram')} a mostrar a versão que ficou "
+            f"\n\n{format_count(count)} {plural(count, 'registro passou', 'registros passaram')} a mostrar a versão que ficou "
             "valendo na estação principal, que já tinha recebido as mudanças feitas aqui. A “Auditoria” mostra "
             f"{plural(count, 'qual foi', 'quais foram')}."
         )
@@ -2143,7 +2143,7 @@ class SyncView(QWidget):
         more = f" e mais {rest}" if rest else ""
         total = len(refused)
         return (
-            f"\n\nAviso: a Sede não aceitou {total} {plural(total, 'lançamento', 'lançamentos')} de outras estações, "
+            f"\n\nAviso: a Sede não aceitou {format_count(total)} {plural(total, 'lançamento', 'lançamentos')} de outras estações, "
             f"{plural(total, 'que também não entrou', 'que também não entraram')} aqui: {', '.join(shown)}{more}. "
             "Confira com a Sede se é preciso lançar de novo."
         )
@@ -2153,7 +2153,7 @@ class SyncView(QWidget):
         """O que veio de outras estações e o que ficou de fora do pacote (R19 e R20)."""
         notes = ""
         if relayed:
-            notes += f"\n{relayed} {plural(relayed, 'veio de outra estação', 'vieram de outras estações')}."
+            notes += f"\n{format_count(relayed)} {plural(relayed, 'veio de outra estação', 'vieram de outras estações')}."
         if remaining:
             left = plural(remaining, "Falta 1 lançamento", f"Faltam {remaining} lançamentos")
             notes += (
@@ -2197,7 +2197,7 @@ class SyncView(QWidget):
                 "Pacote Exportado",
                 f"Pacote autenticado salvo com sucesso.\n\n"
                 f"{file_location_text(res.package_path)}\n\n"
-                f"{res.events_count} {plural(res.events_count, 'lançamento incluído', 'lançamentos incluídos')}."
+                f"{format_count(res.events_count)} {plural(res.events_count, 'lançamento incluído', 'lançamentos incluídos')}."
                 f"{self._export_notes(res.relayed_count, res.remaining_count)}",
             )
         except Exception as exc:
@@ -2939,7 +2939,7 @@ class SyncView(QWidget):
                 + (f" até o lançamento nº {res.events_count}" if res.events_count else "")
                 + ".\n\n"
                 + (
-                    f"Ainda há {res.remaining_count} {plural(res.remaining_count, 'lançamento', 'lançamentos')} "
+                    f"Ainda há {format_count(res.remaining_count)} {plural(res.remaining_count, 'lançamento', 'lançamentos')} "
                     "para enviar: exporte outro pacote.\n\n"
                     if res.remaining_count
                     else ""

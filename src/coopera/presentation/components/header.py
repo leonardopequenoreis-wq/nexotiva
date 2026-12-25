@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtCore import QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QFontMetrics, QPainter
 from PySide6.QtWidgets import (
     QFrame,
@@ -87,6 +87,7 @@ class Header(QFrame):
     cooperative_settings_requested = Signal()
     sidebar_toggle_requested = Signal()
     logout_requested = Signal()
+    day_changed = Signal(date, date)  # dia anterior, dia novo
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -238,8 +239,7 @@ class Header(QFrame):
         self.compact_session_box.setVisible(False)
         coop_row.addWidget(self.compact_session_box)
 
-        today_str = format_date(date.today())
-        self.date_label = QLabel(f"Data: {today_str} • Local")
+        self.date_label = QLabel()
         self.date_label.setStyleSheet(
             f"font-size: 12px; color: {c.text_muted}; background: transparent;"
         )
@@ -250,6 +250,22 @@ class Header(QFrame):
         layout.addWidget(right_container, 0)
 
         self.set_sidebar_collapsed(False)
+        self._day: date | None = None
+        self.refresh_day()
+        self._day_timer = QTimer(self)
+        self._day_timer.setInterval(60_000)
+        self._day_timer.timeout.connect(self.refresh_day)
+        self._day_timer.start()
+
+    def refresh_day(self) -> None:
+        """Mostra a data de hoje e avisa as telas quando o dia vira com o programa aberto (25/12/2026)."""
+        today, before = date.today(), self._day
+        if today == before:
+            return
+        self._day = today
+        self.date_label.setText(f"Data: {format_date(today)} • Local")
+        if before is not None:
+            self.day_changed.emit(before, today)
 
     def _sync_compact_session_visibility(self) -> None:
         show_compact = self._sidebar_collapsed and bool(self._operator_name)
@@ -281,6 +297,7 @@ class Header(QFrame):
 
     def set_title(self, title: str, subtitle: str = "") -> None:
         """Atualiza dinamicamente o título do cabeçalho."""
+        self.refresh_day()
         self.title_label.setText(title)
         self.sub_label.setText(subtitle)
 

@@ -51,7 +51,7 @@ from coopera.presentation.components.table_utils import (
 )
 from coopera.presentation.components.wrapping_bar import WrappingBar
 from coopera.presentation.styles.palette import palette
-from coopera.utils.formatting import format_currency, format_date, plural
+from coopera.utils.formatting import format_count, format_currency, format_date, plural
 
 _STATUS_LABELS = code_labels.BANK_RECONCILIATION_STATUS_LABELS
 
@@ -435,7 +435,7 @@ class BankReconciliationPanel(QWidget):
             if self.empty_state.action_button is not None:
                 self.empty_state.action_button.setVisible(can_write and not filtered_out)
         self.status_label.setText(
-            f"{n} {plural(n, 'lançamento exibido', 'lançamentos exibidos')} na conciliação."
+            f"{format_count(n)} {plural(n, 'lançamento exibido', 'lançamentos exibidos')} na conciliação."
         )
         self._update_buttons()
 

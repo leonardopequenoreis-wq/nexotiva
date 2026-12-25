@@ -75,7 +75,7 @@ from coopera.presentation.components.table_utils import (
     finalize_table_display,
 )
 from coopera.presentation.styles.palette import palette
-from coopera.utils.formatting import format_currency, format_quantity, plural
+from coopera.utils.formatting import format_count, format_currency, format_quantity, plural
 from coopera.utils.validators import parse_decimal, parse_quantity
 
 logger = logging.getLogger(__name__)
@@ -956,7 +956,7 @@ class CommercialOperationsPanel(QWidget):
             privacy_note = "vendas particulares ocultas por padrão."
         n = len(self.current_operations)
         self.status_bar.setText(
-            f"{n} {plural(n, 'operação', 'operações')} — {privacy_note}"
+            f"{format_count(n)} {plural(n, 'operação', 'operações')} — {privacy_note}"
         )
         self._update_selection_buttons()
 

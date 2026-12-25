@@ -39,7 +39,7 @@ from coopera.presentation.components.table_utils import (
 from coopera.presentation.dialogs.reset_password_dialog import ResetPasswordDialog
 from coopera.presentation.dialogs.user_form_dialog import UserFormDialog
 from coopera.presentation.styles.palette import palette
-from coopera.utils.formatting import plural
+from coopera.utils.formatting import format_count, plural
 
 
 class UsersView(QWidget):
@@ -234,12 +234,12 @@ class UsersView(QWidget):
             self.lbl_count.setText("Nenhum operador encontrado para essa busca.")
         elif filtered:
             self.lbl_count.setText(
-                f"{len(users)} {plural(len(users), 'operador encontrado', 'operadores encontrados')} "
-                f"(de {len(self.current_users)} {plural(len(self.current_users), 'cadastrado', 'cadastrados')})"
+                f"{format_count(len(users))} {plural(len(users), 'operador encontrado', 'operadores encontrados')} "
+                f"(de {format_count(len(self.current_users))} {plural(len(self.current_users), 'cadastrado', 'cadastrados')})"
             )
         else:
             self.lbl_count.setText(
-                f"{len(users)} {plural(len(users), 'operador cadastrado', 'operadores cadastrados')}"
+                f"{format_count(len(users))} {plural(len(users), 'operador cadastrado', 'operadores cadastrados')}"
             )
         self._update_action_buttons()
 
@@ -343,6 +343,7 @@ class UsersView(QWidget):
             f"Confirmar {action_name.capitalize()}",
             f"Deseja realmente {action_name} o operador '{user.username}'?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
         )
         if resp != QMessageBox.StandardButton.Yes:
             return

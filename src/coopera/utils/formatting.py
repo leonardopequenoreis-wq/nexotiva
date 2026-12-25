@@ -89,6 +89,11 @@ def format_quantity(value: Decimal | int, unit: str | None = None) -> str:
     return f"{text} {unit}" if unit else text
 
 
+def format_count(count: int) -> str:
+    """Contagem com ponto nos milhares ("9.114"), como os valores em dinheiro."""
+    return f"{count:,}".replace(",", ".")
+
+
 def plural(count: int, singular: str, plural_form: str) -> str:
     """Forma que concorda com ``count``: só 1 (ou -1) fica no singular; zero vai no plural ("0 registros").
 

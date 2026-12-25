@@ -414,12 +414,16 @@ class SalePaymentsDialog(QDialog):
         dlg = AttestLegacyBalanceDialog(evidence, parent=self)
         if dlg.exec() != QDialog.DialogCode.Accepted:
             return
+        watch = SaveWatch()
         try:
             self.ledger = self.sale_service.attest_legacy_balance(
                 self.sale.id, amount=dlg.amount, origin=dlg.origin, reason=dlg.reason
             )
         except CooperaDomainError as exc:
             QMessageBox.warning(self, domain_error_title(exc, "Saldo não atestado"), str(exc))
+            return
+        except Exception:
+            self.changed = report_failure(self, watch) or self.changed
             return
         self.changed = True
         self._populate()

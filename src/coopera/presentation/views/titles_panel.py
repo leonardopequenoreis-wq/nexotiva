@@ -80,7 +80,7 @@ from coopera.presentation.components.table_utils import (
 )
 from coopera.presentation.components.wrapping_bar import WrappingBar
 from coopera.presentation.styles.palette import palette
-from coopera.utils.formatting import format_currency, id_mark, plural
+from coopera.utils.formatting import format_count, format_currency, id_mark, plural
 from coopera.utils.validators import parse_decimal
 
 RECEIVABLE_CARD_NOTE = "No horizonte, sem os filtros"
@@ -1273,7 +1273,7 @@ class TitlesPanel(QWidget):
             if self.empty_state.action_button is not None:
                 self.empty_state.action_button.setVisible(can_write and not has_filter)
         suffix = "encontrado" if n == 1 else "encontrados"
-        self.status_bar.setText(f"{n} {plural(n, 'título', 'títulos')} {suffix}.")
+        self.status_bar.setText(f"{format_count(n)} {plural(n, 'título', 'títulos')} {suffix}.")
 
     def open_new_title_dialog(self) -> None:
         if not SessionContext.has_permission(Permission.FINANCE_WRITE):
