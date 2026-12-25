@@ -440,9 +440,12 @@ def test_the_post_is_told_to_warn_about_a_rejected_lot(released_at_the_post, mon
             dialog = QualityInspectionDialog(
                 svcs.quality_inspection_service, svcs.product_service.list_products(include_inactive=False))
             dialog.combo_v.setCurrentIndex(dialog.combo_v.findData(verdict))
+            dialog.combo_d.setCurrentIndex(2)  # a primeira entrega
             dialog._on_save()
             assert len(svcs.quality_inspection_service.list_inspections()) == 1
-        assert [("não vê este laudo" in text) for text in told] == [True] * warns
+        assert ("não vê este laudo" in " ".join(told)) == warns
+        # Na Sede, o aviso é outro: a liberação feita no posto continua valendo.
+        assert ("100,0 kg liberados para venda" in " ".join(told)) == (verdict == QualityVerdict.REJECTED)
 
 
 FAKE = f"x) [{uuid4()}] — Outra pessoa"

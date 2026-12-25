@@ -2290,6 +2290,18 @@ class QualityInspectionCreateDTO:
     sample_unit: str = ""
     inspector_name: str = ""
     notes: str = ""
+    own_stock: bool = False  # quem reprova disse que o produto é da cooperativa, e não de uma entrega
+
+
+@dataclass(frozen=True)
+class QualityDeliveryDTO:
+    """Entrega que ainda vale e pode ter um laudo."""
+    id: str
+    occurred_on: date
+    member_label: str
+    quantity: Decimal
+    unit: str
+    is_pending: bool
 
 
 @dataclass
@@ -2311,6 +2323,12 @@ class QualityInspectionDTO:
     verdict: str
     inspector_name: str
     notes: str | None
+    delivered_on: date | None = None  # da entrega do laudo; vazia para quem não pode ver a entrega
+
+    @property
+    def is_linked(self) -> bool:
+        """Diz de quem é o produto. Sem isso, o laudo reprovado não bloqueia nada."""
+        return bool(self.receiving_id or self.member_id)
 
 
 @dataclass

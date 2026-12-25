@@ -42,10 +42,15 @@ from coopera.domain.exceptions import CooperaDomainError, ValidationError
 from coopera.domain.receiving import ReceivingStatus
 from coopera.domain.value_objects import Permission
 from coopera.presentation.components.action_state import set_action_state
+from coopera.presentation.components.correction import in_lines
 from coopera.presentation.components.date_field import DateField, dates_are_valid
 from coopera.presentation.components.export_paths import default_export_path
 from coopera.presentation.components.responsive_layout import make_dialog_scrollable
-from coopera.presentation.components.screen_feedback import reads_screen, report_failure
+from coopera.presentation.components.screen_feedback import (
+    reads_screen,
+    report_failure,
+    warn_not_read,
+)
 from coopera.presentation.components.table_utils import configure_responsive_table
 from coopera.presentation.components.wrapping_bar import WrappingBar
 from coopera.presentation.styles.palette import palette
@@ -434,6 +439,12 @@ class _DecisionDialog(_ExplicitDialog):
         self.reject_delivery = reject
         self.amount = None
         self.summary_fields: dict[str, QLabel] = {}
+        quality = getattr(view, "quality_inspection_service", None)
+        if reverse and quality is not None and quality.is_rejected(receipt.id):
+            self.form.addRow(QLabel(in_lines(
+                "Esta entrega tem laudo reprovado. Se o produto voltou para o cooperado, pode estornar. Se ele continua "
+                "aqui e só os dados estão errados, estorne e depois use Corrigir: numa entrega registrada de novo, o "
+                "laudo deixa de valer.", 70)))
         member_label = self._member_display_label(view, receipt)
         for label, value in (
             ("Cooperado titular", member_label),
@@ -978,7 +989,14 @@ class ReceivingView(QWidget):
 
     def _reverse(self):
         if row := self._selected():
-            self._run_dialog(_DecisionDialog(self, row, reverse=True), "Recebimento estornado.")
+            try:
+                dialog = _DecisionDialog(self, row, reverse=True)
+            except CooperaDomainError as exc:
+                QMessageBox.warning(self, "Recebimento", str(exc))
+            except Exception:
+                warn_not_read(self, "o laudo desta entrega")
+            else:
+                self._run_dialog(dialog, "Recebimento estornado.")
 
     def _export(self):
         if row := self._selected():

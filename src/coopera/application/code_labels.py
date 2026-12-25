@@ -173,7 +173,7 @@ QUALITY_VERDICT_LABELS: Mapping[str, str] = {
     "PENDING": "Aguardando",
     "APPROVED": "Aprovado",
     "CONDITIONAL": "Condicional",
-    "REJECTED": "Rejeitado",
+    "REJECTED": "Reprovado",
 }
 BANK_RECONCILIATION_STATUS_LABELS: Mapping[str, str] = {
     "UNMATCHED": "Pendente",
