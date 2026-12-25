@@ -246,13 +246,6 @@ class MemberRepository(BaseRepository):
         )
         return self.session.execute(stmt).scalar_one() or 0
 
-    def count_total(self) -> int:
-        """Retorna o número total de cooperados cadastrados (não deletados)."""
-        stmt = select(func.count(MemberModel.id)).where(
-            MemberModel.deleted_at.is_(None)
-        )
-        return self.session.execute(stmt).scalar_one() or 0
-
     def list_recent(self, limit: int = 5) -> list[Member]:
         """Retorna os cooperados mais recentes com LIMIT direto no SQL."""
         stmt = (

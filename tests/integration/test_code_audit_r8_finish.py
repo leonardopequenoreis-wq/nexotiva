@@ -230,8 +230,10 @@ def test_other_windows_that_ask_for_text_break_the_line_too(monkeypatch, prompt)
     if prompt == "sync":
         assert SyncView._prompt_required_text(None, "Título", LONG, empty_message="Vazio") is None
     else:
-        panel = SimpleNamespace(_get_selected_title=lambda: SimpleNamespace(id="t", description="Frete " * 40))
+        title = SimpleNamespace(id="t", description="Frete " * 40, original_amount=Decimal("80.00"))
+        panel = SimpleNamespace(_get_selected_title=lambda: title, _party_of=lambda _title: "João da Silva (Vila Nova) " * 4)
         TitlesPanel.cancel_selected_title(panel)
+        assert "R$ 80,00" in labels[0] and "João da Silva" in labels[0]
     assert max(map(len, labels[0].split("\n"))) <= 90
 
 
