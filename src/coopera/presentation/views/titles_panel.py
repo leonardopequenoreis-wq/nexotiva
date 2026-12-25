@@ -61,6 +61,7 @@ from coopera.presentation.components.action_state import guard_consult_mode, set
 from coopera.presentation.components.correction import in_lines
 from coopera.presentation.components.date_field import DateField, dates_are_valid
 from coopera.presentation.components.empty_state import EmptyState
+from coopera.presentation.components.negative_cash import accepts_negative_cash
 from coopera.presentation.components.period_combo import PeriodCombo
 from coopera.presentation.components.responsive_layout import (
     keep_rows_visible,
@@ -428,6 +429,10 @@ class SettleTitleDialog(QDialog):
                 category_id=self.category_combo.currentData(),
                 reason=self.reason_input.text().strip() or None,
             )
+            if self._takes_cash(dto) and not accepts_negative_cash(
+                self, self.title_service.negative_cash_after(amount, dto.settlement_date), go_on="Pagar Assim Mesmo"
+            ):
+                return  # o que foi digitado continua na janela
             self.title_service.settle_title(dto)
             self.accept()
         except CooperaDomainError as exc:
@@ -437,6 +442,15 @@ class SettleTitleDialog(QDialog):
         except Exception:
             if report_failure(self, watch):
                 self.accept()
+
+
+    def _takes_cash(self, dto: FinancialTitleSettlementCreateDTO) -> bool:
+        """Só pagamento que entra no caixa. Acima do saldo do título, a gravação já recusa e explica."""
+        return (
+            self.title_dto.title_type == TitleType.PAYABLE
+            and dto.record_in_finance
+            and dto.amount <= self.title_dto.remaining_amount
+        )
 
 
 RETAINABLE_STATUSES = (ContributionAssessmentStatus.CALCULATED, ContributionAssessmentStatus.RECOGNIZED)

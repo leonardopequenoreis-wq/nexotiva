@@ -14,11 +14,13 @@ from uuid import uuid4
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from coopera.application.cash_rules import negative_cash_after
 from coopera.application.dtos import (
     FinancialTitleCreateDTO,
     FinancialTitleDTO,
     FinancialTitleSettlementCreateDTO,
     FinancialTitleSettlementDTO,
+    NegativeCashDTO,
     ProjectedCashFlowDTO,
     SaleReceivableDTO,
 )
@@ -552,6 +554,11 @@ class TitleService:
             rows = self.title_repo.list_settlements(title_id, session=s)
             return [self._to_settlement_dto(r) for r in rows]
 
+    def negative_cash_after(self, amount: Decimal, paid_on: date) -> NegativeCashDTO | None:
+        """Diz se pagar este valor deixa o caixa negativo. É aviso: a baixa não impede (``cash_rules``)."""
+        with self._create_session() as s:
+            return negative_cash_after(s, amount, paid_on)
+
     def settle_title(
         self,
         dto: FinancialTitleSettlementCreateDTO,
@@ -560,9 +567,7 @@ class TitleService:
     ) -> FinancialTitleSettlementDTO:
         """Registra baixa parcial ou integral de título com idempotência por command_id.
 
-        DECISÃO PENDENTE: pagar mais do que há em caixa passa sem pergunta (achado 18 do teste de 25/12/2026).
-        Proposta em análise: mostrar o saldo acumulado na data do pagamento, depois da saída, com as opções
-        confirmar e voltar. Até a decisão, nada muda e nada é impedido.
+        Pagar mais do que há em caixa é permitido: a tela avisa antes (``negative_cash_after``).
         """
         SessionContext.require_permission(Permission.FINANCE_WRITE)
 

@@ -192,6 +192,19 @@ class TransactionCreateDTO:
     responsible_user: str | None = "administrador"
 
 
+@dataclass(frozen=True)
+class NegativeCashDTO:
+    """Saída que deixa o caixa negativo: em que dia, quanto havia e quanto fica."""
+    paid_on: date
+    day: date
+    before: Decimal
+    amount: Decimal
+
+    @property
+    def after(self) -> Decimal:
+        return self.before - self.amount
+
+
 @dataclass
 class PeriodSummaryDTO:
     """Resumo consolidado do período financeiro."""

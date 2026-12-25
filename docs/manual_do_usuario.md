@@ -100,6 +100,7 @@ Entradas e saídas de dinheiro.
 - **Vincular Cooperado** liga um lançamento a um cooperado.
 - **Corrigir** e **Anular** consertam o lançamento selecionado e pedem o motivo. O anulado sai do caixa e dos relatórios, mas continua guardado, e a **Auditoria** mostra o valor anterior. Se o lançamento veio de uma venda, de um título ou de um custo, ou já foi conferido com o banco, a tela diz onde corrigir.
 - O cartão **Resultado do Período** é a conta das entradas menos as saídas daquele período. Ele não mostra quanto dinheiro há no caixa: um mês pode sair negativo com dinheiro guardado de antes.
+- Se um pagamento ou uma saída deixar o caixa negativo, o Nexotiva mostra quanto há, quanto sai e quanto fica. **Voltar** mantém o que você digitou; **Pagar Assim Mesmo** (na baixa) ou **Registrar Assim Mesmo** (no lançamento) segue. A conta usa só o que está lançado: se o aviso aparecer com dinheiro no caixa, falta lançar uma entrada ou o saldo inicial. Com data passada, a conta vai da data do pagamento até hoje.
 - As abas são **Fluxo de Caixa**, **Títulos** (contas a pagar e a receber), **Contribuição** e **Conciliação** (comparar com o extrato do banco).
 - Num título com várias parcelas, elas vencem **todo mês, no mesmo dia**; se o mês for mais curto, no último dia dele. Para outro prazo, escolha **A cada tantos dias** em **Vencem** e informe o **Intervalo**.
 - Os quadros do topo somam o período inteiro. Os filtros **Tipo** e **Vínculo** mudam só a lista. Em **Títulos** é igual: só o **Horizonte** muda os quadros.
