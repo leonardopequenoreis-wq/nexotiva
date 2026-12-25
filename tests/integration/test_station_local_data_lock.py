@@ -1,12 +1,13 @@
 # Copyright 2026 Leonardo Pequeno Reis
 # SPDX-License-Identifier: Apache-2.0
 
-"""A02 (Inc 123): dados dos esquemas 013-018 ficam só na estação, e adesão/readesão são travadas.
+"""A02 (Inc 123): dados dos esquemas 013-018 ficam só na estação, e quem os tem não entra nem readere.
 
 Decisão do responsável pelo produto (9/12/2026, "Só na estação + trava" e "Aviso na tela"):
 títulos, contribuições, custódia, reservas, entregas, contratos, conciliação, fixação, laudos etc.
 não entram na sincronização. Para não deixar registros soltos, a estação que tem esses lançamentos
-não gera pacote de adesão nem entra/readere; a tela de sincronização avisa de forma fixa.
+não entra nem readere; a tela de sincronização avisa de forma fixa. Desde 25/12/2026, quem prepara o
+pacote só recebe o aviso (test_hub_in_use_receives_station.py).
 Bases sintéticas (fixture ``join`` de test_spoke_join).
 """
 
@@ -31,7 +32,6 @@ from coopera.infrastructure.database.models import (
     CooperativeFeatureProfileModel,
     SyncDatasetMetadataModel,
     SyncMixin,
-    SyncPairingModel,
 )
 from tests.integration.test_spoke_join import (  # noqa: F401 - join é fixture
     NEW,
@@ -63,38 +63,30 @@ def test_every_sync_model_is_synced_or_declared_station_local():
     assert not (declared & synced)
 
 
-def test_hub_with_station_local_data_does_not_issue_join_package(db_session, join, tmp_path):  # noqa: F811
+def test_hub_with_station_local_data_is_told_and_issues_the_package(db_session, join, tmp_path):  # noqa: F811
     st = join
+    assert st["h"].check_join_preparation(spoke_device_id=NEW).station_only == ()
     _point(db_session)
-    pairings = db_session.scalar(select(func.count()).select_from(SyncPairingModel))
-    with pytest.raises(ValidationError, match="ficam só nesta estação") as refused:
-        st["h"].check_join_preparation(spoke_device_id=NEW)
-    assert "Ponto de Coleta: 1" in str(refused.value)
-    with pytest.raises(ValidationError, match="gerar o pacote de adesão"):
-        _issue(st, tmp_path)
-    assert not any(p.suffix == ".coopera-join" for p in tmp_path.iterdir())
-    assert db_session.scalar(select(func.count()).select_from(SyncPairingModel)) == pairings
-    assert st["h_keys"]._store == {}
+    assert st["h"].check_join_preparation(spoke_device_id=NEW).station_only == (("Ponto de Coleta", 1),)
+    assert _issue(st, tmp_path).join_code
 
 
-def test_deleted_station_local_rows_still_lock(db_session, join, tmp_path):  # noqa: F811
-    _point(db_session, deleted=True)
-    with pytest.raises(ValidationError, match="ficam só nesta estação"):
-        _issue(join, tmp_path)
-
-
-def test_module_profile_alone_does_not_lock(db_session, join, tmp_path):  # noqa: F811
-    db_session.add(CooperativeFeatureProfileModel(id="perfil-1", profile_key="default"))
-    db_session.commit()
-    assert _issue(join, tmp_path).join_code
-
-
-def test_station_with_local_data_cannot_join(join, tmp_path, monkeypatch):  # noqa: F811
+def test_module_profile_alone_does_not_lock(join, tmp_path, monkeypatch):  # noqa: F811
     st = join
     issued = _issue(st, tmp_path)
-    _point(st["n_session"])
-    with pytest.raises(ValidationError, match="entrar ou readerir"):
+    st["n_session"].add(CooperativeFeatureProfileModel(id="perfil-1", profile_key="default"))
+    st["n_session"].commit()
+    assert _accept(st, monkeypatch, issued).entities_count
+
+
+@pytest.mark.parametrize("deleted", [False, True])
+def test_station_with_local_data_cannot_join(join, tmp_path, monkeypatch, deleted):  # noqa: F811
+    st = join
+    issued = _issue(st, tmp_path)
+    _point(st["n_session"], deleted=deleted)
+    with pytest.raises(ValidationError, match="entrar ou readerir") as refused:
         _accept(st, monkeypatch, issued)
+    assert "Ponto de Coleta: 1" in str(refused.value)
     n = st["n_session"]
     n.expire_all()
     assert n.scalar(select(func.count()).select_from(SyncDatasetMetadataModel)) == 0

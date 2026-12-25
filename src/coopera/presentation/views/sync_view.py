@@ -1123,16 +1123,22 @@ class SyncView(QWidget):
         )
         self._place_join_button(in_banner=is_fresh_station)
         self.btn_join.setVisible(True if not is_fresh_station else can_manage)
+        # 25/12/2026: só a principal prepara adesão, porque só ela repassa os lançamentos às outras.
+        hub = next((p for p in self._peers if p.role == SyncPeerRole.HUB.value and p.has_active_pairing), None)
         set_action_state(
             self.btn_prepare_join,
-            self._generation_active and can_manage,
+            self._generation_active and can_manage and hub is None,
             as_wrapped_tooltip(
                 "Seu perfil não tem permissão para preparar adesões."
                 if not can_manage
                 else (
                     "Conclua a recuperação antes de preparar adesões."
                     if self._recovery_required
-                    else "Ative a sincronização antes de preparar a adesão de outra estação."
+                    else (
+                        "Ative a sincronização antes de preparar a adesão de outra estação."
+                        if hub is None
+                        else f"A adesão de outra estação é preparada em «{hub.device_name}», a estação principal."
+                    )
                 )
             ),
         )
@@ -1736,6 +1742,8 @@ class SyncView(QWidget):
         except Exception as exc:
             QMessageBox.warning(self, "Adesão não preparada", self._refusal_text(exc))
             return
+        if checked.station_only and not self._confirm_station_only(title, checked.station_only):
+            return
         confirmed = False
         if checked.needs_reissue_confirmation:
             if not self._confirm_join_reissue(title, checked.known_name or spoke_id,
@@ -1798,6 +1806,19 @@ class SyncView(QWidget):
         box.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         box.exec()
         self.refresh()
+
+    def _confirm_station_only(self, title: str, found: tuple[tuple[str, int], ...]) -> bool:
+        """O que a outra estação não vai ver. Entrar na rede não muda isso (25/12/2026)."""
+        listed = "\n".join(f"• {label}: {total}" for label, total in found)
+        reply = QMessageBox.question(
+            self, title,
+            f"Esta estação tem lançamentos que ficam só aqui, e a outra estação não vai vê-los:\n\n{listed}\n\n"
+            "Lá, uma reserva feita aqui não aparece, e um preço já fixado aqui pode ser fixado de novo. "
+            "Continue lançando esses módulos sempre nesta estação.\n\nPreparar a adesão?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.Yes,
+        )
+        return reply == QMessageBox.StandardButton.Yes
 
     def _confirm_join_reissue(self, title: str, name: str, previous_package_path: str | None = None) -> bool:
         """Aviso antes de substituir um pacote de adesão sem uso (código perdido). Padrão: não."""

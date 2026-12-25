@@ -75,6 +75,7 @@ from coopera.domain.value_objects import (
     SyncOperation,
     SyncOriginStreamStatus,
     SyncPairingStatus,
+    SyncPeerRole,
     SyncPeerStatus,
 )
 from coopera.infrastructure.database.models import (
@@ -142,6 +143,7 @@ class JoinPreparationCheckDTO:
     needs_reissue_confirmation: bool = False
     previous_join_id: str | None = None
     previous_package_path: str | None = None
+    station_only: tuple[tuple[str, int], ...] = ()  # o que esta estação tem e a outra não vai ver
 
 
 @dataclass(frozen=True)
@@ -565,6 +567,19 @@ class SpokeJoinExporter:
                 "Não é possível preparar adesão agora."
             )
         gen_id = generation.generation_id
+        # 25/12/2026: só a Sede repassa o que recebe. Os lançamentos de quem entrasse por um posto parariam
+        # nele, sem aviso. O posto que revogou a Sede perdida não tem mais pareamento ativo com ela e pode.
+        hub_name = session.scalar(select(SyncPeerModel.device_name).join(
+            SyncPairingModel, SyncPairingModel.peer_id == SyncPeerModel.peer_id,
+        ).where(
+            SyncPeerModel.role == SyncPeerRole.HUB.value, SyncPairingModel.sync_generation_id == gen_id,
+            SyncPairingModel.status == SyncPairingStatus.ACTIVE.value,
+        ).limit(1))
+        if hub_name is not None:
+            raise SyncCausalError(
+                f"Esta estação sincroniza com «{hub_name}». Prepare a adesão lá: só a estação principal repassa "
+                "os lançamentos de uma estação às outras."
+            )
         known = session.get(SyncPeerModel, spoke_id)
         if known is not None and known.status == SyncPeerStatus.REVOKED.value:
             raise SyncCausalError(

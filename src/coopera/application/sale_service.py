@@ -23,6 +23,7 @@ from coopera.application.contract_fulfillment_service import (
     loose_sale_exits,
     promised_by_product,
 )
+from coopera.application.deliveries_elsewhere import moved_by_other_stations
 from coopera.application.dtos import (
     LegacyAttestationEvidenceDTO,
     LegacyCashEvidenceDTO,
@@ -47,7 +48,6 @@ from coopera.domain.entities import (
 )
 from coopera.domain.exceptions import DeliveredElsewhereError, EntityNotFoundError, ValidationError
 from coopera.domain.money_dates import check_money_date
-from coopera.domain.stock_notes import DELIVERY_NOTE, REJECTION_NOTE, RETURN_NOTE
 from coopera.domain.value_objects import (
     AuditAction,
     ContributionAssessmentStatus,
@@ -63,8 +63,6 @@ from coopera.domain.value_objects import (
 from coopera.infrastructure.database.connection import get_session_factory
 from coopera.infrastructure.database.models import (
     ContributionAssessmentModel,
-    DeliveryRejectionDestinationModel,
-    InventoryMovementModel,
     SaleDeliveryModel,
 )
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
@@ -123,43 +121,6 @@ def stock_already_back(session: Session, sale_id: str) -> dict[str, Decimal]:
             change = destined - Decimal(str(row.quantity))
         back[row.product_id] = back.get(row.product_id, Decimal("0.000")) + change
     return back
-
-
-def moved_by_other_stations(session: Session, sale_id: str) -> dict[str, Decimal]:
-    """Quanto desta venda saiu em entregas de outras estações, por produto (S-01, 24/12/2026).
-
-    A entrega em partes não é sincronizada, mas a saída de estoque chega, com o início do código da venda
-    na observação. Fórmula: entregas - devoluções - recusas que voltaram ao estoque. Negativo quando lá
-    só houve devolução.
-    """
-    rows = session.execute(
-        select(
-            InventoryMovementModel.reference_type, InventoryMovementModel.reference_id,
-            InventoryMovementModel.product_id, InventoryMovementModel.quantity, InventoryMovementModel.notes,
-        ).where(
-            InventoryMovementModel.deleted_at.is_(None),
-            InventoryMovementModel.reference_type.in_(("SALE_DELIVERY", "SALE_RETURN", "SALE_REJECTION")),
-            InventoryMovementModel.reference_id.is_not(None),
-            InventoryMovementModel.reference_id.not_in(select(SaleDeliveryModel.id)),
-            InventoryMovementModel.reference_id.not_in(select(DeliveryRejectionDestinationModel.id)),
-        )
-    ).all()
-    out: dict[str, Decimal] = {}
-    deliveries: set[tuple[str, str]] = set()
-    for row in rows:
-        notes = row.notes or ""
-        if row.reference_type == "SALE_DELIVERY" and notes.startswith(f"{DELIVERY_NOTE} {sale_id[:8]} "):
-            deliveries.add((row.reference_id[:8], row.product_id))
-            out[row.product_id] = out.get(row.product_id, Decimal("0.000")) + row.quantity
-        elif row.reference_type == "SALE_RETURN" and notes.startswith(f"{RETURN_NOTE} {sale_id[:8]} "):
-            out[row.product_id] = out.get(row.product_id, Decimal("0.000")) - row.quantity
-    for row in rows:
-        if row.reference_type == "SALE_REJECTION" and any(
-            row.product_id == product and (row.notes or "").startswith(f"{REJECTION_NOTE} {delivery}")
-            for delivery, product in deliveries
-        ):
-            out[row.product_id] -= row.quantity
-    return out
 
 
 UNDO_FIRST = "Peça a um Gestor ou Administrador para usar \"Desfazer Aceite\" em \"Entregas\" e depois cancele a venda."
@@ -1327,7 +1288,7 @@ class SaleService:
         s = self._create_session()
         try:
             back = stock_already_back(s, sale_id)
-            elsewhere = moved_by_other_stations(s, sale_id)
+            elsewhere = {product: found.moved for product, found in moved_by_other_stations(s, sale_id).items()}
             in_parts = not self.inventory_repo.get_movements_for_reference("SALE", sale_id, session=s)
             coming: dict[str, Decimal] = {}  # o que ainda está fora, como em cancel_sale
             units: dict[str, str] = {}
@@ -1421,7 +1382,8 @@ class SaleService:
                 raise ValidationError("Concilie as saídas de estoque da venda antes de cancelar.")
             _refuse_when_acceptance_counts(s, sale.id, items)
             not_returned: dict[str, str] = {}
-            for product_id, quantity in moved_by_other_stations(s, sale.id).items():
+            for product_id, found in moved_by_other_stations(s, sale.id).items():
+                quantity = found.moved
                 if quantity > 0 and why:
                     not_returned[product_id] = str(quantity)
                     continue

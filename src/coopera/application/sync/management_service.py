@@ -108,7 +108,7 @@ from coopera.application.sync.spoke_join import (
     fit_station_name,
     read_join_package,
 )
-from coopera.application.sync.station_local import raise_if_station_local_data
+from coopera.application.sync.station_local import raise_if_station_local_data, station_local_labels
 from coopera.config import config
 from coopera.domain.backup_exceptions import DatabaseUnderMaintenanceError
 from coopera.domain.exceptions import (
@@ -1987,10 +1987,10 @@ class SyncManagementService:
         SessionContext.require_permission(Permission.SYNC_MANAGE_DEVICE)
         session, should_close = self._get_session()
         try:
-            raise_if_station_local_data(session, action="gerar o pacote de adesão")
-            return SpokeJoinExporter(session, self._keystore).check(
+            checked = SpokeJoinExporter(session, self._keystore).check(
                 hub_device_id=config.sync.device_id, spoke_device_id=spoke_device_id,
             )
+            return replace(checked, station_only=tuple(station_local_labels(session)))
         finally:
             if should_close:
                 session.close()
@@ -2020,7 +2020,6 @@ class SyncManagementService:
         exporter = SpokeJoinExporter(session, self._keystore)
         try:
             LocalSyncMutationCoordinator(session).acquire_begin_immediate()
-            raise_if_station_local_data(session, action="gerar o pacote de adesão")
             # Inc 218 (achado do Inc 208): as categorias financeiras padrão vão no pacote. Sem isso,
             # cada estação criava as suas com identificador próprio na primeira consulta, as da
             # estação nova eram recusadas na principal por nome repetido, e os lançamentos de caixa

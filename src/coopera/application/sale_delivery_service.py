@@ -31,6 +31,7 @@ from coopera.application.contract_fulfillment_service import (
     left_with_buyer,
     undo_acceptance_on_contract,
 )
+from coopera.application.deliveries_elsewhere import moved_by_other_stations
 from coopera.application.dtos import (
     SaleDeliveryCreateDTO,
     SaleDeliveryDTO,
@@ -40,10 +41,15 @@ from coopera.application.session_context import SessionContext
 from coopera.application.stock_on_date import refuse_exit_before_the_goods
 from coopera.application.sync.local_mutation_coordinator import LocalSyncMutationCoordinator
 from coopera.domain.entities import InventoryMovement, sale_calendar_date, utc_now
-from coopera.domain.exceptions import EntityNotFoundError, ValidationError
+from coopera.domain.exceptions import DeliveredElsewhereError, EntityNotFoundError, ValidationError
 from coopera.domain.money_dates import check_money_date
 from coopera.domain.reservations import current_status
-from coopera.domain.stock_notes import DELIVERY_NOTE, REJECTION_NOTE, RETURN_NOTE
+from coopera.domain.stock_notes import (
+    DELIVERY_NOTE,
+    REJECTION_NOTE,
+    RETURN_NOTE,
+    lost_note,
+)
 from coopera.domain.value_objects import (
     AuditAction,
     MovementType,
@@ -193,11 +199,65 @@ class SaleDeliveryService:
             net_delivered_quantity=net_delivered,
             pending_quantity=pending,
             rejected_quantity=rejected,
+            returnable_quantity=net_delivered,
+            pending_ignoring_others=pending,
+            product_pending_quantity=pending,
         )
 
+    def _summaries(self, session: Session, sale_id: str) -> list[SaleItemDeliverySummaryDTO]:
+        """Resumo de cada item, já descontado o que outras estações entregaram ou receberam de volta.
+
+        A entrega fica só na estação que a registrou, e daqui só se vê a saída de estoque, por produto. Com o
+        produto em mais de um item, cada item mostra no máximo o que ainda falta do produto inteiro:
+        pendente = min(pendente do item, soma dos pendentes do produto - entregue por outras estações);
+        devolvível = min(líquido do item, soma dos líquidos do produto - devolvido em outras estações).
+        """
+        items = session.scalars(select(SaleItemModel).where(
+            SaleItemModel.sale_id == sale_id, SaleItemModel.deleted_at.is_(None),
+        )).all()
+        found = [self._compute_item_summary(session, item) for item in items]
+        for product_id, moved in moved_by_other_stations(session, sale_id).items():
+            elsewhere = moved.with_buyer
+            lines = [line for line in found if line.product_id == product_id]
+            left = max(sum((line.pending_quantity for line in lines), ZERO_QTY) - max(elsewhere, ZERO_QTY), ZERO_QTY)
+            kept = max(sum((line.net_delivered_quantity for line in lines), ZERO_QTY) + min(elsewhere, ZERO_QTY), ZERO_QTY)
+            for line in lines:
+                line.elsewhere_quantity = elsewhere
+                line.pending_quantity = min(line.pending_quantity, left)
+                line.product_pending_quantity = left
+                line.returnable_quantity = min(line.net_delivered_quantity, kept)
+        return found
+
+    @staticmethod
+    def _lost_so_far(session: Session, sale_id: str, product_id: str, unit: str, informed: Decimal = ZERO_QTY) -> str:
+        """Fim da observação de estoque: o que se perdeu desta venda nesta estação, para as outras saberem.
+
+        ``informed`` é o que um Gestor informa agora como perdido em outra, além do que já se sabia daqui.
+        """
+        lost = sum(session.scalars(
+            select(DeliveryRejectionDestinationModel.quantity)
+            .join(SaleDeliveryModel, SaleDeliveryModel.id == DeliveryRejectionDestinationModel.source_id)
+            .where(
+                SaleDeliveryModel.sale_id == sale_id, SaleDeliveryModel.product_id == product_id,
+                DeliveryRejectionDestinationModel.destination == RejectionDestination.LOSS_OR_DISCARD.value,
+                DeliveryRejectionDestinationModel.deleted_at.is_(None), SaleDeliveryModel.deleted_at.is_(None),
+            )
+        ), ZERO_QTY)
+        return lost_note(lost, informed, unit)
+
     def record_event(self, dto: SaleDeliveryCreateDTO) -> SaleDeliveryDTO:
-        """Registra entrega parcial (`DELIVERY`) ou devolução (`RETURN`) com baixa/retorno atômico."""
+        """Registra entrega parcial (`DELIVERY`) ou devolução (`RETURN`) com baixa/retorno atômico.
+
+        25/12/2026: o que outra estação já entregou não é entregue de novo (``DeliveredElsewhereError``). A perda
+        de uma recusa só chega aqui no próximo movimento da venda lá, e aquela estação pode não existir mais; por
+        isso um Gestor ou Administrador pode repor com ``replacement_reason``, que fica na auditoria.
+        """
         SessionContext.require_permission(Permission.SALES_WRITE)
+        why = (dto.replacement_reason or "").strip()
+        if dto.replacement_reason is not None:
+            SessionContext.require_permission(Permission.SYNC_RESOLVE_CONFLICT)  # Gestor ou Administrador
+            if not why or dto.delivery_type != SaleDeliveryType.DELIVERY:
+                raise ValidationError("Informe o motivo para entregar o que outra estação já entregou.")
 
         cmd_id = (dto.command_id or "").strip()
         if not cmd_id:
@@ -262,16 +322,30 @@ class SaleDeliveryService:
                         f"A data informada ({format_date(dto.delivery_date)}) é anterior à venda "
                         f"({format_date(sold_on)}). Confira a data."
                     )
-                summary = self._compute_item_summary(s, item)
+                lines = [line for line in self._summaries(s, sale.id) if line.product_id == item.product_id]
+                summary = next(line for line in lines if line.sale_item_id == item.id)
+                informed = ZERO_QTY  # perda em outra estação que o motivo do Gestor informa
+                there = format_quantity(abs(summary.elsewhere_quantity), item.unit)
                 event_id = str(uuid4())
                 now = utc_now()
 
                 if dto.delivery_type == SaleDeliveryType.DELIVERY:
-                    if qty > summary.pending_quantity:
-                        raise ValidationError(
+                    beyond = qty > summary.pending_quantity
+                    if beyond and not (why and qty <= summary.pending_ignoring_others):
+                        refusal = (
                             f"Quantidade de entrega ({format_quantity(qty, item.unit)}) excede o saldo pendente do item "
                             f"({format_quantity(summary.pending_quantity, item.unit)})."
                         )
+                        if qty <= summary.pending_ignoring_others:
+                            raise DeliveredElsewhereError(
+                                f"{refusal} Outra estação já entregou {there} deste produto nesta venda. Se essa parte "
+                                "se perdeu e precisa ser reposta, um Gestor ou Administrador pode entregar com motivo."
+                            )
+                        raise ValidationError(refusal)
+                    if beyond:
+                        left = lines[0].product_pending_quantity
+                        known = moved_by_other_stations(s, sale.id)[item.product_id]
+                        informed = known.lost + max(qty - left, ZERO_QTY)
                     # Se a entrega consome uma reserva específica, desconta essa reserva da validação
                     res_row = None
                     if dto.reservation_id is not None:
@@ -326,7 +400,8 @@ class SaleDeliveryService:
                         movement_date=dto.delivery_date,
                         reference_type="SALE_DELIVERY",
                         reference_id=event_id,
-                        notes=f"{DELIVERY_NOTE} {sale.id[:8]} ({dto.document_reference or 'sem doc.'})",
+                        notes=f"{DELIVERY_NOTE} {sale.id[:8]} ({dto.document_reference or 'sem doc.'})"
+                        + self._lost_so_far(s, sale.id, item.product_id, item.unit, informed),
                         responsible_user=operator_name,
                         custody_regime="OWN",
                     )
@@ -367,10 +442,15 @@ class SaleDeliveryService:
                             "Este item de venda está vinculado a um contrato. Registre a recusa na própria "
                             "entrega (quantidade aceita menor) e a destinação da parte recusada."
                         )
-                    if qty > summary.net_delivered_quantity:
+                    if qty > summary.returnable_quantity:
                         raise ValidationError(
                             f"Quantidade devolvida ({format_quantity(qty, item.unit)}) excede o total líquido entregue "
-                            f"({format_quantity(summary.net_delivered_quantity, item.unit)})."
+                            f"({format_quantity(summary.returnable_quantity, item.unit)})."
+                            + (f" Outra estação entregou {there} deste produto nesta venda: registre lá a devolução "
+                               "dessa parte. Se aquela estação não existe mais, acerte o produto em Estoque → "
+                               "Contagem Física." if summary.elsewhere_quantity > ZERO_QTY else "")
+                            + (f" Outra estação já registrou a devolução de {there}."
+                               if summary.elsewhere_quantity < ZERO_QTY else "")
                         )
                     mov = InventoryMovement(
                         product_id=item.product_id,
@@ -380,7 +460,8 @@ class SaleDeliveryService:
                         movement_date=dto.delivery_date,
                         reference_type="SALE_RETURN",
                         reference_id=event_id,
-                        notes=f"{RETURN_NOTE} {sale.id[:8]} ({dto.document_reference or 'sem doc.'})",
+                        notes=f"{RETURN_NOTE} {sale.id[:8]} ({dto.document_reference or 'sem doc.'})"
+                        + self._lost_so_far(s, sale.id, item.product_id, item.unit),
                         responsible_user=operator_name,
                         custody_regime="OWN",
                     )
@@ -453,6 +534,7 @@ class SaleDeliveryService:
                         "delivery_type": row.delivery_type,
                         "quantity": str(qty),
                         "accepted_quantity": None if accepted is None else str(accepted),
+                        **({"replacement_reason": why, "lost_elsewhere": str(informed)} if informed else {}),
                     },
                     session=s,
                 )
@@ -725,7 +807,8 @@ class SaleDeliveryService:
                         movement_date=destination_date,
                         reference_type="SALE_REJECTION",
                         reference_id=dest_id,
-                        notes=f"{REJECTION_NOTE} {row.id[:8]}",
+                        notes=f"{REJECTION_NOTE} {row.id[:8]}"
+                        + self._lost_so_far(s, row.sale_id, row.product_id, row.unit),
                         responsible_user=operator_name,
                         custody_regime="OWN",
                     )
@@ -781,13 +864,7 @@ class SaleDeliveryService:
         """Retorna resumo conciliado de entrega/devolução/pendência para cada item da venda."""
         SessionContext.require_permission(Permission.SALES_READ)
         with self._create_session() as s:
-            items = s.execute(
-                select(SaleItemModel).where(
-                    SaleItemModel.sale_id == sale_id,
-                    SaleItemModel.deleted_at.is_(None),
-                )
-            ).scalars().all()
-            return [self._compute_item_summary(s, it) for it in items]
+            return self._summaries(s, sale_id)
 
     def list_deliveries(self, sale_id: str) -> list[SaleDeliveryDTO]:
         SessionContext.require_permission(Permission.SALES_READ)

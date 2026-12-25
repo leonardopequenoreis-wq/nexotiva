@@ -1791,6 +1791,8 @@ class SaleDeliveryCreateDTO:
     reservation_id: str | None = None
     # A05 (R1): quantidade aceita pelo comprador. None = aceite ainda não registrado.
     accepted_quantity: Decimal | str | None = None
+    # 25/12/2026: por que entregar aqui o que outra estação já entregou (Gestor ou Administrador).
+    replacement_reason: str | None = None
 
 
 @dataclass
@@ -1828,6 +1830,12 @@ class SaleItemDeliverySummaryDTO:
     pending_quantity: Decimal
     # A05 (R1): recusado pelo comprador; não conta como entregue e não volta sozinho ao estoque.
     rejected_quantity: Decimal = Decimal("0.000")
+    # 25/12/2026: o que ficou com o comprador deste produto, nesta venda, por outras estações (negativo se só
+    # voltou). Já está descontado do pendente e do que ainda pode ser devolvido aqui.
+    elsewhere_quantity: Decimal = Decimal("0.000")
+    returnable_quantity: Decimal = Decimal("0.000")
+    pending_ignoring_others: Decimal = Decimal("0.000")
+    product_pending_quantity: Decimal = Decimal("0.000")  # soma das linhas do mesmo produto
 
 
 # ---------------------------------------------------------------------------
