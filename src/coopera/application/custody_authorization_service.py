@@ -52,7 +52,7 @@ from coopera.infrastructure.database.models import (
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
 from coopera.infrastructure.repositories.inventory_repo import InventoryRepository
 from coopera.infrastructure.repositories.receiving_repo import ReceivingRepository
-from coopera.utils.formatting import format_date, format_quantity, plural
+from coopera.utils.formatting import format_count, format_date, format_quantity, plural
 from coopera.utils.validators import parse_quantity
 
 ZERO_QTY = Decimal("0.000")
@@ -445,10 +445,10 @@ class CustodyAuthorizationService:
         if used > ZERO_QTY:
             sales = sales_using_release(s, row.id)
             shown = "; ".join(f"{format_date(day)}, {buyer}" for day, buyer in sales[:3])
-            more = f" e mais {len(sales) - 3}" if len(sales) > 3 else ""
+            more = f" e mais {format_count(len(sales) - 3)}" if len(sales) > 3 else ""
             raise ValidationError(
                 f"Esta liberação não pode ser revogada: {format_quantity(used, row.unit)} dela já são origem de "
-                f"{len(sales)} {plural(len(sales), 'venda', 'vendas')} ({shown}{more}). {way_out}"
+                f"{format_count(len(sales))} {plural(len(sales), 'venda', 'vendas')} ({shown}{more}). {way_out}"
             )
         if balance.used_without_release > ZERO_QTY and balance.left_without(row.id) < ZERO_QTY:
             raise ValidationError(

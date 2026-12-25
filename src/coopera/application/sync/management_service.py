@@ -233,10 +233,10 @@ def quarantine_problems(damaged: int, unreadable: int) -> list[str]:
     plural = formatting.plural
     problems = []
     if damaged:
-        problems.append(f"{damaged} {plural(damaged, 'cópia guardada danificada', 'cópias guardadas danificadas')}")
+        problems.append(f"{formatting.format_count(damaged)} {plural(damaged, 'cópia guardada danificada', 'cópias guardadas danificadas')}")
     if unreadable:
         problems.append(
-            f"{unreadable} {plural(unreadable, 'registro de guarda ilegível', 'registros de guarda ilegíveis')}"
+            f"{formatting.format_count(unreadable)} {plural(unreadable, 'registro de guarda ilegível', 'registros de guarda ilegíveis')}"
         )
     return problems
 
@@ -260,7 +260,7 @@ def divergence_refusal(divergent: int) -> str:
     """Recusa de aplicar a quarentena enquanto houver divergências sem decisão humana."""
     plural = formatting.plural
     return (
-        f"Há {divergent} {plural(divergent, 'divergência', 'divergências')} entre a base e as devoluções. "
+        f"Há {formatting.format_count(divergent)} {plural(divergent, 'divergência', 'divergências')} entre a base e as devoluções. "
         f"{plural(divergent, 'Ela precisa', 'Elas precisam')} de decisão humana antes de qualquer aplicação. "
         "Nada foi aplicado."
     )

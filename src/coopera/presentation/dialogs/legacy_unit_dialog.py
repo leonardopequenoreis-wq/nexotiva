@@ -35,7 +35,7 @@ from coopera.presentation.components.table_utils import (
     configure_responsive_table,
     finalize_table_display,
 )
-from coopera.utils.formatting import plural
+from coopera.utils.formatting import format_count, plural
 
 
 def _local_day(value) -> str:
@@ -161,7 +161,7 @@ class LegacyUnitDialog(QDialog):
             for unit in item.accepted_units:
                 self.unit.addItem(unit, unit)
             self.confirmed.setText(
-                f"Conferi que os {item.movement_count} registros de {item.product_name} "
+                f"Conferi que os {format_count(item.movement_count)} registros de {item.product_name} "
                 "estão na unidade escolhida."
             )
         self._update_actions()

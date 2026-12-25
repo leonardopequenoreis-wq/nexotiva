@@ -384,7 +384,7 @@ class FinanceView(QWidget):
         ])
         configure_responsive_table(
             self.table,
-            {0: 80, 1: 58, 2: 140, 3: 210, 4: 150, 5: 120},
+            {0: 80, 1: 58, 2: 140, 3: 224, 4: 150, 5: 120},
             fit_content_cols=(0, 1, 5),
             stretch_col=2,
         )

@@ -317,12 +317,12 @@ class DashboardView(QWidget):
             preview = "; ".join(
                 f"{a.product_name}: {a.formatted_balance}" for a in metrics.low_stock_alerts[:3]
             )
-            extra = f" e mais {n_low - 3}" if n_low > 3 else ""
-            alert_lines.append(f"Estoque baixo: {n_low} {prod_noun} ({preview}{extra}).")
+            extra = f" e mais {format_count(n_low - 3)}" if n_low > 3 else ""
+            alert_lines.append(f"Estoque baixo: {format_count(n_low)} {prod_noun} ({preview}{extra}).")
 
         if metrics.unverified_receivables_count:
             alert_lines.append(
-                f"Vendas com saldo a conferir fora do total a receber: {metrics.unverified_receivables_count}."
+                f"Vendas com saldo a conferir fora do total a receber: {format_count(metrics.unverified_receivables_count)}."
             )
         if metrics.receivable_alerts:
             n_open = len(metrics.receivable_alerts)
@@ -330,11 +330,11 @@ class DashboardView(QWidget):
             total_str = format_currency(metrics.total_receivable_amount)
             if metrics.overdue_receivables_count > 0:
                 n_over = metrics.overdue_receivables_count
-                over_str = f" ({n_over} em atraso há mais de 30 dias)"
+                over_str = f" ({format_count(n_over)} em atraso há mais de 30 dias)"
             else:
                 over_str = ""
             alert_lines.append(
-                f"Contas a receber: {n_open} {sale_noun} totalizando {total_str}{over_str}."
+                f"Contas a receber: {format_count(n_open)} {sale_noun} totalizando {total_str}{over_str}."
             )
 
         has_operational_data = (
