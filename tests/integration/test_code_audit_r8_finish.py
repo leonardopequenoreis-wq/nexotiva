@@ -10,6 +10,7 @@ import os
 import shutil
 import sqlite3
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 from alembic import command
@@ -41,6 +42,8 @@ from coopera.presentation.dialogs.force_change_password_dialog import (
     ForceChangePasswordDialog,  # noqa: E402
 )
 from coopera.presentation.dialogs.login_dialog import LoginDialog  # noqa: E402
+from coopera.presentation.views.sync_view import SyncView  # noqa: E402
+from coopera.presentation.views.titles_panel import TitlesPanel  # noqa: E402
 
 TYPED = "frase-sintetica-8"
 
@@ -192,6 +195,44 @@ def test_reason_is_checked_before_the_form_closes(monkeypatch):
     monkeypatch.setattr(QInputDialog, "exec", type_reason)
     assert correction.ask_reason(None, "Anular", "Explicação", action="Anular") == "abc"
     assert states == [False, False, False, True]
+
+
+LONG = (
+    "Quantidade de entrega (100,0 kg) excede o saldo pendente do item (40,0 kg). Outra estação já entregou 60,0 kg "
+    "deste produto nesta venda. Se essa parte se perdeu e precisa ser reposta, um Gestor ou Administrador pode "
+    "entregar com motivo.\n\nSe entregar assim, o produto sai do estoque de novo."
+)
+
+
+def test_the_window_that_asks_why_fits_a_small_screen(monkeypatch):
+    """25/12/2026: a frase inteira ficava em uma linha, e a janela passava da borda numa tela de 1366 pixels."""
+    seen = []
+
+    def look(dialog):
+        dialog.show()
+        label = dialog.findChild(QLabel)
+        seen.append((dialog.width(), label.height() >= label.sizeHint().height(), label.text()))
+        dialog.close()
+        return 0
+
+    monkeypatch.setattr(QInputDialog, "exec", look)
+    assert correction.ask_reason(None, "Repor o que se Perdeu", LONG, action="Registrar Entrega") is None
+    width, whole, text = seen[0]
+    assert width < 1366 and whole  # a fonte dos testes é bem mais larga que a do Windows
+    assert text.split() == [*LONG.split(), "Motivo", "(pelo", "menos", "3", "letras):"]
+    assert "motivo.\n\nSe entregar" in text  # os parágrafos continuam separados
+
+
+@pytest.mark.parametrize("prompt", ["sync", "title"])
+def test_other_windows_that_ask_for_text_break_the_line_too(monkeypatch, prompt):
+    labels = []
+    monkeypatch.setattr(QInputDialog, "getText", lambda _p, _t, label, **_k: labels.append(label) or ("", False))
+    if prompt == "sync":
+        assert SyncView._prompt_required_text(None, "Título", LONG, empty_message="Vazio") is None
+    else:
+        panel = SimpleNamespace(_get_selected_title=lambda: SimpleNamespace(id="t", description="Frete " * 40))
+        TitlesPanel.cancel_selected_title(panel)
+    assert max(map(len, labels[0].split("\n"))) <= 90
 
 
 def test_header_shows_the_name_that_was_saved_even_if_the_modules_failed(db_session, monkeypatch, notices):

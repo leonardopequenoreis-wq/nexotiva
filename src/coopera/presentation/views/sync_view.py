@@ -96,6 +96,7 @@ from coopera.domain.value_objects import (
 )
 from coopera.presentation.components.action_state import set_action_state
 from coopera.presentation.components.brand_logo import load_sidebar_icon
+from coopera.presentation.components.correction import in_lines
 from coopera.presentation.components.export_paths import default_export_path
 from coopera.presentation.components.readable_tooltip import as_wrapped_tooltip
 from coopera.presentation.components.table_utils import (
@@ -1712,7 +1713,7 @@ class SyncView(QWidget):
         empty_message: str,
     ) -> str | None:
         """Solicita texto obrigatório; em branco exibe aviso e mantém o diálogo aberto."""
-        current = initial
+        current, label = initial, in_lines(label)
         while True:
             if multiline:
                 value, ok = QInputDialog.getMultiLineText(self, title, label, current)
