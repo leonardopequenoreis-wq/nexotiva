@@ -43,7 +43,6 @@ from coopera.presentation.styles.palette import palette
 from coopera.utils.formatting import (
     format_currency,
     format_date,
-    format_member_display,
     format_quantity,
 )
 
@@ -67,7 +66,7 @@ class MemberAccountDialog(QDialog):
         self.member = member
         self.statement: MemberAccountStatementDTO | None = None
         self.setWindowTitle(
-            f"Conta Operacional Individual — {format_member_display(member.name, member.internal_code)}"
+            f"Conta Operacional Individual — {member.label}"
         )
         self._init_ui()
         self.refresh()
@@ -78,7 +77,7 @@ class MemberAccountDialog(QDialog):
 
         # Linha 1: Identificação do cooperado (sempre íntegra, sem truncar CPF)
         title = QLabel(
-            f"<b>{escape(format_member_display(self.member.name, self.member.internal_code))}</b>"
+            f"<b>{escape(self.member.label)}</b>"
             f" — CPF: {escape(self.member.formatted_cpf or '-')}"
         )
         title.setStyleSheet(f"font-size: 14px; color: {palette.text_primary};")

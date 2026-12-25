@@ -4,6 +4,7 @@
 """Decisões do responsável pelo produto em 23/12/2026: estorno à parte, CPF escondido e aceite que se desfaz."""
 
 from datetime import date
+from types import SimpleNamespace
 from uuid import uuid4
 
 import openpyxl
@@ -36,7 +37,7 @@ from coopera.domain.value_objects import (
 )
 from coopera.infrastructure.repositories.finance_repo import FinanceRepository
 from coopera.presentation.dialogs import sale_deliveries_dialog
-from coopera.utils.formatting import format_member_display, mask_cpf
+from coopera.utils.formatting import mask_cpf, member_labels
 from tests.integration.test_contribution_on_accepted_delivery import (
     _assessments,
     _coop_setup,
@@ -266,8 +267,15 @@ def test_any_way_of_typing_a_cpf_is_hidden(coop, typed):
 
 
 def test_two_members_with_the_same_name_do_not_reveal_the_cpf():
-    assert format_member_display("Bia", None, HIDDEN, is_homonym=True) == f"Bia [CPF {HIDDEN}]"
-    assert format_member_display("Bia", None, CPF, is_homonym=True) == "Bia [CPF •••4725]"
+    def shown(cpf):
+        pair = [
+            SimpleNamespace(id=f"m{number}", name="Bia", internal_code=None, community=None, cpf=document)
+            for number, document in enumerate((None, cpf))
+        ]
+        return member_labels(pair)["m1"]
+
+    assert shown(HIDDEN) == f"Bia [CPF {HIDDEN}]"
+    assert shown(CPF) == "Bia [CPF •••4725]"
 
 
 # ------------------------------------------------------------------ desfazer um aceite

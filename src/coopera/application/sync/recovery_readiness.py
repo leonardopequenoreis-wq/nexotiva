@@ -83,6 +83,8 @@ class RecoveryReadinessDTO:
     blockers: tuple[ReadinessBlockerDTO, ...]
     coverage: RecoveryCoverageDTO | None
     applied_at_utc: str | None = None
+    # Estações com pedido emitido (depois da restauração e da última aplicação) ainda sem resposta comparada.
+    waiting_peers: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

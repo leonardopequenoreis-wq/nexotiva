@@ -5,7 +5,9 @@
 
 from datetime import date, timedelta
 
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
 
 from coopera.application.corrections import changed_fields, snapshot
 from coopera.application.dtos import MemberCreateDTO, MemberDTO, MemberUpdateDTO
@@ -17,10 +19,11 @@ from coopera.domain.entities import Member
 from coopera.domain.exceptions import DuplicateEntityError, EntityNotFoundError, ValidationError
 from coopera.domain.money_dates import FUTURE_TOLERANCE_DAYS
 from coopera.domain.value_objects import AuditAction, Permission
+from coopera.infrastructure.database.models import MemberModel
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
 from coopera.infrastructure.repositories.member_repo import MemberRepository
-from coopera.utils.formatting import format_cpf
-from coopera.utils.validators import normalize_cpf_digits
+from coopera.utils.formatting import format_cpf, member_labels
+from coopera.utils.validators import fold_search_text, normalize_cpf_digits
 
 
 def _normalize_community(value: str | None) -> str | None:
@@ -46,6 +49,18 @@ _AUDITED = {
 def _refuse_future_admission(admission_date: date | None) -> None:
     if admission_date is not None and admission_date > date.today() + timedelta(days=FUTURE_TOLERANCE_DAYS):
         raise ValidationError("A data de ingresso não pode estar no futuro. Confira o ano.")
+
+
+def registered_member_labels(session: Session) -> dict[str, str]:
+    """O mesmo rótulo de ``MemberService.member_labels`` para quem já tem uma leitura aberta."""
+    with one_cpf_check():
+        return member_labels(
+            MemberDTO(id=m.id, name=m.name, internal_code=m.internal_code, cpf=visible_cpf(m.cpf), community=m.community)
+            for m in session.execute(
+                select(MemberModel.id, MemberModel.name, MemberModel.internal_code, MemberModel.cpf, MemberModel.community)
+                .where(MemberModel.deleted_at.is_(None))
+            )
+        )
 
 
 class MemberService:
@@ -269,10 +284,23 @@ class MemberService:
 
     @one_cpf_check()
     def list_members(self, include_inactive: bool = True) -> list[MemberDTO]:
-        """Lista todos os cooperados cadastrados."""
+        """Lista os cooperados, cada um com o rótulo que o separa de quem tem o mesmo nome."""
         SessionContext.require_permission(Permission.MEMBER_READ)
-        members = self.member_repo.list_all(include_inactive=include_inactive)
-        return [self._to_dto(m) for m in members]
+        everyone = [self._to_dto(m) for m in self.member_repo.list_all()]
+        labels = member_labels(everyone, with_community=True)
+        for member in everyone:
+            member.label = labels[member.id]
+        # O inativo sai só depois: ele também conta como homônimo.
+        return [member for member in everyone if include_inactive or member.is_active]
+
+    def member_labels(self) -> dict[str, str]:
+        """O nome de cada cooperado, ativo ou não, para as tabelas: a comunidade só entre homônimos."""
+        return member_labels(self.list_members())
+
+    def list_namesakes(self, name: str, *, exclude_id: str | None = None) -> list[MemberDTO]:
+        """Cadastros com o mesmo nome, ativos ou não, sem diferenciar acento, maiúscula nem espaço a mais."""
+        wanted = fold_search_text(name)
+        return [m for m in self.list_members() if m.id != exclude_id and fold_search_text(m.name) == wanted]
 
     @one_cpf_check()
     def list_recent_members(self, limit: int = 5) -> list[MemberDTO]:

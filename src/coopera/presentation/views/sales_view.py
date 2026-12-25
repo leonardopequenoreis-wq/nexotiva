@@ -43,7 +43,7 @@ from coopera.application.session_context import SessionContext
 from coopera.application.stock_reservation_service import StockReservationService
 from coopera.domain.exceptions import CooperaDomainError, DeliveredElsewhereError
 from coopera.domain.value_objects import PaymentMethod, PaymentStatus, Permission, SaleStatus
-from coopera.presentation.components.action_state import set_action_state
+from coopera.presentation.components.action_state import guard_consult_mode, set_action_state
 from coopera.presentation.components.brand_logo import load_sidebar_icon
 from coopera.presentation.components.correction import ask_reason
 from coopera.presentation.components.date_field import DateField, dates_are_valid
@@ -162,6 +162,7 @@ class SalesView(QWidget):
         self.current_sales: list[SaleDTO] = []
         self._can_write: bool = False
         self._init_ui()
+        guard_consult_mode(self.btn_new_sale, self.btn_register_payment, self.btn_cancel_sale)
 
     def _init_ui(self) -> None:
         outer_layout = QVBoxLayout(self)

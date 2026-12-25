@@ -24,6 +24,7 @@ from coopera.application.dtos import LegacyUnitPendingDTO
 from coopera.application.inventory_service import InventoryService
 from coopera.application.save_watch import SaveWatch
 from coopera.domain.exceptions import CooperaDomainError
+from coopera.presentation.components.action_state import guard_consult_mode, set_action_state
 from coopera.presentation.components.responsive_layout import install_responsive_dialog_fit
 from coopera.presentation.components.screen_feedback import (
     reads_screen,
@@ -105,6 +106,7 @@ class LegacyUnitDialog(QDialog):
         buttons.addWidget(self.close_button)
         buttons.addWidget(self.apply_button)
         layout.addLayout(buttons)
+        guard_consult_mode(self.apply_button)
         self.confirmed.toggled.connect(self._update_actions)
         self.evidence.textChanged.connect(self._update_actions)
         self.unit.currentIndexChanged.connect(self._update_actions)
@@ -165,13 +167,14 @@ class LegacyUnitDialog(QDialog):
         self._update_actions()
 
     def _update_actions(self) -> None:
-        self.apply_button.setEnabled(
+        set_action_state(
+            self.apply_button,
             bool(
                 self._selected()
                 and self.unit.currentData()
                 and self.evidence.text().strip()
                 and self.confirmed.isChecked()
-            )
+            ),
         )
 
     def _apply(self) -> None:

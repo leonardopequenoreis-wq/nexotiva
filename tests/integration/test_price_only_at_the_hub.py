@@ -93,7 +93,7 @@ def _panel(svcs) -> CustodyAuthorizationsPanel:
 
 
 def _row(panel, state: str) -> int:
-    return next(r for r in range(panel.table.rowCount()) if panel.table.item(r, 5).text() == state)
+    return next(r for r in range(panel.table.rowCount()) if panel.table.item(r, 7).text() == state)
 
 
 @pytest.fixture
@@ -223,6 +223,12 @@ def test_releasing_again_at_the_post_does_not_pay_twice(released_at_the_post):
     assert _books(hub) == ()  # o preço vale para a liberação refeita
     with _at(hub) as svcs, pytest.raises(ValidationError, match="100,0 kg de Cacau liberados, e 100,0 kg já têm preço"):
         _fix(svcs, joao, product, again, 1)
+    with _at(hub) as svcs:  # 25/12/2026: a lista não oferece a liberação refeita como se faltasse preço
+        balance = svcs.price_fixation_service.list_price_balances()[again]
+        assert (balance.released, balance.fixed, balance.remaining) == (100, 0, 0)
+        panel = _panel(svcs)
+        panel.table.selectRow(_row(panel, "Outra estação"))
+        assert not panel.btn_fix_price.isEnabled() and "por outra liberação" in panel.btn_fix_price.toolTip()
     with _at(post) as svcs:
         more = _release(svcs, joao, product, 100)
     post.send(hub)
@@ -396,7 +402,7 @@ def test_the_screen_of_the_hub_fixes_the_price(request, monkeypatch, old):
         assert panel.table.rowCount() == 2
         assert panel.status_bar.text() == "2 autorizações registradas. 1 foi feita em outra estação."
         row = _row(panel, "Outra estação")
-        assert panel.table.item(row, 4).text() == "Termo — teste"
+        assert panel.table.item(row, 6).text() == "Termo — teste"
         assert panel.table.item(row, 1).text() == ("João (a confirmar)" if old else "João (Vila)")
         panel.table.selectRow(row)
         assert not panel.btn_revoke.isEnabled() and "outra estação" in panel.btn_revoke.toolTip()

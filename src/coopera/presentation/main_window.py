@@ -23,8 +23,14 @@ from coopera.application.session_context import SessionContext
 from coopera.config import config
 from coopera.domain.exceptions import CooperaDomainError, UnauthenticatedError
 from coopera.domain.value_objects import ROLE_PERMISSIONS, Permission
+from coopera.presentation.components.action_state import (
+    CONSULT_MODE_REASON,
+    consult_mode_active,
+    set_consult_mode,
+)
 from coopera.presentation.components.background_task import run_in_background
 from coopera.presentation.components.brand_logo import load_brand_icon
+from coopera.presentation.components.consult_banner import ConsultBanner
 from coopera.presentation.components.header import Header
 from coopera.presentation.components.responsive_layout import install_responsive_window_fit
 from coopera.presentation.components.screen_feedback import load_screen, plain_reason
@@ -155,6 +161,11 @@ class MainWindow(QMainWindow):
         self.sidebar.collapsed_changed.connect(self.header.set_sidebar_collapsed)
         content_box.addWidget(self.header)
 
+        # Aviso persistente da base restaurada (25/12/2026)
+        self.consult_banner = ConsultBanner(self)
+        self.consult_banner.open_sync_requested.connect(lambda: self._navigate_to_target("sync", -1))
+        content_box.addWidget(self.consult_banner)
+
         # Stack de Telas
         self.stack = _AdaptiveStackedWidget(self)
 
@@ -224,6 +235,7 @@ class MainWindow(QMainWindow):
         self.view_audit = AuditLogView(self.audit_service, self)
         self.view_users = UsersView(self.user_service, self)
         self.view_sync = SyncView(self.sync_service, self)
+        self.view_sync.recovery_state_changed.connect(self._refresh_consult_mode)
 
         self.stack.addWidget(self.view_dashboard)
         self.stack.addWidget(self.view_members)
@@ -302,7 +314,7 @@ class MainWindow(QMainWindow):
         method_name = action_map.get(widget)
         if method_name:
             fn = getattr(widget, method_name, None)
-            if callable(fn):
+            if callable(fn) and not self._refused_in_consult_mode():
                 fn()
 
     def authenticate_and_initialize(self) -> bool:
@@ -366,6 +378,8 @@ class MainWindow(QMainWindow):
             self._close_storage_warning_box()
         self.sidebar.apply_user_session(None)
         self.header.set_operator_info(None)
+        self.consult_banner.hide()
+        set_consult_mode(False, self)
         for view in (
             self.view_dashboard,
             self.view_management,
@@ -576,6 +590,28 @@ class MainWindow(QMainWindow):
             return
         self._reauthenticate_once()
 
+    def _refresh_consult_mode(self) -> None:
+        """Confere se a base restaurada está em modo de consulta e ajusta a faixa e os botões."""
+        if not SessionContext.is_authenticated():
+            return
+        try:
+            mode = self.sync_service.get_consult_mode()
+        except Exception as exc:  # sem leitura, fica como estava; o serviço continua recusando
+            logger.warning("Estado da recuperação indisponível: %s", exc)
+            return
+        set_consult_mode(mode.active is True, self)
+        sync_button = self.sidebar.buttons.get("sync")
+        self.consult_banner.show_mode(
+            mode, can_open_sync=sync_button is not None and not sync_button.isHidden()
+        )
+
+    def _refused_in_consult_mode(self) -> bool:
+        """Atalhos e ações rápidas abrem formulários sem passar pelo botão: avisa antes de abrir."""
+        if not consult_mode_active():
+            return False
+        QMessageBox.information(self, "Modo de consulta", CONSULT_MODE_REASON.replace("\n", " "))
+        return True
+
     def _on_navigate(self, key: str) -> None:
         """Trata a troca de páginas via menu lateral."""
         try:
@@ -590,6 +626,8 @@ class MainWindow(QMainWindow):
             elif visible:
                 self.close()
             return
+        if key != "sync":  # a tela Sincronização avisa sozinha quando termina de carregar
+            self._refresh_consult_mode()
         if key == "dashboard":
             self.stack.setCurrentWidget(self.view_dashboard)
             self.header.set_title(
@@ -717,14 +755,14 @@ class MainWindow(QMainWindow):
         self.view_receiving.open_new_dialog(prefill=prefill_from_production(record))
 
     def _quick_new_member(self) -> None:
-        if not SessionContext.has_permission(Permission.MEMBER_WRITE):
+        if not SessionContext.has_permission(Permission.MEMBER_WRITE) or self._refused_in_consult_mode():
             return
         self.sidebar.set_active("members")
         self._on_navigate("members")
         self.view_members.open_new_member_dialog()
 
     def _quick_new_transaction(self) -> None:
-        if not SessionContext.has_permission(Permission.FINANCE_WRITE):
+        if not SessionContext.has_permission(Permission.FINANCE_WRITE) or self._refused_in_consult_mode():
             return
         self.sidebar.set_active("finance")
         self._on_navigate("finance")

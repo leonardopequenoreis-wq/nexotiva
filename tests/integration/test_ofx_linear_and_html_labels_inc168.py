@@ -31,7 +31,7 @@ from coopera.application.session_context import SessionContext  # noqa: E402
 # R5-07: a leitura do extrato mora no domínio; o serviço só reexporta os nomes.
 from coopera.domain import bank_statement as bank  # noqa: E402
 from coopera.domain.exceptions import ValidationError  # noqa: E402
-from coopera.domain.value_objects import UserRole  # noqa: E402
+from coopera.domain.value_objects import TitleType, UserRole  # noqa: E402
 
 HEADER = "OFXHEADER:100\nDATA:OFXSGML\n<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><BANKTRANLIST>\n"
 
@@ -138,8 +138,10 @@ def qt_admin():
 def test_settle_title_dialog_escapes_the_title_description(qt_admin):
     from coopera.presentation.views.titles_panel import SettleTitleDialog
 
-    title = SimpleNamespace(id="t-168", description=HOSTILE, remaining_amount=Decimal("10.00"))
-    dialog = SettleTitleDialog(SimpleNamespace(settlement_categories=lambda _t: ([], None)), title)
+    title = SimpleNamespace(
+        id="t-168", description=HOSTILE, remaining_amount=Decimal("10.00"), title_type=TitleType.PAYABLE
+    )
+    dialog = SettleTitleDialog(SimpleNamespace(settlement_categories=lambda _t: ([], None)), title, party=HOSTILE)
     try:
         _assert_escaped(dialog)
     finally:
@@ -150,7 +152,7 @@ def test_member_account_dialog_escapes_the_member_name(qt_admin, monkeypatch):
     from coopera.presentation.dialogs.member_account_dialog import MemberAccountDialog
 
     monkeypatch.setattr(MemberAccountDialog, "refresh", lambda self: None)
-    member = SimpleNamespace(id="m-168", name=HOSTILE, internal_code="C-168", formatted_cpf=None)
+    member = SimpleNamespace(id="m-168", name=HOSTILE, label=HOSTILE, internal_code="C-168", formatted_cpf=None)
     dialog = MemberAccountDialog(object(), member)
     try:
         _assert_escaped(dialog)

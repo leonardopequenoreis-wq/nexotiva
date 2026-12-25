@@ -9,6 +9,7 @@ import os
 import re
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from openpyxl import load_workbook
@@ -18,7 +19,7 @@ from coopera.application.export_service import ExportService
 from coopera.presentation.components.brand_logo import load_sidebar_icon
 from coopera.presentation.styles.theme import get_application_stylesheet
 from coopera.presentation.styles.tokens import LIGHT_THEME, contrast_ratio
-from coopera.utils.formatting import format_member_display
+from coopera.utils.formatting import member_labels
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PRESENTATION_DIR = REPO_ROOT / "src" / "coopera" / "presentation"
@@ -119,14 +120,37 @@ def test_e4_13_export_xlsx_sets_nexotiva_metadata_and_optional_header(tmp_path: 
         wb.close()
 
 
-def test_e4_16_format_member_display_differentiates_homonyms():
-    assert format_member_display("Maria Silva", internal_code="COOP-01") == "Maria Silva [COOP-01]"
-    assert (
-        format_member_display("Maria Silva", cpf="123.456.789-01", is_homonym=True)
-        == "Maria Silva [CPF •••8901]"
-    )
-    assert (
-        format_member_display("Maria Silva", community="Ilha das Onças", is_homonym=True)
-        == "Maria Silva (Ilha das Onças)"
-    )
-    assert format_member_display("Maria Silva", is_homonym=False) == "Maria Silva"
+def _person(record_id, name="Maria Silva", code=None, community=None, cpf=None):
+    return SimpleNamespace(id=record_id, name=name, internal_code=code, community=community, cpf=cpf)
+
+
+def test_e4_16_member_labels_differentiate_homonyms():
+    alone = [_person("a", code="COOP-01", community="Ilha das Onças"), _person("b", "Ana")]
+    assert member_labels(alone) == {"a": "Maria Silva [COOP-01]", "b": "Ana"}
+    assert member_labels(alone, with_community=True)["a"] == "Maria Silva [COOP-01] (Ilha das Onças)"
+
+    apart = [_person("a", community="Ilha das Onças"), _person("b", "maria  silva", community="Moju")]
+    assert list(member_labels(apart).values()) == ["Maria Silva (Ilha das Onças)", "maria silva (Moju)"]
+
+    same_place = [
+        _person("a", community="Moju", cpf="123.456.789-01"), _person("b", community="Moju", cpf="987.654.321-00")
+    ]
+    assert list(member_labels(same_place).values()) == [
+        "Maria Silva (Moju) [CPF •••8901]", "Maria Silva (Moju) [CPF •••2100]"
+    ]
+
+
+def test_member_labels_never_repeat_even_with_incomplete_records():
+    """Sem código, comunidade nem CPF que separem, vale um pedaço do identificador."""
+    empty = [_person("11111111-aa"), _person("22222222-bb"), _person("33333333-cc", community="Moju")]
+    labels = member_labels(empty)
+    assert labels["33333333-cc"] == "Maria Silva (Moju)"
+    assert labels["11111111-aa"] == "Maria Silva · 11111111" and labels["22222222-bb"] == "Maria Silva · 22222222"
+    same_cpf_end = [
+        _person("11111111-aa", community="Moju", cpf="111.444.777-35"),
+        _person("22222222-bb", community="Moju", cpf="222.444.777-35"),
+    ]
+    labels = member_labels(same_cpf_end)
+    assert len(set(labels.values())) == 2
+    masked = [_person(f"{n}{n}{n}{n}{n}{n}{n}{n}-x", community="Moju", cpf="***.444.777-**") for n in (1, 2)]
+    assert len(set(member_labels(masked).values())) == 2

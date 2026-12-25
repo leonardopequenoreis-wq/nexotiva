@@ -21,7 +21,7 @@ from coopera.application.dtos import ProductDTO
 from coopera.application.product_service import ProductService
 from coopera.application.session_context import SessionContext
 from coopera.domain.value_objects import Permission
-from coopera.presentation.components.action_state import set_action_state
+from coopera.presentation.components.action_state import guard_consult_mode, set_action_state
 from coopera.presentation.components.empty_state import EmptyState
 from coopera.presentation.components.screen_feedback import (
     finish_correction,
@@ -45,6 +45,7 @@ class ProductsView(QWidget):
         self.product_service = product_service
         self.current_products: list[ProductDTO] = []
         self._init_ui()
+        guard_consult_mode(self.btn_new, self.btn_edit)
 
     def _init_ui(self) -> None:
         layout = QVBoxLayout(self)

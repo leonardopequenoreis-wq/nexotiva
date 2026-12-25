@@ -26,7 +26,7 @@ from coopera.application.member_account_service import MemberAccountService
 from coopera.application.member_service import MemberService
 from coopera.application.session_context import SessionContext
 from coopera.domain.value_objects import Permission
-from coopera.presentation.components.action_state import set_action_state
+from coopera.presentation.components.action_state import guard_consult_mode, set_action_state
 from coopera.presentation.components.screen_feedback import (
     finish_correction,
     reads_screen,
@@ -67,6 +67,7 @@ class MembersView(QWidget):
         self._search_timer.setInterval(250)
         self._search_timer.timeout.connect(self._on_search_changed)
         self._init_ui()
+        guard_consult_mode(self.btn_new, self.btn_edit, self.btn_toggle_active)
 
     def _init_ui(self) -> None:
         layout = QVBoxLayout(self)
@@ -351,7 +352,9 @@ class MembersView(QWidget):
         """Abre modal para cadastrar novo cooperado (preserva entradas se houver erro de validação)."""
         if not SessionContext.has_permission(Permission.MEMBER_WRITE):
             return
-        dialog = MemberDialog(parent=self, communities=self._load_known_communities())
+        dialog = MemberDialog(
+            parent=self, communities=self._load_known_communities(), namesakes=self.member_service.list_namesakes
+        )
         while dialog.exec():
             dto = dialog.get_create_dto()
             if try_save(self, self.member_service.create_member, dto, refused="Erro de Validação"):
@@ -368,7 +371,10 @@ class MembersView(QWidget):
             QMessageBox.information(self, "Aviso", "Selecione um cooperado na tabela para editar.")
             return
 
-        dialog = MemberDialog(member=selected, parent=self, communities=self._load_known_communities())
+        dialog = MemberDialog(
+            member=selected, parent=self, communities=self._load_known_communities(),
+            namesakes=lambda name: self.member_service.list_namesakes(name, exclude_id=selected.id),
+        )
         while dialog.exec():
             dto = dialog.get_update_dto()
             if selected.is_active and not dto.is_active and not self._confirm_deactivation(selected):

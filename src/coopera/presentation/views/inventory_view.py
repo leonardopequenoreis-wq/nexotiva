@@ -41,7 +41,7 @@ from coopera.application.product_service import ProductService
 from coopera.application.session_context import SessionContext
 from coopera.application.stock_reservation_service import StockReservationService
 from coopera.domain.value_objects import Permission
-from coopera.presentation.components.action_state import set_action_state
+from coopera.presentation.components.action_state import guard_consult_mode, set_action_state
 from coopera.presentation.components.brand_logo import load_tab_icon
 from coopera.presentation.components.lazy_tabs import LazyTabs
 from coopera.presentation.components.readable_tooltip import as_wrapped_tooltip
@@ -119,6 +119,7 @@ class InventoryView(QWidget):
         self.custody_panel: CustodyAuthorizationsPanel | None = None
         self.reservations_panel: StockReservationsPanel | None = None
         self._init_ui()
+        guard_consult_mode(self.btn_physical_count, self.btn_new_adjustment, self.btn_regularize)
 
     def _init_ui(self) -> None:
         layout = scrollable_page_layout(self)

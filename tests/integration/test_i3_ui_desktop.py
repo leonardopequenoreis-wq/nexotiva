@@ -128,6 +128,7 @@ def test_i3_desktop_ui_custody_reservations_and_deliveries(db_session, monkeypat
     auth_dlg = CustodyAuthorizationDialog(
         svcs.custody_authorization_service, [member], [product], parent=window
     )
+    auth_dlg.member_combo.setCurrentIndex(1)
     auth_dlg.qty_input.setText("60,000")
     auth_dlg.doc_input.setText("Termo nº 11/2026")
     auth_dlg._on_save()

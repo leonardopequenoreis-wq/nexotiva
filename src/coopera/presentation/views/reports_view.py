@@ -46,7 +46,6 @@ from coopera.presentation.components.searchable_combo import (
 from coopera.presentation.styles.palette import palette
 from coopera.presentation.styles.tokens import ACTIVE_THEME
 from coopera.presentation.views.documents_panel import DocumentsPanel
-from coopera.utils.formatting import format_member_display
 
 
 class ReportsView(QWidget):
@@ -518,21 +517,8 @@ class ReportsView(QWidget):
             self.individual_member_combo.clear()
             self.individual_member_combo.addItem("Selecione um cooperado...", None)
             members = self.member_service.list_members(include_inactive=True)
-            name_counts: dict[str, int] = {}
             for m in members:
-                key = (m.name or "").strip().lower()
-                name_counts[key] = name_counts.get(key, 0) + 1
-            for m in members:
-                base = format_member_display(
-                    m.name,
-                    m.internal_code,
-                    m.cpf,
-                    m.community,
-                    is_homonym=name_counts.get((m.name or "").strip().lower(), 0) > 1,
-                )
-                label = f"{base} ({m.community})" if (m.community and f"({m.community})" not in base) else base
-                if not m.is_active:
-                    label = f"{label} (Inativo)"  # A7: o passado dele continua nos relatórios
+                label = m.label if m.is_active else f"{m.label} (Inativo)"  # A7: o passado dele continua nos relatórios
                 self.member_combo.addItem(label, m.id)
                 self.individual_member_combo.addItem(label, m.id)
             if selected_id is not None:

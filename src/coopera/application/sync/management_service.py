@@ -75,6 +75,7 @@ from coopera.application.sync.recovery_evidence import (
     RecoveryPeerStatusDTO,
     compare_recovery_evidence,
 )
+from coopera.application.sync.recovery_guidance import ConsultModeDTO, next_recovery_step
 from coopera.application.sync.recovery_quarantine import (
     MAX_RECOVERY_EVENTS,
     RecoveryCoverageDTO,
@@ -1639,11 +1640,14 @@ class SyncManagementService:
                     if isinstance(revoked_ids, list):
                         audited_revocations.update(item for item in revoked_ids if isinstance(item, str))
             challenges: dict[str, datetime] = {}
+            requested_at: dict[str, datetime] = {}  # último pedido emitido a cada estação
             for row, details in self._audit_details(session, RECOVERY_CHALLENGE_ENTITY):
                 if details is None or not isinstance(details.get("challenge_id"), str):
                     unreadable += 1
                 elif details.get("generation_id") == generation_id and row.timestamp is not None:
                     challenges[details["challenge_id"]] = _aware_utc(row.timestamp)
+                    if isinstance(details.get("peer_device_id"), str):
+                        requested_at[details["peer_device_id"]] = _aware_utc(row.timestamp)
             confirmations: dict[str, PeerConfirmationFacts] = {}
             for row, details in self._audit_details(session, RECOVERY_COMPARISON_ENTITY):
                 observation = _observation(row, details)
@@ -1693,21 +1697,64 @@ class SyncManagementService:
                 if details is not None and details.get("generation_id") == generation_id and row.timestamp is not None
             ]
             local_id = config.sync.device_id
-            return evaluate_recovery_readiness(
-                applied_at_utc=max(applied_times, default=None),
+            restored_at = _restored_at(generation.recovery_metadata_json)
+            applied_at = max(applied_times, default=None)
+            readiness = evaluate_recovery_readiness(
+                applied_at_utc=applied_at,
                 local_other_slots=frozenset(
                     slot for slot in _known_events(session, generation_id) if slot[0] != local_id
                 ),
                 generation_id=generation_id,
                 generation_status=generation.status,
-                restored_at_utc=_restored_at(generation.recovery_metadata_json),
+                restored_at_utc=restored_at,
                 peers=tuple(peers),
                 coverage=coverage,
                 unreadable_records=unreadable,
             )
+            since = [moment for moment in (restored_at, applied_at) if moment is not None]
+            answered = {peer_id: facts.challenge_issued_at_utc for peer_id, facts in confirmations.items()}
+            return replace(readiness, waiting_peers=tuple(
+                peer_id for peer_id in readiness.required_peers
+                if (asked := requested_at.get(peer_id)) is not None
+                and all(asked >= moment for moment in since)
+                and (peer_id not in answered or asked > answered[peer_id])
+            ))
         finally:
             if should_close:
                 session.close()
+
+    def get_consult_mode(self) -> ConsultModeDTO:
+        """Se a base recusa novos lançamentos por ter vindo de uma cópia restaurada (qualquer perfil).
+
+        Mesma condição da guarda (``require_operational_generation``). O próximo passo só é calculado
+        para quem pode abrir a sincronização; se ele não puder ser lido, a faixa continua aparecendo.
+        """
+        SessionContext.get_current_user()
+        session, should_close = self._get_session()
+        try:
+            meta = session.get(SyncDatasetMetadataModel, 1)
+            generation = (
+                session.get(SyncGenerationModel, meta.current_generation_id)
+                if meta is not None and meta.current_generation_id else None
+            )
+            if generation is None or generation.status != SyncGenerationStatus.RECOVERY_INCOMPLETE.value:
+                return ConsultModeDTO(active=False)
+            restored_at = _restored_at(generation.recovery_metadata_json)
+            names = formatting.distinct_labels(
+                session.execute(select(SyncPeerModel.peer_id, SyncPeerModel.device_name)).all()
+            )
+        finally:
+            if should_close:
+                session.close()
+        step = None
+        if SessionContext.has_any_permission(Permission.SYNC_EXECUTE, Permission.SYNC_MANAGE_DEVICE):
+            try:
+                step = next_recovery_step(self.get_recovery_readiness(), names)
+            except Exception as exc:  # a orientação nunca esconde o aviso de que a base está bloqueada
+                logger.warning("Próximo passo da recuperação indisponível: %s", exc)
+        return ConsultModeDTO(
+            active=True, restored_at_utc=restored_at.isoformat() if restored_at else None, step=step
+        )
 
     def get_overview(self) -> SyncOverviewDTO:
         """Retorna indicadores gerais de sincronização da geração ativa."""

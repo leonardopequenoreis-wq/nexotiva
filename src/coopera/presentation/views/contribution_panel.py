@@ -48,7 +48,7 @@ from coopera.domain.value_objects import (
     ContributionPolicyState,
     Permission,
 )
-from coopera.presentation.components.action_state import set_action_state
+from coopera.presentation.components.action_state import guard_consult_mode, set_action_state
 from coopera.presentation.components.date_field import DateField, dates_are_valid
 from coopera.presentation.components.responsive_layout import (
     keep_rows_visible,
@@ -62,7 +62,7 @@ from coopera.presentation.components.table_utils import (
 )
 from coopera.presentation.components.wrapping_bar import WrappingBar
 from coopera.presentation.styles.palette import palette
-from coopera.utils.formatting import format_currency, format_member_display
+from coopera.utils.formatting import format_currency
 from coopera.utils.validators import parse_percent
 
 MODALITY_OPTIONS: list[tuple[str, str]] = [
@@ -245,6 +245,7 @@ class ContributionPolicyPanel(QWidget):
         self.current_assessments: list[ContributionAssessmentDTO] = []
         self._member_labels: dict[str, str] = {}
         self._init_ui()
+        guard_consult_mode(self.btn_new_policy)
 
     def _init_ui(self) -> None:
         layout = scrollable_page_layout(self)
@@ -438,10 +439,7 @@ class ContributionPolicyPanel(QWidget):
             self._clear_data("Seu perfil de acesso não permite consultar políticas e contribuições.")
             return
         try:
-            members = self.member_service.list_members(include_inactive=True)
-            self._member_labels = {
-                m.id: format_member_display(m.name, m.internal_code) for m in members
-            }
+            self._member_labels = self.member_service.member_labels()
         except Exception:
             self._member_labels = {}
 

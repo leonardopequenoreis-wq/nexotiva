@@ -192,8 +192,10 @@ def test_the_list_follows_the_product_and_tells_equal_deliveries_apart(db_sessio
     _reverse(svcs, _receive(svcs, member, product, "9.000"))
     dialog = QualityInspectionDialog(svcs.quality_inspection_service, [product, honey])
     texts = [dialog.combo_d.itemText(n) for n in range(2, dialog.combo_d.count())]
-    assert texts[:2] == ["03/12/2026 · Produtora A06 · 3,0 kg · a conferir", "02/12/2026 · Produtora A06 (Rio) · 7,0 kg"]
-    assert set(texts[2:]) == {f"01/12/2026 · Produtora A06 · 50,0 kg · nº {one[:8].upper()}" for one in twins}
+    # 25/12/2026: a homônima sem comunidade nem código também se distingue, pelo começo do identificador.
+    first = f"Produtora A06 · {member.id[:8]}"
+    assert texts[:2] == [f"03/12/2026 · {first} · 3,0 kg · a conferir", "02/12/2026 · Produtora A06 (Rio) · 7,0 kg"]
+    assert set(texts[2:]) == {f"01/12/2026 · {first} · 50,0 kg · nº {one[:8].upper()}" for one in twins}
     dialog.combo_d.setCurrentIndex(3)
     dialog.combo_p.setCurrentIndex(1)
     assert dialog.combo_d.count() == 2 and dialog.combo_d.choice() == (None, False)  # a de antes não fica escolhida
@@ -318,6 +320,7 @@ def test_reversing_a_rejected_delivery_explains_how_to_keep_the_report(db_sessio
     _inspect(svcs, product, verdict, receiving_id=receipt)
     view = QWidget()
     view.quality_inspection_service = svcs.quality_inspection_service
+    view.member_labels = lambda _records=(): {}
     dialogs = [_DecisionDialog(view, svcs.receiving_service.get(receipt), reverse=reverse) for reverse in (True, False)]
     said = [any("depois use Corrigir" in " ".join(x.text().split()) for x in d.findChildren(QLabel)) for d in dialogs]
     assert said == [verdict == REJECTED, False]

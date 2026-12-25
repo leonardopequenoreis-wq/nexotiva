@@ -171,6 +171,9 @@ def test_proposal_dialog_marks_required_fields_and_says_what_is_missing(db_sessi
             QMessageBox, "warning", staticmethod(lambda _p, _t, text, *a, **k: warnings.append(text))
         )
         dlg.gross.setText("130")
+        dlg._submit()  # 25/12/2026: o cooperado também precisa ser escolhido
+        assert len(warnings) == 1 and "o cooperado" in warnings.pop()
+        dlg.member.setCurrentIndex(1)
         dlg._submit()  # cooperado sem origem cadastrada
         assert warnings == ["Falta escolher a origem (use \"Nova origem\" se a lista estiver vazia)."]
     finally:

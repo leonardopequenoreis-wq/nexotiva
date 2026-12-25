@@ -41,7 +41,7 @@ from coopera.application.session_context import SessionContext
 from coopera.domain.exceptions import CooperaDomainError, ValidationError
 from coopera.domain.receiving import ReceivingStatus
 from coopera.domain.value_objects import Permission
-from coopera.presentation.components.action_state import set_action_state
+from coopera.presentation.components.action_state import guard_consult_mode, set_action_state
 from coopera.presentation.components.correction import in_lines
 from coopera.presentation.components.date_field import DateField, dates_are_valid
 from coopera.presentation.components.export_paths import default_export_path
@@ -211,11 +211,9 @@ class _ProposalDialog(_ExplicitDialog):
             for member in view.members.list_members(include_inactive=previous is not None)
             if member.is_active or member.id == previous.member_id
         ]
-        names = distinct_labels((member.id, member.name) for member in members)
+        self.member.addItem("Escolha o cooperado...", None)  # achado 9: nunca o primeiro da lista
         for member in members:
-            suffix = " · ".join(filter(None, [member.internal_code, member.community]))
-            # Código interno ou comunidade quando houver; o pedaço do id só entre homônimos (Inc 149).
-            self.member.addItem(f"{member.name} · {suffix}" if suffix else names[member.id], member.id)
+            self.member.addItem(member.label, member.id)
         self.origin = _field(self.form, "Origem", QComboBox(), required=True)
         add_origin = QPushButton("Nova origem")
         add_origin.setAutoDefault(False)
@@ -501,17 +499,7 @@ class _DecisionDialog(_ExplicitDialog):
 
     @staticmethod
     def _member_display_label(view, receipt) -> str:
-        pairs: list[tuple[str, str]] = [(receipt.member_id, receipt.member_name)]
-        members_svc = getattr(view, "members", None)
-        if members_svc is not None and hasattr(members_svc, "list_members"):
-            try:
-                for member in members_svc.list_members(include_inactive=True):
-                    pairs.append((member.id, member.name))
-            except CooperaDomainError:
-                pairs = list(pairs)
-        for row in getattr(view, "rows", ()):
-            pairs.append((row.member_id, row.member_name))
-        return distinct_labels(pairs).get(receipt.member_id, receipt.member_name)
+        return view.member_labels([receipt]).get(receipt.member_id, receipt.member_name)
 
     def _toggle_details(self, checked: bool) -> None:
         self.form.setRowVisible(self.details_widget, checked)
@@ -626,6 +614,7 @@ class ReceivingView(QWidget):
         ):
             button.clicked.connect(callback)
             actions.addWidget(button, 1)
+        guard_consult_mode(self.register, self.correct, self.confirm, self.reject, self.reverse)
         layout.addLayout(actions)
         self.filter = QComboBox()
         self.filter.setAccessibleName("Filtrar recebimentos")
@@ -740,14 +729,14 @@ class ReceivingView(QWidget):
         allowed = SessionContext.has_permission(Permission.RECEIVING_READ)
         self.positions = self.service.custody_position() if allowed else []
         self.position_table.setRowCount(len(self.positions))
-        members = distinct_labels((p.member_id, p.member_name) for p in self.positions)
+        members = self.member_labels(self.positions) if self.positions else {}
         for row, position in enumerate(self.positions):
             amount = format_quantity(position.quantity, position.unit)
             if position.conflicts:
                 amount += f" · {position.conflicts} em conciliação"
             values = (
                 f"{position.product_name} ({position.unit})",
-                members[position.member_id],
+                members.get(position.member_id, position.member_name),
                 position.origin_description,
                 str(position.deliveries),
                 amount,
@@ -873,11 +862,11 @@ class ReceivingView(QWidget):
             else []
         )
         self.table.setRowCount(len(self.rows))
-        members = distinct_labels((r.member_id, r.member_name) for r in self.rows)
+        members = self.member_labels(self.rows) if self.rows else {}
         for row, receipt in enumerate(self.rows):
             values = (
                 receipt.occurred_on.strftime("%d/%m/%Y"),
-                members[receipt.member_id],
+                members.get(receipt.member_id, receipt.member_name),
                 receipt.product_name,
                 format_quantity(receipt.net_quantity, receipt.unit),
                 format_quantity(receipt.custody_balance, receipt.unit),
@@ -891,6 +880,17 @@ class ReceivingView(QWidget):
                 self.table.setItem(row, column, item)
         self.table.clearSelection()
         self._update_actions()
+
+    def member_labels(self, records=()) -> dict[str, str]:
+        """O nome de cada cooperado como nas outras telas.
+
+        Sem ler o cadastro, homônimos de ``records`` ainda se distinguem pelo começo do identificador.
+        """
+        labels = distinct_labels((record.member_id, record.member_name) for record in records)
+        try:
+            return {**labels, **(self.members.member_labels() if self.members is not None else {})}
+        except CooperaDomainError:
+            return labels
 
     def _selected(self):
         rows = self.table.selectionModel().selectedRows()

@@ -57,7 +57,7 @@ from coopera.domain.value_objects import (
     TitleStatus,
     TitleType,
 )
-from coopera.presentation.components.action_state import set_action_state
+from coopera.presentation.components.action_state import guard_consult_mode, set_action_state
 from coopera.presentation.components.correction import in_lines
 from coopera.presentation.components.date_field import DateField, dates_are_valid
 from coopera.presentation.components.empty_state import EmptyState
@@ -79,7 +79,7 @@ from coopera.presentation.components.table_utils import (
 )
 from coopera.presentation.components.wrapping_bar import WrappingBar
 from coopera.presentation.styles.palette import palette
-from coopera.utils.formatting import format_currency, format_member_display, plural
+from coopera.utils.formatting import format_currency, plural
 from coopera.utils.validators import parse_decimal
 
 RECEIVABLE_CARD_NOTE = "No horizonte, sem os filtros"
@@ -190,7 +190,7 @@ class TitleDialog(QDialog):
         self.member_combo.setAccessibleName("Cooperado vinculado ao título")
         self.member_combo.addItem("Sem vínculo com cooperado", None)
         for m in self.members:
-            self.member_combo.addItem(format_member_display(m.name, m.internal_code), m.id)
+            self.member_combo.addItem(m.label, m.id)
         form.addRow("Cooperado:", self.member_combo)
 
         self.notes_input = QLineEdit()
@@ -293,10 +293,11 @@ class TitleDialog(QDialog):
 class SettleTitleDialog(QDialog):
     """Diálogo para registrar baixa parcial ou integral de um título financeiro."""
 
-    def __init__(self, title_service: TitleService, title_dto: FinancialTitleDTO, parent=None):
+    def __init__(self, title_service: TitleService, title_dto: FinancialTitleDTO, parent=None, *, party: str = ""):
         super().__init__(parent)
         self.title_service = title_service
         self.title_dto = title_dto
+        self.party = party  # o cooperado do título, com o que o separa de quem tem o mesmo nome
         self.setWindowTitle("Registrar Baixa de Título")
         self._init_ui()
 
@@ -304,6 +305,15 @@ class SettleTitleDialog(QDialog):
         layout = QVBoxLayout()
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(12)
+
+        pays = self.title_dto.title_type == TitleType.PAYABLE
+        self.party_label = QLabel(
+            f"{'Quem recebe' if pays else 'Quem paga'}: <b>{escape(self.party or 'nenhum cooperado vinculado a este título')}</b>"
+        )
+        self.party_label.setTextFormat(Qt.TextFormat.RichText)
+        self.party_label.setWordWrap(True)
+        self.party_label.setAccessibleName("Quem recebe" if pays else "Quem paga")
+        layout.addWidget(self.party_label)
 
         info = QLabel(
             f"<b>{escape(self.title_dto.description)}</b><br>"
@@ -729,6 +739,8 @@ class TitlesPanel(QWidget):
         self._only_older_titles = False
         self._member_labels: dict[str, str] = {}
         self._init_ui()
+        # Emitir e cancelar título, reter e estornar a retenção: a base restaurada não os recusa.
+        guard_consult_mode(self.btn_settle, self.btn_reverse)
 
     def _init_ui(self) -> None:
         layout = scrollable_page_layout(self)
@@ -1050,10 +1062,7 @@ class TitlesPanel(QWidget):
             self._clear_data("Seu perfil de acesso não permite consultar títulos financeiros.")
             return
         try:
-            members = self.member_service.list_members(include_inactive=True)
-            self._member_labels = {
-                m.id: format_member_display(m.name, m.internal_code) for m in members
-            }
+            self._member_labels = self.member_service.member_labels()
         except Exception:
             self._member_labels = {}
 
@@ -1266,7 +1275,9 @@ class TitlesPanel(QWidget):
         sel = self._get_selected_title()
         if sel is None or not SessionContext.has_permission(Permission.FINANCE_WRITE):
             return
-        dlg = SettleTitleDialog(self.title_service, sel, parent=self)
+        dlg = SettleTitleDialog(
+            self.title_service, sel, parent=self, party=self._member_labels.get(sel.member_id or "", "")
+        )
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self.refresh()
             if callable(self._on_cash_changed):

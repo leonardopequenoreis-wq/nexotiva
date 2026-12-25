@@ -29,7 +29,7 @@ from coopera.application.product_service import ProductService
 from coopera.application.production_service import ProductionService
 from coopera.application.session_context import SessionContext
 from coopera.domain.value_objects import Permission
-from coopera.presentation.components.action_state import set_action_state
+from coopera.presentation.components.action_state import guard_consult_mode, set_action_state
 from coopera.presentation.components.brand_logo import load_sidebar_icon
 from coopera.presentation.components.correction import ask_annul_reason
 from coopera.presentation.components.period_combo import include_years_since
@@ -53,7 +53,7 @@ from coopera.presentation.components.wrapping_bar import WrappingBar
 from coopera.presentation.dialogs.production_dialog import ProductionDialog
 from coopera.presentation.styles.palette import palette
 from coopera.presentation.views.products_view import ProductsView
-from coopera.utils.formatting import format_member_display, plural
+from coopera.utils.formatting import plural
 
 # U1 (Inc 222/223): o apontamento de colheita não movimenta estoque. Decidido em 20/12/2026 pelo responsável
 # pelo produto: "Manter só apontamento" — a única entrada física é Recebimentos (pesagem e conferência), o que
@@ -91,6 +91,7 @@ class ProductionView(QWidget):
         self.product_service = product_service
         self.current_records: list[ProductionRecordDTO] = []
         self._init_ui()
+        guard_consult_mode(self.btn_new, self.btn_delivery, self.btn_correct, self.btn_annul)
 
     def _init_ui(self) -> None:
         layout = scrollable_page_layout(self)
@@ -351,22 +352,11 @@ class ProductionView(QWidget):
     def _populate_table(self) -> None:
         can_see_financial = self._apply_financial_visibility()
         self.table.setRowCount(0)
-        member_ids_by_name: dict[str, set[str]] = {}
-        for rec in self.current_records:
-            key = (rec.member_name or "").strip().lower()
-            member_ids_by_name.setdefault(key, set()).add(rec.member_id)
-
+        labels = self.member_service.member_labels() if self.current_records else {}
         for row, rec in enumerate(self.current_records):
             self.table.insertRow(row)
 
-            key = (rec.member_name or "").strip().lower()
-            member_display = format_member_display(
-                rec.member_name,
-                rec.member_internal_code,
-                rec.member_cpf,
-                rec.member_community,
-                is_homonym=len(member_ids_by_name.get(key, set())) > 1,
-            )
+            member_display = labels.get(rec.member_id, rec.member_name)
 
             item_date = QTableWidgetItem(rec.formatted_date)
             item_date.setData(Qt.ItemDataRole.UserRole, rec.id)

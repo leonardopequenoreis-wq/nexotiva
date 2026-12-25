@@ -3,6 +3,7 @@
 
 """Diálogo de confirmação de segurança para restauração de cópia de segurança."""
 
+from html import escape
 from typing import Any
 
 from PySide6.QtCore import Qt
@@ -21,6 +22,8 @@ from PySide6.QtWidgets import (
 )
 
 from coopera.application.dtos import RestoreAccountsDTO, format_backup_datetime
+from coopera.application.restore_coordinator import RestoreConsultModeDTO
+from coopera.application.sync.recovery_guidance import BTN_RELEASE
 from coopera.presentation.components.action_state import set_action_state
 from coopera.presentation.components.brand_logo import load_sidebar_icon
 from coopera.presentation.components.password_visibility import create_show_password_checkbox
@@ -43,6 +46,36 @@ def accounts_text(users: int | None, admins: int | None) -> str:
     return f"{ativos}, {adm}"
 
 
+def consult_mode_text(mode: RestoreConsultModeDTO) -> str:
+    """O que acontece com os lançamentos depois de restaurar **esta** cópia."""
+    if mode.required is False:
+        return (
+            "<b>Depois da restauração:</b> esta cópia não participa da sincronização. O programa volta a "
+            "aceitar lançamentos assim que você entrar de novo."
+        )
+    if mode.required is None:
+        return (
+            "<b>Depois da restauração:</b> não foi possível conferir se esta cópia participa da "
+            "sincronização. Se participar, o programa abre em modo de consulta, sem novos lançamentos, até "
+            "concluir a recuperação em Sincronização."
+        )
+    text = (
+        "<b>Depois da restauração, o programa abre em modo de consulta.</b> Esta cópia participa da "
+        "sincronização: você poderá consultar, emitir relatórios e fazer cópias, mas não registrar entregas, "
+        "vendas, pagamentos nem ajustes até concluir a recuperação em Sincronização. "
+    )
+    if mode.stations:
+        names = ", ".join(f"«{escape(name)}»" for name in mode.stations)
+        return text + (
+            f"Será preciso trocar arquivos, por pen drive, com: {names}. Se alguma delas não puder "
+            "responder, só o Administrador a dispensa, e o que só ela tinha se perde."
+        )
+    return text + (
+        "Nenhuma outra estação está pareada nesta cópia: o Administrador libera em Sincronização, "
+        f"com «{BTN_RELEASE}» e uma declaração escrita."
+    )
+
+
 class ConfirmRestoreDialog(QDialog):
     """Modal de confirmação explícita com inspeção de metadados e trava de digitação."""
 
@@ -54,6 +87,7 @@ class ConfirmRestoreDialog(QDialog):
         *,
         origin_verified: bool = True,
         accounts: RestoreAccountsDTO | None = None,
+        consult_mode: RestoreConsultModeDTO | None = None,
     ):
         super().__init__(parent)
         self.input_password: QLineEdit | None = None
@@ -117,6 +151,16 @@ class ConfirmRestoreDialog(QDialog):
         warn_text.setStyleSheet("font-size: 12px; color: #78350F; background: transparent; border: none;")
         warn_text.setWordWrap(True)
         warn_layout.addWidget(warn_text)
+        # 25/12/2026: a pessoa só descobria depois de restaurar que a base não aceitava mais lançamentos.
+        self.lbl_consult_mode: QLabel | None = None
+        if consult_mode is not None:
+            self.lbl_consult_mode = QLabel(consult_mode_text(consult_mode))
+            self.lbl_consult_mode.setAccessibleName("Como a base fica depois da restauração")
+            self.lbl_consult_mode.setStyleSheet(
+                "font-size: 12px; color: #78350F; background: transparent; border: none;"
+            )
+            self.lbl_consult_mode.setWordWrap(True)
+            warn_layout.addWidget(self.lbl_consult_mode)
         layout.addWidget(warn_box)
 
         # Tabela com Metadados da Cópia
