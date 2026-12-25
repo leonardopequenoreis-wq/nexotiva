@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 from PySide6.QtWidgets import QApplication
-from sqlalchemy import delete
+from sqlalchemy import delete, event
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import sessionmaker
 
@@ -147,10 +147,35 @@ def test_the_audit_details_ignore_what_is_not_a_record(db_session):
     for details in ("texto livre", ["lista"], None, {"sha256": "abc"}):
         repo.log(AuditAction.BACKUP_CREATED, "DatabaseBackup", "x", details=details)
     repo.log(AuditAction.BACKUP_CREATED, "Outro", "x", details={"sha256": "outro"})
-    repo.log(AuditAction.ACTIVATE, "DatabaseBackup", "x", details={"sha256": "outra ação"})
-    found = repo.details_of("DatabaseBackup", (AuditAction.BACKUP_CREATED,))
-    assert [details for _moment, details in found] == [{"sha256": "abc"}]
-    assert all(moment.tzinfo is not None for moment, _details in found)
+    (log, details), = repo.details_of(("DatabaseBackup", "Nenhum"))
+    assert (log.action, details, log.timestamp.tzinfo is not None) == (AuditAction.BACKUP_CREATED, {"sha256": "abc"}, True)
+
+
+def test_only_the_creation_and_the_restore_make_a_copy_ours(db_session, tmp_path, monkeypatch):
+    folder = tmp_path / "copias"
+    other = _from_another_computer(monkeypatch, folder, "outra", 0)
+    fingerprint = backup_module.read_copy_summary(other, BackupService().encryption)[0]["database"]["sha256"]
+    for action, ours in ((AuditAction.ACTIVATE, False), (AuditAction.BACKUP_RESTORED, True)):
+        AuditRepository().log(action, "DatabaseBackup", "x", details={"sha256": fingerprint})
+        assert BackupService().get_backup_health(backup_dir=folder).has_backup is ours
+
+
+def test_the_number_of_queries_does_not_depend_on_the_copies(db_session, test_engine, tmp_path, monkeypatch):
+    """O Painel Inicial lê a situação das cópias a cada abertura."""
+    folder, statements = tmp_path / "copias", []
+
+    def note(_conn, _cursor, statement, *_rest):
+        statements.append(statement)
+
+    for number in range(3):
+        _copy(monkeypatch, folder, f"daqui_{number}", number)
+        event.listen(test_engine, "before_cursor_execute", note)
+        try:
+            assert BackupService().get_backup_health(backup_dir=folder).backups_count == number + 1
+        finally:
+            event.remove(test_engine, "before_cursor_execute", note)
+        assert len(statements) == 1
+        statements.clear()
 
 
 def test_after_a_real_rejoin_the_copy_of_the_old_data_is_not_ours(
@@ -168,10 +193,10 @@ def test_after_a_real_rejoin_the_copy_of_the_old_data_is_not_ours(
 def test_a_copy_made_after_the_join_is_ours(db_session, tmp_path, monkeypatch):
     folder = tmp_path / "copias"
     _copy(monkeypatch, folder, "antes", 1)
-    for event in ("JOIN_PACKAGE_ISSUED", "JOIN_PACKAGE_ACCEPTED"):
+    for outcome in ("JOIN_PACKAGE_ISSUED", "JOIN_PACKAGE_ACCEPTED"):
         ours = BackupService().get_backup_health(backup_dir=folder)
         assert ours.has_backup is True  # só a adesão aceita troca os dados
-        AuditRepository().log(AuditAction.UPDATE, SPOKE_JOIN_AUDIT_ENTITY, "x", details={"event": event})
+        AuditRepository().log(AuditAction.UPDATE, SPOKE_JOIN_AUDIT_ENTITY, "x", details={"event": outcome})
     assert _summary(BackupService().get_backup_health(backup_dir=folder)) == (False, True, None, 0, 1)
     _copy(monkeypatch, folder, "depois", 0)
     assert _summary(BackupService().get_backup_health(backup_dir=folder)) == (True, False, _days_ago(0), 1, 1)

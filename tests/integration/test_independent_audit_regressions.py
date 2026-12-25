@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 from sqlalchemy import event
 
+from coopera.application.backup_service import BackupService
 from coopera.application.dtos import (
     BuyerCreateDTO,
     MemberCreateDTO,
@@ -22,6 +23,7 @@ from coopera.application.dtos import (
     SaleItemCreateDTO,
     TransactionCreateDTO,
 )
+from coopera.config import config
 from coopera.domain.value_objects import BuyerType, MovementType, TransactionType
 from coopera.infrastructure.database.migration_service import run_database_migrations
 from coopera.utils.validators import parse_decimal, parse_quantity
@@ -114,8 +116,13 @@ def test_f03_f04_f05_no_n_plus_one_queries_in_lists_dashboard_and_indicators(
     dashboard_service,
     economic_indicators_service,
     inventory_service,
+    tmp_path,
+    monkeypatch,
 ):
     """F-03/F-04/F-05: contagens de SQL permanecem O(1) mesmo com múltiplos registros."""
+    # Uma cópia na pasta padrão: sem ela, o Painel não consulta o registro das cópias e a conta sai menor.
+    monkeypatch.setattr(type(config), "backups_dir", property(lambda _self: tmp_path / "copias"))
+    BackupService().create_backup()
     member = member_service.create_member(MemberCreateDTO(name="Produtor Perf"))
     product = product_service.create_product(ProductCreateDTO(name="Castanha Perf", default_unit="kg"))
     buyer = buyer_service.create_buyer(BuyerCreateDTO(name="Comprador Perf", buyer_type=BuyerType.MERCADO))
@@ -184,7 +191,8 @@ def test_f03_f04_f05_no_n_plus_one_queries_in_lists_dashboard_and_indicators(
         # Inc 208: +1 consulta fixa (livro de baixas de todas as vendas em lote, não por venda).
         # Rodada 6 (22/12/2026): +1 consulta fixa, porque o Painel usa a posição de estoque da tela Estoque.
         # 23/12/2026: +2 consultas fixas (estornos à parte no resumo do mês e nos últimos lançamentos).
-        assert len(queries) <= 19
+        # 25/12/2026: +1 consulta fixa, qualquer que seja o número de cópias (registro das cópias destes dados).
+        assert len(queries) <= 20
 
         queries.clear()
         economic_indicators_service.get_economic_report_summary(

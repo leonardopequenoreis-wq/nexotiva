@@ -196,23 +196,19 @@ class AuditRepository(BaseRepository):
         models = target_session.execute(stmt).scalars().all()
         return [self._to_domain(m) for m in models]
 
-    def details_of(
-        self, entity_name: str, actions: Collection[AuditAction] = tuple(AuditAction)
-    ) -> list[tuple[datetime, dict[str, Any]]]:
-        """Horário e detalhes estruturados dos registros de uma entidade, seja qual for o identificador."""
-        stmt = select(AuditLogModel.timestamp, AuditLogModel.details_json).where(
-            AuditLogModel.entity_name == entity_name,
-            AuditLogModel.action.in_([action.value for action in actions]),
-            AuditLogModel.details_json.is_not(None),
+    def details_of(self, entity_names: Collection[str]) -> list[tuple[AuditLog, dict[str, Any]]]:
+        """Registros dessas entidades que têm detalhes estruturados, numa consulta só."""
+        stmt = select(AuditLogModel).where(
+            AuditLogModel.entity_name.in_(entity_names), AuditLogModel.details_json.is_not(None)
         )
         found = []
-        for moment, raw in self.session.execute(stmt):
+        for model in self.session.scalars(stmt):
             try:
-                details = json.loads(raw)
+                details = json.loads(model.details_json)
             except ValueError:
                 continue  # observação livre
             if isinstance(details, dict):
-                found.append((ensure_utc(moment), details))
+                found.append((self._to_domain(model), details))
         return found
 
     def _apply_filters(
