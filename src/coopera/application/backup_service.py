@@ -16,7 +16,6 @@ import secrets
 import shutil
 import sqlite3
 import sys
-import tempfile
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -24,6 +23,7 @@ from pathlib import Path
 from sqlalchemy.exc import SQLAlchemyError
 
 from coopera.application.backup_encryption_service import BackupEncryptionService, seal_package
+from coopera.application.backup_workspace import remove_unfinished_copies, work_folder
 from coopera.application.dtos import BackupHealthDTO, BackupMetadataDTO, format_backup_datetime
 from coopera.application.session_context import SessionContext
 from coopera.application.sync.keystore import KeyStoreUnavailableError, get_default_channel_keystore
@@ -440,15 +440,15 @@ class BackupService:
             raise ValidationError(f"Caminho de backup fora do diretório autorizado: '{filename}'.")
 
         # 2. Cria diretório de trabalho temporário local
-        with tempfile.TemporaryDirectory(prefix="coopera_bkp_") as temp_dir:
-            temp_db = Path(temp_dir) / "snapshot.sqlite"
-            local_package = Path(temp_dir) / filename
+        with work_folder("coopera_bkp_") as temp_dir:
+            temp_db = temp_dir / "snapshot.sqlite"
+            local_package = temp_dir / filename
 
             # 3. Snapshot via SQLite Online Backup API a partir do banco ativo
             self._create_online_backup_snapshot(temp_db, progress_callback)
 
             # 3b. Cópias guardadas da quarentena de recuperação (copiadas e conferidas no temporário)
-            quarantine_files, quarantine_meta = collect_quarantine_copies(Path(temp_dir) / "quarentena")
+            quarantine_files, quarantine_meta = collect_quarantine_copies(temp_dir / "quarentena")
 
             # 4. Valida integridade e obtém contagens a partir do snapshot
             BackupValidator.validate_sqlite_database(temp_db)
@@ -515,6 +515,7 @@ class BackupService:
                 )
 
             # 7. Gravação atômica do pacote validado no destino final (temp no mesmo diretório, sem trocar cópia existente)
+            remove_unfinished_copies(final_package_path.parent)
             fd, tmp_dest_name = safe_create_temp_file(
                 final_package_path.parent,
                 prefix=".coopera_bkp_",

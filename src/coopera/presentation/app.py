@@ -11,6 +11,7 @@ from PySide6.QtCore import QRect, Qt
 from PySide6.QtGui import QColor, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication, QMessageBox, QSplashScreen
 
+from coopera.application.backup_workspace import remove_interrupted_work
 from coopera.application.bootstrap import (
     build_application_services,
     check_schema_compatibility,
@@ -154,6 +155,7 @@ def _run_desktop_app(app: QApplication) -> int:
         splash = _show_opening_notice(app)
         try:
             services = build_application_services()
+            remove_interrupted_work(config.database_path, config.data_dir / "backups")
             with _theme_applied_at_the_end(app):
                 window = MainWindow(services=services)
         finally:
