@@ -4,6 +4,14 @@ Este arquivo resume, para quem usa o Nexotiva, o que muda em cada versão e o qu
 
 ## [Não lançado]
 
+- Segurança: se o programa cair no meio de uma cópia ou restauração, a próxima abertura apaga o que ficou na pasta temporária. Antes, uma base inteira sem cifra podia ficar no computador para sempre, mesmo para quem usa cópia com frase-senha. A cópia que outra janela estiver fazendo não é tocada.
+- Atenção ao atualizar da 0.9.4: abra **Auditoria → Conferir Números** depois da atualização. Aquela versão deixava gravar alguns erros que a atual impede, e o roteiro de atualização diz o que fazer com cada um. Uma estação ainda na 0.9.4 recusa o pacote da versão nova com "Estrutura de pacote inválida": atualize-a e importe de novo.
+- Correção: em **Vendas → Baixas**, uma falha ao atestar um saldo antigo agora é avisada. Antes, a janela não dizia nada e a pessoa podia achar que tinha gravado.
+- Melhoria: **Conferir Números** não prende mais a janela enquanto refaz as contas.
+- Correção: com o programa aberto na virada do dia, a data no alto da tela muda, e **Auditoria** e **Análise Gerencial** passam a incluir o dia novo. Antes, o que era lançado depois da meia-noite ficava fora da lista, sem aviso.
+- Melhoria: encerrar uma política de contribuição, reconhecer uma contribuição e inativar ou reativar um operador perguntam com "Não" já escolhido.
+- Melhoria: em **Financeiro**, a categoria aparece inteira, e as contagens usam ponto nos milhares ("9.114").
+- Melhoria: a versão do programa aparece em Propriedades → Detalhes do `Nexotiva.exe`.
 - Melhoria: cooperados com o mesmo nome não se confundem mais. Listas e escolhas mostram nome, comunidade e código interno e, se ainda assim ficarem iguais, uma parte do CPF (para quem pode vê-lo) ou uma referência. Vale para liberação, origem da venda, laudos, entregas, contratos, documentos, coleta, títulos e caixa. A janela da baixa mostra quem recebe. Quando a coluna é estreita, o corte tira parte do nome e mantém o que separa as pessoas.
 - Mudança: o recebimento e a liberação de custódia novos não trazem mais o primeiro cooperado da lista já escolhido. É preciso selecionar a pessoa.
 - Melhoria: ao cadastrar um cooperado com nome que já existe, a tela mostra quem já está cadastrado e pergunta se é outra pessoa.

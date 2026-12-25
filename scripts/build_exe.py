@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tomllib
 from importlib import metadata
 from pathlib import Path
 
@@ -38,6 +39,33 @@ def locked_environment_problems(lock_text: str, installed=None) -> list[str]:
         elif current != version:
             problems.append(f"{name}: instalado {current}, travado em {version}")
     return problems
+
+
+def version_resource(version: str) -> str:
+    """Texto que o PyInstaller grava nas propriedades do ``.exe`` (Detalhes, no Windows).
+
+    Sem ele, o Windows não mostra versão nenhuma e dois executáveis diferentes parecem iguais (25/12/2026).
+    """
+    numbers = [int(part) for part in version.split(".")]
+    numbers = (*numbers, 0, 0, 0, 0)[:4]
+    fields = {
+        "CompanyName": "Leonardo Pequeno Reis",
+        "FileDescription": "Nexotiva - Gestão Cooperativa Inteligente",
+        "FileVersion": version,
+        "InternalName": "Nexotiva",
+        "LegalCopyright": "Copyright 2026 Leonardo Pequeno Reis. Apache-2.0",
+        "OriginalFilename": "Nexotiva.exe",
+        "ProductName": "Nexotiva",
+        "ProductVersion": version,
+    }
+    strings = ", ".join(f"StringStruct({name!r}, {text!r})" for name, text in fields.items())
+    # 0416 + 04B0: português do Brasil, texto em Unicode.
+    return (
+        f"VSVersionInfo(ffi=FixedFileInfo(filevers={numbers}, prodvers={numbers}), kids=[\n"
+        f"  StringFileInfo([StringTable('041604B0', [{strings}])]),\n"
+        "  VarFileInfo([VarStruct('Translation', [0x0416, 1200])]),\n"
+        "])\n"
+    )
 
 
 def build():
@@ -77,6 +105,11 @@ def build():
     for pycache_dir in migrations_dir.rglob("__pycache__"):
         shutil.rmtree(pycache_dir, ignore_errors=True)
 
+    project = tomllib.loads((root_dir / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    version_file = root_dir / "build" / "versao_do_executavel.txt"
+    version_file.parent.mkdir(exist_ok=True)
+    version_file.write_text(version_resource(project["version"]), encoding="utf-8")
+
     cmd = [
         sys.executable,
         "-m",
@@ -86,6 +119,7 @@ def build():
         "--windowed",
         "--name=Nexotiva",
         f"--icon={app_icon}",
+        f"--version-file={version_file}",
         f"--paths={src_dir}",
         f"--add-data={root_dir / 'alembic.ini'};.",
         f"--add-data={migrations_dir};coopera/infrastructure/database/migrations",

@@ -11,6 +11,7 @@ O roteiro foi ensaiado numa **cópia** de uma base real que estava no esquema `0
 - Use a **mesma conta do Windows** que costuma abrir o programa. Os dados ficam na pasta dessa conta: `%LOCALAPPDATA%\COOPERA\coopera.db`.
 - Para proteger os dados no computador (conta do Windows para cada pessoa, BitLocker, aviso "Proteção da pasta de dados"), veja [Como proteger os dados do Nexotiva no computador](seguranca_do_computador.md).
 - Se houver outras estações que trocam pacotes de sincronização com esta, atualize **uma de cada vez** e não troque pacotes enquanto as versões estiverem diferentes.
+  - Uma estação ainda na 0.9.4 recusa o pacote da versão nova com a mensagem **"Estrutura de pacote inválida: esperado ['batch.json', 'manifest.json'], recebido ['manifest.json', 'relay.json']"**. O arquivo não está estragado e nada foi gravado: atualize essa estação e importe de novo.
 
 ## Etapa 1. Guardar uma cópia de segurança
 
@@ -101,6 +102,25 @@ Depois da etapa 4, compare o saldo de **cada produto** em **Estoque → Posiçã
 - As quantidades aparecem no formato brasileiro, com vírgula nas casas decimais e ponto nos milhares: `1.250,5 kg` quer dizer mil duzentos e cinquenta quilos e meio.
 - Se não baterem, **não faça ajuste ainda**. Primeiro confira se a unidade escolhida na etapa 4 estava certa. A conferência de unidade grava auditoria e não há botão para desfazê-la; uma unidade errada se corrige com orientação de suporte, a partir da cópia da etapa 1, se necessário.
 - Confira também, por amostra, cooperados, vendas e lançamentos financeiros: as quantidades devem ser as mesmas de antes.
+
+### Conferir Números
+
+**Faça esta conferência em toda base que veio da versão 0.9.4 ou anterior.** Aquelas versões deixavam gravar alguns erros que a atual impede. A atualização não os corrige sozinha, porque só os seus documentos dizem o que aconteceu.
+
+1. Entre como Administrador ou Gestor e abra **Auditoria → Conferir Números**. Nada é alterado.
+2. Se aparecer "Tudo confere", siga em frente.
+3. Se aparecerem pontos para verificar, trate cada um com os documentos na mão:
+
+| O que aparece | O que houve | O que fazer |
+|---|---|---|
+| "… com preço fixado, mas só … entregues" ou "os cooperados somam …, o estoque em custódia tem …" | Foi liberado mais produto do que o cooperado tinha entregado | Se a entrega aconteceu e não foi lançada, lance-a em **Recebimentos**. Se a liberação estava errada, cancele o título do cooperado em **Financeiro → Títulos** (o preço é cancelado junto) e depois revogue a liberação em **Estoque → Custódia** |
+| "Venda cancelada …: voltaram ao estoque … a mais" | O cancelamento devolveu mais do que tinha saído | Faça uma **Contagem Física** do produto em **Estoque** |
+| "o comprador devolveu … a mais do que recebeu" | A devolução foi lançada com quantidade maior que a entregue | Faça uma **Contagem Física** do produto em **Estoque** |
+| Título em aberto de um preço cancelado | O preço foi cancelado, e o valor a pagar ficou | Cancele o título em **Financeiro → Títulos** |
+
+Se parte do que foi liberado já foi vendida, o programa não deixa revogar a liberação. Nesse caso, lance a entrega que faltou ou peça suporte.
+
+Depois da Contagem Física, o estoque fica certo, mas a linha da venda antiga **continua aparecendo** na conferência, porque ela conta o que ocorreu naquela venda. Anote a data da contagem e siga em frente.
 
 Só depois de os saldos baterem, volte a usar o programa no dia a dia.
 

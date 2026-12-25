@@ -210,7 +210,7 @@ Veja a seção 8.
 
 Lista tudo o que foi criado, alterado ou inativado, com quem fez e quando. **Filtrar** procura por período ou por operador. **Ver Detalhes do Evento** mostra o antes e o depois; de CPF, telefone, endereço e outros dados pessoais aparece só que mudaram. Uma tentativa de entrada com nome que não existe mostra só as primeiras letras digitadas. **Exportar CSV** e **Exportar Excel (XLSX)** geram planilhas.
 
-**Conferir Números** refaz as contas de vendas, caixa, títulos, preços fixados, pesagem, aceites e devoluções, entregas de uma venda em mais de uma estação, origem do produto vendido, contribuições, estoque, custódia e ligações entre registros a partir dos dados gravados e mostra o que não fecha. Só o Administrador e o Gestor usam, e nada é alterado. Use antes de uma assembleia ou de um fechamento.
+**Conferir Números** refaz as contas de vendas, caixa, títulos, preços fixados, pesagem, aceites e devoluções, entregas de uma venda em mais de uma estação, origem do produto vendido, contribuições, estoque, custódia e ligações entre registros a partir dos dados gravados e mostra o que não fecha. Só o Administrador e o Gestor usam, e nada é alterado. Use antes de uma assembleia, de um fechamento e depois de atualizar uma versão antiga: o [roteiro de atualização](atualizacao.md) diz o que fazer com cada ponto.
 
 ### Operadores
 
