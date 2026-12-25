@@ -54,6 +54,17 @@ from coopera.utils.validators import parse_percent
 _VERDICT_LABELS = code_labels.QUALITY_VERDICT_LABELS
 
 
+def _tell_who_fixes_the_price(parent: QWidget, service: QualityInspectionService, verdict: str) -> None:
+    """O laudo fica nesta estação, e com mais de uma o preço é fixado na Sede (25/12/2026)."""
+    principal = service.principal_station() if verdict == QualityVerdict.REJECTED else None
+    if principal is not None:
+        QMessageBox.information(
+            parent, "Laudo Registrado",
+            f"«{principal}» fixa o preço e não vê este laudo.\n\nSe o produto já foi liberado, avise lá antes que o preço "
+            "seja fixado.",
+        )
+
+
 class QualityInspectionDialog(QDialog):
     """Diálogo de registro de laudo de qualidade com validação antes de salvar."""
 
@@ -187,6 +198,7 @@ class QualityInspectionDialog(QDialog):
                     impurity_pct=imp,
                 )
             )
+            _tell_who_fixes_the_price(self, self.quality_service, self.combo_v.currentData())
             self.accept()
         except CooperaDomainError as exc:
             QMessageBox.warning(self, domain_error_title(exc), str(exc))
@@ -343,6 +355,7 @@ class QualityInspectionPanel(QWidget):
         watch = SaveWatch()
         try:
             self.quality_service.update_verdict(it.id, verdict)
+            _tell_who_fixes_the_price(self, self.quality_service, verdict)
             self.refresh()
         except CooperaDomainError as exc:
             QMessageBox.warning(self, domain_error_title(exc), str(exc))

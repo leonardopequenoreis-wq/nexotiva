@@ -16,13 +16,19 @@ from sqlalchemy.orm import Session
 from coopera.application.origin_rules import refuse_if_price_was_sold
 from coopera.domain.entities import utc_now
 from coopera.domain.exceptions import ValidationError
-from coopera.domain.value_objects import AuditAction, PriceFixationStatus, TitleStatus
+from coopera.domain.value_objects import (
+    AuditAction,
+    CustodyAuthorizationStatus,
+    PriceFixationStatus,
+    TitleStatus,
+)
 from coopera.infrastructure.database.models import (
     CustodyAuthorizationModel,
     FinancialTitleModel,
     PriceFixationModel,
 )
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
+from coopera.infrastructure.repositories.receiving_repo import ReceivingRepository
 from coopera.utils.formatting import format_currency, format_quantity
 
 
@@ -72,6 +78,38 @@ def fixed_quantity_of_member(session: Session, member_id: str, product_id: str) 
         PriceFixationModel.member_id == member_id, PriceFixationModel.product_id == product_id
     )
     return sum((Decimal(str(r.fixed_quantity)) for r in session.execute(stmt).scalars().all()), Decimal("0.000"))
+
+
+def released_and_priced(
+    session: Session, member_id: str, product_id: str, release_id: str = "", *, in_doubt: bool = False
+) -> tuple[Decimal, Decimal]:
+    """Liberado em vigor, daqui e das outras estações, e o que já tem preço por liberação.
+
+    25/12/2026: a liberação revogada num posto e feita de novo tem outro identificador. Comparar liberação por
+    liberação deixava fixar, e pagar, duas vezes; por cooperado e produto, não. ``release_id`` é a liberação que a
+    pessoa acabou de dizer de quem é. ``in_doubt`` conta também as que podem ser dele, porque o nome se repete:
+    serve para não acusar o que talvez esteja certo, nunca para deixar pagar.
+    """
+    priced = sum(
+        (
+            Decimal(str(row.fixed_quantity)) for row in session.scalars(_valid_fixations().where(
+                PriceFixationModel.member_id == member_id, PriceFixationModel.product_id == product_id,
+                PriceFixationModel.custody_authorization_id.is_not(None),
+            ))
+        ),
+        Decimal("0.000"),
+    )
+    own = session.scalars(select(CustodyAuthorizationModel.quantity).where(
+        CustodyAuthorizationModel.member_id == member_id, CustodyAuthorizationModel.product_id == product_id,
+        CustodyAuthorizationModel.status == CustodyAuthorizationStatus.ACTIVE.value,
+        CustodyAuthorizationModel.deleted_at.is_(None),
+    ))
+    elsewhere = (
+        row.quantity for row in ReceivingRepository(session=session).releases_elsewhere(product_id=product_id)
+        if row.owners == {member_id} or row.id == release_id
+        or (in_doubt and (not row.owners or member_id in row.owners))
+    )
+    return sum((Decimal(str(quantity)) for quantity in (*own, *elsewhere)), Decimal("0.000")), priced
 
 
 def end_fixations(

@@ -82,7 +82,7 @@ STATION_LOCAL_CONFIG_MODELS: tuple[Any, ...] = (CooperativeFeatureProfileModel,)
 STATION_LOCAL_NOTICE = (
     "Atenção: títulos, contribuições, custódia, reservas, entregas, contratos, conciliação bancária, "
     "documentos, coleta, fixação de preço e laudos de qualidade ficam só nesta estação e não são "
-    "enviados às outras. Lance esses módulos sempre na mesma estação."
+    "enviados às outras. Lance esses módulos sempre na mesma estação. O preço só pode ser fixado na estação principal."
 )
 
 

@@ -1746,6 +1746,19 @@ class CustodyAuthorizationDTO:
     entry_movement_id: str | None = None
 
 
+@dataclass(frozen=True)
+class ReleaseElsewhereDTO:
+    """Liberação de custódia registrada em outra estação. ``member_ids`` tem um só quando não há dúvida de quem é."""
+    id: str
+    product_id: str
+    quantity: Decimal
+    unit: str
+    authorization_date: date
+    document_reference: str
+    owner_name: str
+    member_ids: tuple[str, ...]
+
+
 @dataclass
 class StockReservationCreateDTO:
     """Solicitação de reserva de estoque próprio disponível (F14)."""

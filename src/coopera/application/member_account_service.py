@@ -32,6 +32,7 @@ from coopera.application.dtos import (
 from coopera.application.price_fixation_service import PriceFixationService
 from coopera.application.receiving_service import ReceivingService
 from coopera.application.session_context import SessionContext
+from coopera.application.sync.principal_station import principal_station_name
 from coopera.application.title_service import (
     TitleService,
     hidden_private_title_ids,
@@ -194,7 +195,12 @@ class MemberAccountService:
                 key = (product_id, unit.strip().casefold())
                 if key in unpriced:
                     unpriced[key] -= fixed
-            for totals, state in ((stored, "guardados em custódia"), (unpriced, "liberados para venda sem preço fixado")):
+            principal = principal_station_name(s)
+            no_price = (
+                "liberados para venda sem preço fixado" if principal is None
+                else f"liberados para venda (o preço é fixado em «{principal}»; confira lá)"
+            )
+            for totals, state in ((stored, "guardados em custódia"), (unpriced, no_price)):
                 for key in sorted(totals, key=labels.__getitem__):
                     if totals[key] > ZERO:
                         name, unit = labels[key]

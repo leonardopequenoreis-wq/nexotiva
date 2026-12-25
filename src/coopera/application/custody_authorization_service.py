@@ -19,7 +19,11 @@ from uuid import uuid4
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from coopera.application.dtos import CustodyAuthorizationCreateDTO, CustodyAuthorizationDTO
+from coopera.application.dtos import (
+    CustodyAuthorizationCreateDTO,
+    CustodyAuthorizationDTO,
+    ReleaseElsewhereDTO,
+)
 from coopera.application.fixation_rules import end_fixations, fixations_of_authorization
 from coopera.application.origin_rules import origin_balance, sales_using_release
 from coopera.application.session_context import SessionContext
@@ -29,7 +33,7 @@ from coopera.domain.custody import custody_key, releasable
 from coopera.domain.entities import InventoryMovement, utc_now
 from coopera.domain.exceptions import EntityNotFoundError, ValidationError
 from coopera.domain.money_dates import check_money_date
-from coopera.domain.stock_notes import OWNER_SEPARATOR
+from coopera.domain.stock_notes import release_document_and_owner, release_note
 from coopera.domain.value_objects import (
     AuditAction,
     CustodyAuthorizationStatus,
@@ -273,7 +277,7 @@ class CustodyAuthorizationService:
                     movement_date=dto.authorization_date,
                     reference_type="CUSTODY_AUTHORIZATION",
                     reference_id=auth_id,
-                    notes=f"Liberação comercial de custódia ({doc_ref}){OWNER_SEPARATOR}{member.name}",
+                    notes=release_note(doc_ref, member.name),
                     responsible_user=operator_name,
                     custody_regime="CUSTODY",
                 )
@@ -477,6 +481,24 @@ class CustodyAuthorizationService:
                 f"Esta liberação não pode ser revogada: {format_quantity(balance.used_without_release, row.unit)} do "
                 f"cooperado já são origem de venda pelo preço fixado na entrega e dependem dela. {way_out}"
             )
+
+    def list_releases_elsewhere(self) -> list[ReleaseElsewhereDTO]:
+        """Liberações feitas em outra estação, da mais nova para a mais antiga.
+
+        A autorização fica só na estação que a registrou. O que aparece aqui é refeito pelas movimentações de
+        estoque, e serve para fixar o preço na Sede (25/12/2026).
+        """
+        SessionContext.require_any_permission(Permission.INVENTORY_READ, Permission.SALES_READ)
+        with self._create_session() as s:
+            result = []
+            for release in ReceivingRepository(session=s).releases_elsewhere():
+                document, owner = release_document_and_owner(release.notes)
+                result.append(ReleaseElsewhereDTO(
+                    id=release.id, product_id=release.product_id, quantity=release.quantity, unit=release.unit,
+                    authorization_date=release.released_on, document_reference=document, owner_name=owner,
+                    member_ids=tuple(sorted(release.owners)),
+                ))
+            return sorted(result, key=lambda row: (row.authorization_date, row.id), reverse=True)
 
     def list_authorizations(
         self,

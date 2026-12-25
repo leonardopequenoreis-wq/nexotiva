@@ -9,7 +9,7 @@ funções que gravaram os valores, para um erro nelas não esconder o próprio e
 """
 
 from collections import defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
@@ -19,6 +19,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from coopera.application.deliveries_elsewhere import moved_elsewhere
+from coopera.application.fixation_rules import released_and_priced
 from coopera.application.numeric_integrity import scan_inexact_numeric_values
 from coopera.application.receiving_service import ReceivingService
 from coopera.application.session_context import SessionContext
@@ -237,6 +238,7 @@ class BooksCheckService:
     def _fixations(self, session: Session) -> BooksCheckItemDTO:
         titles = {title.id: title for title in _alive(session, FinancialTitleModel)}
         fixations, problems = _alive(session, PriceFixationModel), []
+        problems += self._priced_without_release(session, fixations)
         for row in fixations:
             name = f"Preço fixado em {row.fixation_date:%d/%m/%Y}, {format_quantity(row.fixed_quantity, row.unit)}"
             if _money(row.fixed_quantity, row.unit_price) != row.gross_amount:
@@ -250,6 +252,30 @@ class BooksCheckService:
             if open_title and row.status == PriceFixationStatus.CANCELLED.value:
                 problems.append(f"{name}: foi cancelado, mas o título de {format_currency(title.original_amount)} continua.")
         return BooksCheckItemDTO("Preços fixados e valores a pagar", len(fixations), tuple(problems))
+
+    def _priced_without_release(self, session: Session, fixations: Sequence[PriceFixationModel]) -> list[str]:
+        """25/12/2026: o preço fica só nesta estação, e a liberação dele pode ter sido desfeita em outra.
+
+        Compara por cooperado e produto: a liberação revogada e feita de novo tem outro identificador, e o preço
+        continua certo.
+        """
+        here = set(session.scalars(select(CustodyAuthorizationModel.id)))
+        members, products = self._names(session)
+        problems = []
+        for member, product in sorted({
+            (row.member_id, row.product_id) for row in fixations
+            if row.status == PriceFixationStatus.CONFIRMED.value
+            and row.custody_authorization_id and row.custody_authorization_id not in here
+        }):
+            released, priced = released_and_priced(session, member, product, in_doubt=True)
+            if priced > released and product in products:
+                unit = products[product].default_unit
+                problems.append(
+                    f"{members.get(member)}: {format_quantity(priced, unit)} de {products[product].name} com preço, mas só "
+                    f"{format_quantity(released, unit)} liberados. Uma liberação feita em outra estação foi revogada. Se o "
+                    "preço vale, libere o produto de novo; se não vale, cancele o título dele em Financeiro, na aba Títulos."
+                )
+        return problems
 
     def _weighing(self, session: Session) -> BooksCheckItemDTO:
         """Bruto - tara = líquido; aceito até o líquido, conforme a situação; preço fixado até o aceito."""

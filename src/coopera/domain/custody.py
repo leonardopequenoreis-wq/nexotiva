@@ -47,6 +47,23 @@ class CustodyRelease:
 
 
 @dataclass(frozen=True)
+class ReleaseElsewhere:
+    """Liberação registrada em outra estação, refeita pelas movimentações de estoque dela.
+
+    ``quantity`` é o que ainda está liberado. ``owners`` são os cooperados que usam o nome escrito nela: um só
+    quando o nome identifica a pessoa, nenhum ou vários quando há dúvida.
+    """
+
+    id: str
+    product_id: str
+    unit: str
+    quantity: Decimal
+    released_on: date
+    notes: str
+    owners: frozenset[str]
+
+
+@dataclass(frozen=True)
 class CustodyAllocation:
     """``by_lot``: quanto foi liberado de cada entrega. ``uncovered``: liberado sem entrega que cubra."""
 
