@@ -143,19 +143,19 @@ class PhysicalCountDialog(QDialog):
         for row, pos in enumerate(self.positions):
             p_it = QTableWidgetItem(f"{pos.product_name} ({pos.product_unit})")
             p_it.setData(Qt.ItemDataRole.UserRole, pos)
-            exp_it = QTableWidgetItem(f"{pos.own_balance:.3f}".replace(".", ","))
+            exp_it = QTableWidgetItem(format_quantity(pos.own_balance))
             exp_it.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-            res_it = QTableWidgetItem(f"{pos.reserved_balance:.3f}".replace(".", ","))
+            res_it = QTableWidgetItem(format_quantity(pos.reserved_balance))
             res_it.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
 
-            inp = _CountField(f"{pos.own_balance:.3f}".replace(".", ","))
+            inp = _CountField(format_quantity(pos.own_balance))
             inp.setAccessibleName(f"Quantidade contada para {pos.product_name}")
             inp.setAlignment(Qt.AlignmentFlag.AlignRight)
             inp.textChanged.connect(lambda _text, r=row: self._update_variance(r))
             inp.returnPressed.connect(partial(self._focus_after_row, row))
             self._count_inputs.append(inp)
 
-            var_it = QTableWidgetItem("0,000")
+            var_it = QTableWidgetItem(format_quantity(0))
             var_it.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
 
             self.table.setItem(row, 0, p_it)
@@ -200,9 +200,11 @@ class PhysicalCountDialog(QDialog):
         for row, pos in enumerate(self.positions):
             before, now = self._expected[row], balances.get(pos.product_id, self._expected[row])
             self._expected[row] = now
-            self.table.item(row, 1).setText(f"{now:.3f}".replace(".", ","))
-            if self._count_inputs[row].text().strip() == f"{before:.3f}".replace(".", ","):
-                self._count_inputs[row].setText(f"{now:.3f}".replace(".", ","))
+            self.table.item(row, 1).setText(format_quantity(now))
+            field = self._count_inputs[row]
+            # Quem digita um valor igual ao saldo do outro dia também contou: ``isModified`` separa os dois.
+            if not field.isModified() and field.text().strip() == format_quantity(before):
+                field.setText(format_quantity(now))
             self._update_variance(row)
 
     def _update_variance(self, row: int) -> None:
@@ -213,7 +215,7 @@ class PhysicalCountDialog(QDialog):
             counted = parse_quantity(self._count_inputs[row].text().strip())
             diff = (counted - self._expected[row]).quantize(Decimal("0.001"))
             sign = "+" if diff > Decimal("0.000") else ""
-            var_it.setText(f"{sign}{diff:.3f}".replace(".", ","))
+            var_it.setText(f"{sign}{format_quantity(diff)}")
             if diff > Decimal("0.000"):
                 var_it.setForeground(QColor(palette.income_green))
             elif diff < Decimal("0.000"):

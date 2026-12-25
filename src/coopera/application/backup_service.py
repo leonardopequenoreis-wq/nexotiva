@@ -9,6 +9,7 @@ atômicos e íntegros sem bloqueio de leituras e sem riscos de corrupção em mo
 
 import hashlib
 import json
+import logging
 import os
 import re
 import secrets
@@ -20,10 +21,13 @@ from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
+from sqlalchemy.exc import SQLAlchemyError
+
 from coopera.application.backup_encryption_service import BackupEncryptionService, seal_package
 from coopera.application.dtos import BackupHealthDTO, BackupMetadataDTO, format_backup_datetime
 from coopera.application.session_context import SessionContext
 from coopera.application.sync.keystore import KeyStoreUnavailableError, get_default_channel_keystore
+from coopera.application.sync.spoke_join import SPOKE_JOIN_AUDIT_ENTITY
 from coopera.config import config
 from coopera.domain.backup_exceptions import InvalidBackupArchiveError
 from coopera.domain.exceptions import ValidationError
@@ -42,10 +46,12 @@ from coopera.infrastructure.backup.validator import (
     BackupValidator,
     compute_backup_metadata_hmac,
 )
-from coopera.infrastructure.database.connection import DatabaseManager
+from coopera.infrastructure.database.connection import DatabaseManager, get_session_factory
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
 from coopera.infrastructure.repositories.cooperative_repo import CooperativeRepository
 from coopera.utils.atomic_io import safe_create_temp_file
+
+logger = logging.getLogger(__name__)
 
 _QUARANTINE_FILE_RE = re.compile(r"^([0-9a-f]{64})\.coopera-data$")
 
@@ -187,6 +193,34 @@ def _newest_first(moment: datetime) -> tuple[bool, datetime]:
     return moment <= datetime.now(UTC) + timedelta(days=1), moment
 
 
+def _fingerprint(metadata: dict) -> str:
+    """Impressão digital do banco copiado; vazia se o resumo não a traz."""
+    return str((metadata.get("database") or {}).get("sha256") or "").lower()
+
+
+def _copies_of_this_database() -> set[str]:
+    """Impressões digitais das cópias feitas destes dados, ou restauradas neles, segundo a auditoria.
+
+    A auditoria mora no próprio banco. Uma cópia de outro computador não está nela, nem as feitas depois da
+    cópia que foi restaurada: nenhuma dessas guarda os dados atuais. As de antes da última adesão à Sede
+    também não, porque a adesão troca os dados e mantém a auditoria. O nome do arquivo não conta: pode ser
+    trocado. Sem conseguir ler a auditoria, nenhuma cópia é dada como em dia, e a tela de cópias abre.
+    """
+    try:
+        with get_session_factory()() as session:  # fechada aqui: aberta, atrasaria a troca do banco na restauração
+            audit = AuditRepository(session=session)
+            copies = audit.details_of("DatabaseBackup", (AuditAction.BACKUP_CREATED, AuditAction.BACKUP_RESTORED))
+            joins = audit.details_of(SPOKE_JOIN_AUDIT_ENTITY)
+    except SQLAlchemyError:
+        logger.exception("Não foi possível ler o registro das cópias de segurança.")
+        return set()
+    joined = max((moment for moment, record in joins if record.get("event") == "JOIN_PACKAGE_ACCEPTED"), default=None)
+    return {
+        str(record["sha256"]).lower() for moment, record in copies
+        if record.get("sha256") and (joined is None or moment > joined)
+    }
+
+
 def _place_without_overwriting(tmp_name: str, target: Path) -> Path:
     """Põe a cópia pronta no destino; se o nome já existe, usa ``nome_2``, ``nome_3``... (R35).
 
@@ -219,24 +253,33 @@ class BackupService:
         reference_date: date | None = None,
         stale_days: int = BACKUP_STALE_DAYS,
     ) -> BackupHealthDTO:
-        """Inspeciona a pasta de backups locais e informa se a cópia mais recente está desatualizada."""
+        """Inspeciona a pasta de backups locais e informa se a cópia mais recente está desatualizada.
+
+        Só conta a cópia destes dados. A de outro computador, mesmo recente, não protege os daqui e só
+        aparece em ``other_copies_count``.
+        """
         # A-N09 (Inc 186): guarda própria, a mesma da lista de backups.
         SessionContext.require_any_permission(Permission.BACKUP_CREATE, Permission.BACKUP_RESTORE)
         target_dir = Path(backup_dir) if backup_dir else config.backups_dir
         ref = reference_date or date.today()
-        invalid_count = 0
+        invalid_count = other_count = 0
         encryption = BackupEncryptionService()
         entries = [
             entry for entry in (target_dir.iterdir() if target_dir.is_dir() else ())
             if entry.name.endswith(".coopera-backup") and not entry.is_symlink() and entry.is_file()
         ]
+        ours = _copies_of_this_database() if entries else set()
         copies: list[tuple[tuple[bool, datetime], Path]] = []
         for entry in entries:
             try:
                 meta, _sheet = read_copy_summary(entry, encryption)
                 if meta is None:
-                    continue  # cifrada por outra instalação: não conta como cópia em dia
+                    other_count += 1  # cifrada por outra instalação
+                    continue
                 BackupValidator.validate_metadata(meta, allow_previous_schema=True)
+                if _fingerprint(meta) not in ours:
+                    other_count += 1
+                    continue
                 copies.append((_newest_first(copy_moment(entry, meta)), entry))
             except Exception:
                 invalid_count += 1
@@ -260,6 +303,7 @@ class BackupService:
                 stale_threshold_days=stale_days,
                 backups_count=0,
                 invalid_backups_count=invalid_count,
+                other_copies_count=other_count,
             )
 
         trusted_date, last_moment = copies[0][0]
@@ -273,6 +317,7 @@ class BackupService:
             stale_threshold_days=stale_days,
             backups_count=len(copies),
             invalid_backups_count=invalid_count,
+            other_copies_count=other_count,
         )
 
     def get_backup_health(

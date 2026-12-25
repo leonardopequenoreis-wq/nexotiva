@@ -9,6 +9,7 @@ from uuid import uuid4
 
 import pytest
 from PySide6.QtCore import QDate
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from coopera.application.dtos import (
@@ -249,13 +250,26 @@ def test_count_screen_shows_the_balance_of_the_chosen_day(coop, counted):
     service = coop.svcs.inventory_service
     dialog = PhysicalCountDialog(service, service.get_stock_position())
     field = dialog._count_inputs[0]
-    assert (dialog.table.item(0, 1).text(), field.text()) == ("70,000", "70,000")
+    assert (dialog.table.item(0, 1).text(), field.text()) == ("70,0", "70,0")
     dialog.date_edit.setDate(QDate.currentDate().addDays(-10))
-    assert (dialog.table.item(0, 1).text(), field.text()) == ("100,000", "100,000")
+    assert (dialog.table.item(0, 1).text(), field.text()) == ("100,0", "100,0")
     field.setText("99")
-    assert dialog.table.item(0, 4).text() == "-1,000"
+    assert dialog.table.item(0, 4).text() == "-1,0"
     dialog.date_edit.setDate(QDate.currentDate())
-    assert (field.text(), dialog.table.item(0, 4).text()) == ("99", "+29,000")  # o digitado não se perde
+    assert (field.text(), dialog.table.item(0, 4).text()) == ("99", "+29,0")  # o digitado não se perde
+
+
+def test_a_typed_count_equal_to_the_balance_stays_when_the_day_changes(coop, counted):
+    """O campo já vem com o saldo: digitar o mesmo número é contar, e a falta do outro dia não pode sumir."""
+    from coopera.presentation.dialogs.physical_count_dialog import PhysicalCountDialog
+
+    service = coop.svcs.inventory_service
+    dialog = PhysicalCountDialog(service, service.get_stock_position())
+    field = dialog._count_inputs[0]
+    field.selectAll()
+    QTest.keyClicks(field, "70,0")
+    dialog.date_edit.setDate(QDate.currentDate().addDays(-10))
+    assert (field.text(), dialog.table.item(0, 4).text()) == ("70,0", "-30,0")
 
 
 # --- E13, E18, M6: o que não pode ser lançado ----------------------------------------------------

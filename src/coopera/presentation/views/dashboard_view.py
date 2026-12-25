@@ -349,8 +349,13 @@ class DashboardView(QWidget):
         )
         if show_backup_alert:
             if not metrics.backup_health.has_backup:
+                missing = (
+                    "nenhuma cópia reconhecida dos dados atuais deste computador"
+                    if metrics.backup_health.other_copies_count
+                    else "nenhuma cópia de segurança válida encontrada"
+                )
                 backup_line = (
-                    "Backup: nenhuma cópia de segurança válida encontrada. "
+                    f"Backup: {missing}. "
                     "Acesse Cópias de Segurança para proteger os dados."
                 )
             else:

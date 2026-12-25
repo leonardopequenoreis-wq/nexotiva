@@ -754,9 +754,12 @@ class BackupView(QWidget):
 
     def _update_backup_health_label(self):
         health = BackupService.inspect_backup_health()
+        others = health.other_copies_count
         if not health.has_backup:
             self.backup_health_label.setText(
-                "Situação: nenhuma cópia de segurança válida encontrada na pasta padrão."
+                "Situação: nenhuma cópia reconhecida dos dados atuais deste computador. O que está na lista pode ser "
+                "de outro computador, ou de antes de uma restauração ou adesão — recomenda-se fazer uma cópia."
+                if others else "Situação: nenhuma cópia de segurança válida encontrada na pasta padrão."
             )
             self.backup_health_label.setStyleSheet(
                 "font-size: 12px; font-weight: 600; color: #92400E; "
@@ -767,7 +770,8 @@ class BackupView(QWidget):
             day_noun = plural(d, "dia", "dias")
             last_str = format_date(health.last_backup_date) if health.last_backup_date else "-"
             self.backup_health_label.setText(
-                f"Situação: última cópia há {d} {day_noun} (em {last_str}) — recomenda-se atualizar."
+                f"Situação: última cópia{' dos dados atuais deste computador' if others else ''} há {d} {day_noun} "
+                f"(em {last_str}) — recomenda-se atualizar."
             )
             self.backup_health_label.setStyleSheet(
                 "font-size: 12px; font-weight: 600; color: #92400E; "
