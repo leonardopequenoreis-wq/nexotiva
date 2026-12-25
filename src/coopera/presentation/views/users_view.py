@@ -121,7 +121,7 @@ class UsersView(QWidget):
         self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.itemSelectionChanged.connect(self._update_action_buttons)
-        self.table.doubleClicked.connect(self._edit_user)
+        self.table.doubleClicked.connect(lambda _index: self.btn_edit.click())
         layout.addWidget(self.table)
 
         # -------------------------------------------------------------

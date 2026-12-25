@@ -205,6 +205,7 @@ class DocumentsPanel(QWidget):
         for idx, doc in enumerate(self._docs):
             entity_txt = f"{_ENTITY_LABELS.get(doc.entity_type, doc.entity_type)}: {members.get(doc.entity_id or '', doc.entity_label)}"
             self.table.setItem(idx, 0, QTableWidgetItem(entity_txt))
+            self.table.item(idx, 0).setData(Qt.ItemDataRole.UserRole, doc.id)
             self.table.setItem(idx, 1, QTableWidgetItem(doc.doc_type))
             self.table.setItem(idx, 2, QTableWidgetItem(doc.title))
             self.table.setItem(idx, 3, QTableWidgetItem(doc.reference_code or "—"))

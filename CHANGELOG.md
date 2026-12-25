@@ -8,7 +8,8 @@ Este arquivo resume, para quem usa o Nexotiva, o que muda em cada versão e o qu
 - Mudança: o recebimento e a liberação de custódia novos não trazem mais o primeiro cooperado da lista já escolhido. É preciso selecionar a pessoa.
 - Melhoria: ao cadastrar um cooperado com nome que já existe, a tela mostra quem já está cadastrado e pergunta se é outra pessoa.
 - Melhoria: antes de restaurar, a tela avisa se a cópia escolhida deixará a base em modo de consulta. Nesse modo, uma faixa no alto do programa diz o próximo passo, o botão e a estação, e ficam apagadas as ações que a base recusaria. Antes, a pessoa só descobria ao tentar gravar.
-- Melhoria: em **Estoque → Custódia**, a lista mostra quanto de cada liberação já tem preço e quanto falta. A janela **Fixar Preço** mostra o cooperado e o produto e sugere só o que falta.
+- Melhoria: em **Estoque → Custódia**, a lista mostra quanto de cada liberação já tem preço e quanto falta. A janela **Fixar Preço** mostra o cooperado e o produto e sugere só o que falta. Se o laudo do produto estiver reprovado, a lista diz isso e o botão fica apagado.
+- Correção: ao atualizar uma lista, a escolha acompanha o registro. Antes, um lançamento novo no alto, ou um título pago que saía do filtro, deixava escolhido o registro de outra pessoa. **Revogar Autorização** e **Cancelar Título** passam a dizer de quem é.
 - Melhoria: a primeira entrega de um item sem origem completa mostra a quantidade sem origem e oferece informá-la, quando há política de contribuição valendo. Antes, a contribuição deixava de ser apurada sem aviso.
 - Correção: o aviso ao preparar a adesão de uma estação dizia que o preço podia ser fixado de novo na outra. Só a Sede fixa preço.
 - Melhoria: os detalhes da **Auditoria** aparecem em português também nos eventos de sincronização, recuperação e vínculo entre estações, e a recuperação mostra o nome da estação.

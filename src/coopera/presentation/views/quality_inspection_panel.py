@@ -10,7 +10,7 @@ from collections import Counter
 from datetime import date
 from decimal import Decimal
 
-from PySide6.QtCore import QDate
+from PySide6.QtCore import QDate, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QComboBox,
@@ -419,6 +419,7 @@ class QualityInspectionPanel(QWidget):
         self.table.setRowCount(len(self._items))
         for idx, it in enumerate(self._items):
             self.table.setItem(idx, 0, QTableWidgetItem(format_date(it.inspection_date)))
+            self.table.item(idx, 0).setData(Qt.ItemDataRole.UserRole, it.id)
             self.table.setItem(idx, 1, QTableWidgetItem(it.product_name))
             if it.is_linked:
                 whose = " · ".join(filter(None, [it.member_name, format_date(it.delivered_on) if it.delivered_on else ""]))

@@ -37,7 +37,7 @@ from coopera.presentation.components.table_utils import (
     finalize_table_display,
 )
 from coopera.presentation.styles.palette import palette
-from coopera.utils.formatting import format_currency, format_date, member_labels, plural
+from coopera.utils.formatting import format_currency, format_date, plural
 
 logger = logging.getLogger(__name__)
 
@@ -460,12 +460,11 @@ class DashboardView(QWidget):
 
         # Atualiza tabela de cooperados recentes (diferenciando homônimos — E4-16)
         self.mem_table.setRowCount(0)
-        labels = member_labels(metrics.recent_members)
         for mem in metrics.recent_members:
             row = self.mem_table.rowCount()
             self.mem_table.insertRow(row)
 
-            item_name = QTableWidgetItem(labels[mem.id])
+            item_name = QTableWidgetItem(metrics.member_labels.get(mem.id, mem.name))
             item_comm = QTableWidgetItem(mem.community or "-")
             item_status = QTableWidgetItem(mem.status_label)
 

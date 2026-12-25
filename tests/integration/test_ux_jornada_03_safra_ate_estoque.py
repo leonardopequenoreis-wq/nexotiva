@@ -230,7 +230,7 @@ def test_jornada03_caminho_feliz_safra_ate_estoque(db_session, monkeypatch):
 
     def _accept_receiving(dlg: _DecisionDialog) -> int:
         assert dlg.amount is not None
-        assert dlg.amount.text() == "120,500"
+        assert dlg.amount.text() == "120,5"
         dlg._submit()
         return int(QDialog.DialogCode.Accepted)
 

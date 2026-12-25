@@ -35,6 +35,7 @@ from coopera.application.dtos import (
     SaleCreateDTO,
     SaleItemCreateDTO,
 )
+from coopera.application.fixation_rules import PriceLimit
 from coopera.application.sync.readable_report import describe_payload
 from coopera.domain.exceptions import EntityNotFoundError, SyncCausalError, ValidationError
 from coopera.domain.stock_notes import (
@@ -299,6 +300,10 @@ def test_a_name_two_members_have_is_confirmed_by_a_person(released_at_the_post):
             _fix(svcs, hub.shared, product, release, 10)
         with pytest.raises(ValidationError, match="João entregou 0,0 kg"):
             _fix(svcs, other, product, release, 10)
+        # A janela não pode dizer que o produto "já tem preço": quem foi escolhido é que não entregou nada.
+        wrong = svcs.price_fixation_service.get_price_balance(release, other)
+        assert (wrong.remaining, wrong.limit) == (0, PriceLimit.NOT_DELIVERED)
+        assert svcs.price_fixation_service.get_price_balance(release, joao).limit is None
         price = _fix(svcs, joao, product, release, 60)
         # A resposta vale para a liberação inteira: ela sai da custódia dele e não pode ser dividida com o outro.
         assert svcs.custody_authorization_service.list_releases_elsewhere()[0].member_ids == (joao,)

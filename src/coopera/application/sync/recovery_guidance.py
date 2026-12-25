@@ -41,6 +41,8 @@ BTN_READINESS = "O que falta para liberar?"
 BTN_RELEASE = "Liberar sincronização"
 BTN_ROTATE = "Recomeçar em nova geração"
 BTN_REVOKE = "Revogar dispositivo"
+BTN_ADVANCED = "Mostrar ações avançadas"
+_THERE = f"abra «{BTN_ADVANCED}», escolha esta estação em «Dispositivo»"
 
 _LOST_STATION = (
     f"Se {{station}} foi perdida e não volta mais, o Administrador usa «{BTN_REVOKE}» nesta tela: ela deixa "
@@ -63,7 +65,9 @@ class RecoveryStepDTO:
         """Uma frase, para a faixa da janela principal."""
         where = f"em {self.station}" if self.station else "nesta estação"
         who = " (só o Administrador)" if self.admin_only else ""
-        return f"{where}, em Sincronização, use «{self.button}»{who}."
+        # Na base restaurada as ações avançadas já vêm abertas; na outra estação, não.
+        path = f"em Sincronização, clique em «{BTN_ADVANCED}» e " if self.station else "em Sincronização, "
+        return f"{where}, {path}use «{self.button}»{who}."
 
 
 @dataclass(frozen=True)
@@ -87,7 +91,8 @@ def next_recovery_step(
     if not readiness.recovery_pending:
         return None
     first = {}
-    for blocker in readiness.blockers:
+    # Quem ainda não recebeu pedido vem antes de quem já foi pedido: uma estação lenta não segura as outras.
+    for blocker in sorted(readiness.blockers, key=lambda b: b.peer_device_id in readiness.waiting_peers):
         first.setdefault(blocker.code, blocker)
 
     def has(*codes: str):
@@ -136,8 +141,8 @@ def next_recovery_step(
         if peer_id in readiness.waiting_peers:
             return RecoveryStepDTO(
                 BTN_ANSWER, station,
-                f"O pedido já foi criado aqui. Leve o arquivo até {station}, use lá «{BTN_ANSWER}» e traga a "
-                f"resposta. De volta a esta estação, escolha {station} em «Dispositivo» e use «{BTN_COMPARE}». "
+                f"O pedido já foi criado aqui. Leve o arquivo até {station}. Lá, em Sincronização, {_THERE}, use "
+                f"«{BTN_ANSWER}» e traga a resposta. De volta a esta estação, escolha {station} em «Dispositivo» e use «{BTN_COMPARE}». "
                 f"Se o arquivo do pedido se perdeu, use «{BTN_REQUEST}» de novo. {lost}",
                 peer_device_id=peer_id,
             )
@@ -147,8 +152,8 @@ def next_recovery_step(
         )
         return RecoveryStepDTO(
             BTN_REQUEST, None,
-            f"Escolha {station} em «Dispositivo» e salve o pedido num pen drive. Depois, em {station}, use "
-            f"«{BTN_ANSWER}»; e aqui, de volta, «{BTN_COMPARE}».{again} {lost}",
+            f"Escolha {station} em «Dispositivo» e salve o pedido num pen drive. Depois, em {station}, {_THERE} e "
+            f"use «{BTN_ANSWER}»; e aqui, de volta, «{BTN_COMPARE}».{again} {lost}",
             peer_device_id=peer_id,
         )
     owed = has(PEER_HAS_OTHER_ORIGIN_EVENTS, MISSING_SEQUENCES)
@@ -163,7 +168,7 @@ def next_recovery_step(
         station = " ou ".join(name(peer) for peer in peers)
         return RecoveryStepDTO(
             BTN_SEND_EVENTS, station,
-            f"Faltam aqui lançamentos que {station} tem. Leve até lá o mesmo arquivo do pedido, use "
+            f"Faltam aqui lançamentos que {station} tem. Leve até lá o mesmo arquivo do pedido, {_THERE}, use "
             f"«{BTN_SEND_EVENTS}» e traga o arquivo. De volta a esta estação, use «{BTN_KEEP_EVENTS}» e depois "
             f"«{BTN_APPLY}».",
             peer_device_id=peers[0],

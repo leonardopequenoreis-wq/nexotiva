@@ -155,12 +155,68 @@ def test_next_step_names_the_button_and_the_station(peers, coverage, waiting, bu
     assert (step.button, step.station, step.admin_only) == (button, station, admin)
     assert f"«{button}»" in step.summary
     assert (station or "nesta estação") in step.summary
+    # Na outra estação os botões da recuperação ficam recolhidos: o texto precisa dizer onde abrir.
+    for text in (step.summary, step.detail):
+        assert (f"«{guidance.BTN_ADVANCED}»" in text) == (station is not None or (text is step.detail and
+                                                           button == guidance.BTN_REQUEST))
 
 
 def test_the_second_station_is_the_one_asked_for_and_loss_is_explained():
     step = next_recovery_step(_evaluate((_peer(), _peer("q", confirmation=None))), NAMES)
     assert step.peer_device_id == "q" and "«Posto Serra»" in step.detail and "Posto Rio" not in step.detail
     assert "foi perdida" in step.detail and f"«{guidance.BTN_REVOKE}»" in step.detail
+
+
+def test_a_station_that_does_not_answer_does_not_hold_the_others():
+    both = _evaluate((_peer(confirmation=None), _peer("q", confirmation=None)))
+    ask = next_recovery_step(replace(both, waiting_peers=("p",)), NAMES)
+    assert (ask.button, ask.peer_device_id) == (guidance.BTN_REQUEST, "q")
+    wait = next_recovery_step(replace(both, waiting_peers=("p", "q")), NAMES)
+    assert (wait.button, wait.peer_device_id) == (guidance.BTN_ANSWER, "p")
+
+
+def test_reloading_keeps_the_station_the_person_chose(restored, monkeypatch):
+    window = _window(restored)
+    try:
+        window._on_navigate("sync")
+        view = window.view_sync
+        view.combo_peers.clear()
+        for peer in ("p", "q"):
+            view.combo_peers.addItem(NAMES[peer], peer)
+        both = _evaluate((_peer(confirmation=None), _peer("q", confirmation=None)))
+        waiting = []
+        monkeypatch.setattr(
+            view.sync_service, "get_recovery_readiness", lambda: replace(both, waiting_peers=tuple(waiting)))
+        view._show_recovery_step()
+        assert view.combo_peers.currentData() == "p"
+        view.combo_peers.setCurrentIndex(1)
+        view._show_recovery_step()
+        assert view.combo_peers.currentData() == "q"  # o passo é o mesmo: a escolha fica
+        view.combo_peers.setCurrentIndex(0)
+        waiting.append("p")
+        view._show_recovery_step()
+        assert view.combo_peers.currentData() == "q"  # o passo mudou: agora é a vez da outra
+    finally:
+        window.close()
+
+
+def test_double_click_obeys_the_disabled_button(restored, monkeypatch):
+    opened = []
+    window = _window(restored)
+    try:
+        for key, name in (("members", "open_edit_member_dialog"), ("products", "open_edit_product_dialog"),
+                          ("costs", "_edit_selected_cost")):
+            window._on_navigate(key)
+            screen = window.stack.currentWidget()
+            monkeypatch.setattr(type(screen), name, lambda self, *_a, _name=name: opened.append(_name))
+            assert screen.table.rowCount(), key
+            screen.table.selectRow(0)
+            assert not screen.btn_edit.isEnabled(), key
+            screen.table.doubleClicked.emit(screen.table.model().index(0, 0))
+            screen.table.cellDoubleClicked.emit(0, 0)
+        assert opened == []
+    finally:
+        window.close()
 
 
 def test_confirmation_from_before_the_apply_asks_for_a_new_round():

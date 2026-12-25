@@ -153,7 +153,7 @@ def test_restore_recovery_flow_between_independent_processes(tmp_path):
     assert restored["local_counter"] == K + 2 and len(restored["members"]) == 2
     blocked = r.run("member", name="Depois da restauração")
     assert "SYNC_RESTORE_RECOVERY_REQUIRED" in blocked.get("message", "")
-    assert "recuperação coordenada" in blocked["message"]  # texto pt-BR íntegro entre processos
+    assert "até concluir a recuperação em Sincronização" in blocked["message"]  # texto pt-BR íntegro entre processos
     assert "SYNC_RESTORE_RECOVERY_REQUIRED" in r.run(
         "export_batch", peer_id=p.device_id, output=str(r.home / "nao-deve-existir.coopera-data")
     ).get("message", "")

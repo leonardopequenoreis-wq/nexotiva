@@ -25,10 +25,11 @@ from PySide6.QtWidgets import (
 
 from coopera.application import dtos as d
 from coopera.application.bootstrap import build_application_services
+from coopera.application.fixation_rules import PriceLimit
 from coopera.application.receiving_contracts import ReceivingDecisionDTO, ReceivingProposalDTO
 from coopera.application.session_context import SessionContext
 from coopera.domain.exceptions import CooperaDomainError
-from coopera.domain.value_objects import UserRole
+from coopera.domain.value_objects import QualityVerdict, UserRole
 from coopera.presentation.views.custody_authorizations_panel import CustodyAuthorizationsPanel
 
 DAY = date(2026, 12, 20)
@@ -193,3 +194,34 @@ def test_the_list_explains_when_the_rest_was_priced_elsewhere(w):
     panel.table.selectRow(0)
     assert not panel.btn_fix_price.isEnabled() and "por outra liberação ou entrega" in panel.btn_fix_price.toolTip()
     panel.close()
+
+
+@pytest.mark.parametrize("linked", [True, False])
+def test_a_rejected_report_after_the_release_turns_the_action_off(w, linked):
+    receipt = w.deliver("50")
+    release = w.release("40", receipt if linked else None)
+    quality = w.svcs.quality_inspection_service
+    report = quality.record_inspection(d.QualityInspectionCreateDTO(
+        product_id=w.product.id, member_id=w.member.id, receiving_id=receipt, inspection_date=DAY,
+        verdict=QualityVerdict.REJECTED))
+    assert (w.balance(release).remaining, w.balance(release).limit) == (0, PriceLimit.REJECTED_REPORT)
+    with pytest.raises(CooperaDomainError, match="reprovado"):
+        w.fix("1", release.id)
+    panel = w.panel()
+    panel.table.selectRow(0)
+    assert panel.table.item(0, 5).text() == "Reprovado"
+    assert not panel.btn_fix_price.isEnabled() and "Reprovado" in panel.btn_fix_price.toolTip()
+    quality.update_verdict(report.id, QualityVerdict.APPROVED, notes="Nova amostra")
+    panel.refresh()
+    assert panel.table.item(0, 5).text() == "40,0 kg" and panel.btn_fix_price.isEnabled()
+    panel.close()
+
+
+def test_a_rejected_report_of_another_delivery_does_not_block_the_linked_one(w):
+    good, bad = w.deliver("50"), w.deliver("30")
+    release = w.release("40", good)
+    w.svcs.quality_inspection_service.record_inspection(d.QualityInspectionCreateDTO(
+        product_id=w.product.id, member_id=w.member.id, receiving_id=bad, inspection_date=DAY,
+        verdict=QualityVerdict.REJECTED))
+    assert (w.balance(release).remaining, w.balance(release).limit) == (Decimal("40.000"), None)
+    w.fix("40", release.id)

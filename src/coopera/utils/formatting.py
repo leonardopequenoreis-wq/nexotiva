@@ -237,8 +237,8 @@ class _Person(Protocol):
 
 
 def _cpf_mark(cpf: str | None) -> str:
-    if cpf and "*" in cpf:  # já escondido: mostrar outros dígitos dele o revelaria
-        return f" [CPF {cpf}]"
+    if cpf and "*" in cpf:  # já escondido deste perfil: o rótulo usa um pedaço do identificador no lugar
+        return ""
     digits = re.sub(r"[^0-9]", "", cpf or "")
     return f" [CPF •••{digits[-4:]}]" if len(digits) >= 4 else ""
 

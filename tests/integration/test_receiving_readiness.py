@@ -375,7 +375,7 @@ def test_receipt_shows_dates_signatures_and_non_fiscal_notice(setting, db_sessio
     for label in (
         "Comprovante", accepted.id[:8].upper(), "Registrado em", "Conferido em",
         "Conferente", "Umidade acima do limite", "Sacas úmidas", "Cooperado(a) titular",
-        "Não substitui nota fiscal", "80,000", "20,000",
+        "Não substitui nota fiscal", "80,0 kg", "20,0 kg",
     ):
         assert label in final
     assert copy.split("Emitido em")[0] == final.split("Emitido em")[0]

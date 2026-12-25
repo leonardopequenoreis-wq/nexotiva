@@ -168,7 +168,7 @@ def test_rejection_destination_in_two_parts(db_session, warnings):
     ev = _deliver(svcs, sale, "200,000", "180,000").created_event
 
     first = RejectionDestinationDialog(svcs.sale_delivery_service, ev)
-    assert first.qty_input.text() == "20,000"  # sugere a recusa toda
+    assert first.qty_input.text() == "20,0"  # sugere a recusa toda
     first.dest_combo.setCurrentIndex(first.dest_combo.findData(RejectionDestination.RETURNED_TO_STOCK))
     first.qty_input.setText("15,000")
     first._on_save()

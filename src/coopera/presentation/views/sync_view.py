@@ -965,6 +965,7 @@ class SyncView(QWidget):
         self.combo_peers.currentIndexChanged.connect(self._update_exchange_buttons)
         self._generation_active = False
         self._recovery_required = False
+        self._shown_step = None
         self._update_exchange_buttons()
         self._update_resolution_buttons()
         self._update_pending_buttons()
@@ -1039,6 +1040,7 @@ class SyncView(QWidget):
         self.lbl_pending.setText("Pendências na caixa de entrada: —")
         self.lbl_first_setup_hint.setVisible(False)
         self.lbl_recovery_step.setVisible(False)
+        self._shown_step = None
         self._clear_copy_feedback()
 
         self.combo_peers.clear()
@@ -2960,6 +2962,7 @@ class SyncView(QWidget):
     def _show_recovery_step(self) -> None:
         """Mostra no alto da tela o que fazer agora, com o botão e a estação."""
         if not self._recovery_required:
+            self._shown_step = None
             self.lbl_recovery_step.setVisible(False)
             return
         try:
@@ -2972,7 +2975,10 @@ class SyncView(QWidget):
             else f"Use «{BTN_READINESS}» para ver o que ainda impede liberar esta base."
         )
         self.lbl_recovery_step.setVisible(True)
-        if step is not None and step.peer_device_id:
+        # A estação do passo só é escolhida quando o passo muda: recarregar não desfaz a escolha da pessoa.
+        changed = step != self._shown_step
+        self._shown_step = step
+        if changed and step is not None and step.peer_device_id:
             index = self.combo_peers.findData(step.peer_device_id)
             if index >= 0:
                 self.combo_peers.setCurrentIndex(index)

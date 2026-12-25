@@ -20,6 +20,7 @@ from coopera.domain.device_identity import domain_error_title
 from coopera.domain.exceptions import CooperaDomainError, StaleRecordError
 from coopera.presentation.components.stat_card import StatCard
 from coopera.presentation.components.status_banner import StatusBanner
+from coopera.presentation.components.table_utils import same_record_selected
 
 logger = logging.getLogger(__name__)
 
@@ -141,8 +142,9 @@ def load_screen(view: QWidget, load: Callable[[], Any]) -> bool:
         view._load_failed = False
         _show_as_read(view)
     try:
-        if load() is False:
-            view._load_failed = True
+        with same_record_selected(*(view.findChildren(QTableWidget) if outermost else ())):
+            if load() is False:
+                view._load_failed = True
     except Exception as exc:
         logger.exception("Falha ao carregar a tela %s.", type(view).__name__)
         show_unread(view, str(exc) if isinstance(exc, CooperaDomainError) else NOT_READ)

@@ -688,6 +688,7 @@ class LogisticsPanel(QWidget):
         self.table_points.setRowCount(len(self._points))
         for idx, pt in enumerate(self._points):
             self.table_points.setItem(idx, 0, QTableWidgetItem(pt.name))
+            self.table_points.item(idx, 0).setData(Qt.ItemDataRole.UserRole, pt.id)
             self.table_points.setItem(idx, 1, QTableWidgetItem(pt.community))
             self.table_points.setItem(idx, 2, QTableWidgetItem(
                 members.get(pt.responsible_member_id or "", pt.responsible_display)
@@ -700,6 +701,7 @@ class LogisticsPanel(QWidget):
         self.table_schedules.setRowCount(len(self._schedules))
         for idx, sc in enumerate(self._schedules):
             self.table_schedules.setItem(idx, 0, QTableWidgetItem(format_date(sc.scheduled_date)))
+            self.table_schedules.item(idx, 0).setData(Qt.ItemDataRole.UserRole, sc.id)
             self.table_schedules.setItem(idx, 1, QTableWidgetItem(_DIR_LABELS.get(sc.direction, sc.direction)))
             self.table_schedules.setItem(
                 idx, 2, QTableWidgetItem(f"{sc.collection_point_name} ({sc.community})")

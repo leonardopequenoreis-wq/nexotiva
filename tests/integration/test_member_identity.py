@@ -134,7 +134,11 @@ def test_the_profile_without_the_cpf_gets_distinct_labels_and_no_new_digits(twin
     for labels in (twins.labels, twins.svcs.member_service.member_labels()):
         first, second = labels[twins.first.id], labels[twins.second.id]
         assert first != second
-        assert "•••" not in first + second and "4725" not in first and "7735" not in second
+        assert "CPF" not in first + second and "*" not in first + second
+        # Nenhum pedaço de três algarismos do CPF aparece, nem os do meio, que a máscara do cadastro mostra.
+        for label, digits in ((first, ("529", "982", "247")), (second, ("111", "444", "777"))):
+            shown = label.replace(twins.first.id[:8], "").replace(twins.second.id[:8], "")
+            assert not any(part in shown for part in digits)
 
 
 def test_new_release_and_new_delivery_start_without_a_member(twins, monkeypatch):

@@ -38,7 +38,7 @@ from coopera.application.dtos import (
     ProductDTO,
     ReleaseElsewhereDTO,
 )
-from coopera.application.fixation_rules import PriceBalance
+from coopera.application.fixation_rules import PriceBalance, PriceLimit
 from coopera.application.member_service import MemberService
 from coopera.application.price_fixation_service import PriceFixationService
 from coopera.application.product_service import ProductService
@@ -50,6 +50,7 @@ from coopera.domain.value_objects import CustodyAuthorizationStatus, Permission,
 from coopera.presentation.components.action_state import guard_consult_mode, set_action_state
 from coopera.presentation.components.correction import in_lines
 from coopera.presentation.components.date_field import DateField, dates_are_valid
+from coopera.presentation.components.readable_tooltip import as_wrapped_tooltip
 from coopera.presentation.components.responsive_layout import (
     keep_rows_visible,
     make_dialog_scrollable,
@@ -58,6 +59,7 @@ from coopera.presentation.components.screen_feedback import plain_reason, report
 from coopera.presentation.components.table_utils import (
     configure_responsive_table,
     finalize_table_display,
+    same_record_selected,
 )
 from coopera.presentation.components.wrapping_bar import WrappingBar
 from coopera.presentation.styles.palette import palette
@@ -70,6 +72,20 @@ from coopera.utils.formatting import (
 from coopera.utils.validators import parse_decimal, parse_quantity
 
 logger = logging.getLogger(__name__)
+
+
+_WRONG_PRICE = " Se algum preço está errado, cancele o título dele em Financeiro, na aba Títulos."
+_LIMIT_REASONS = {  # por que não cabe fixar mais nesta liberação
+    None: "Toda a quantidade desta liberação já tem preço fixado." + _WRONG_PRICE,
+    PriceLimit.PRICED_ELSEWHERE:
+        "O que falta desta liberação já tem preço por outra liberação ou entrega deste cooperado." + _WRONG_PRICE,
+    PriceLimit.NOT_DELIVERED:
+        "Este cooperado não tem entrega aceita deste produto, nesta estação, que cubra o que foi liberado. Confira se é "
+        "ele mesmo e se os dados da outra estação já foram recebidos aqui.",
+    PriceLimit.REJECTED_REPORT:
+        "O laudo de qualidade deste produto está Reprovado. Se ele foi aprovado depois, mude o veredito em "
+        "Recebimentos, na aba Qualidade.",
+}
 
 
 class CustodyAuthorizationDialog(QDialog):
@@ -338,11 +354,7 @@ class CustodyAuthorizationsPanel(QWidget):
             fix_reason = "" if self.price_fixation_service is not None else "Serviço de fixação indisponível."
         balance = self._balances.get(sel.id) if sel is not None else None
         if not fix_reason and balance is not None and balance.remaining <= 0:
-            fix_reason = (
-                "Toda a quantidade desta liberação já tem preço fixado."
-                if balance.fixed >= balance.released else
-                "O que falta desta liberação já tem preço por outra liberação ou entrega deste cooperado."
-            ) + " Se algum preço está errado, cancele o título dele em Financeiro, na aba Títulos."
+            fix_reason = _LIMIT_REASONS[balance.limit]
         if can_w and self._principal is not None:
             fix_reason = f"O preço é fixado em «{self._principal}», a estação principal."
         set_action_state(self.btn_revoke, not revoke_reason, revoke_reason)
@@ -401,9 +413,8 @@ class CustodyAuthorizationsPanel(QWidget):
                 return
             lbl_fixed.setText(format_quantity(balance.fixed, sel.unit))
             left = format_quantity(balance.remaining, sel.unit)
-            if balance.remaining < balance.released - balance.fixed:
-                left = in_lines(
-                    f"{left}. O restante já tem preço por outra liberação ou entrega deste cooperado.", 60)
+            if balance.limit is not None:
+                left = in_lines(f"{left}. {_LIMIT_REASONS[balance.limit]}", 60)
             lbl_left.setText(left)
             if not ed_qty.isModified():
                 ed_qty.setText(format_quantity(balance.remaining) if balance.remaining > 0 else "")
@@ -508,6 +519,10 @@ class CustodyAuthorizationsPanel(QWidget):
         self._clear_data("Nenhuma autorização carregada.")
 
     def refresh(self) -> None:
+        with same_record_selected(self.table):
+            self._load()
+
+    def _load(self) -> None:
         if not SessionContext.has_any_permission(Permission.INVENTORY_READ, Permission.SALES_READ):
             self._clear_data("Seu perfil de acesso não permite consultar autorizações de custódia.")
             return
@@ -558,11 +573,15 @@ class CustodyAuthorizationsPanel(QWidget):
                 balance = self._balances.get(a.id)
                 active = elsewhere or a.status == CustodyAuthorizationStatus.ACTIVE
                 fixed_it = QTableWidgetItem(format_quantity(balance.fixed, a.unit) if balance else "")
-                left_it = QTableWidgetItem(format_quantity(balance.remaining, a.unit) if balance and active else "—")
+                rejected = balance is not None and balance.limit is PriceLimit.REJECTED_REPORT
+                left_it = QTableWidgetItem(
+                    "—" if not balance or not active
+                    else "Reprovado" if rejected else format_quantity(balance.remaining, a.unit)
+                )
                 for it in (fixed_it, left_it):
                     it.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-                if balance and active and balance.remaining < balance.released - balance.fixed:
-                    left_it.setToolTip("O restante já tem preço por outra liberação ou entrega deste cooperado.")
+                if balance and active and balance.limit is not None:
+                    left_it.setToolTip(as_wrapped_tooltip(_LIMIT_REASONS[balance.limit]))
                 doc_it = QTableWidgetItem(a.document_reference)
                 st_it = QTableWidgetItem(
                     "Outra estação" if elsewhere
@@ -632,7 +651,9 @@ class CustodyAuthorizationsPanel(QWidget):
             in_lines((
                 f"Esta estação não vê os preços fixados em «{self._principal}». Antes de revogar, confira lá se este "
                 "produto já tem preço.\n\n" if self._principal is not None else ""
-            ) + "Informe o motivo da revogação:"),
+            ) + f"{self._member_labels.get(sel.member_id, 'Cooperado não identificado')}: "
+                f"{format_quantity(sel.quantity, sel.unit)} de {self._product_labels.get(sel.product_id, sel.product_id)}, "
+                f"liberados em {sel.authorization_date.strftime('%d/%m/%Y')}.\n\nInforme o motivo da revogação:"),
         )
         if not ok or not reason.strip():
             return

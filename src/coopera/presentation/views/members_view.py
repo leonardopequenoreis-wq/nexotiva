@@ -299,7 +299,7 @@ class MembersView(QWidget):
 
     def _on_table_double_clicked(self) -> None:
         """Abre edição se permitido ou a Conta Individual em leitura (DP-04/DP-05)."""
-        if SessionContext.has_permission(Permission.MEMBER_WRITE):
+        if self.btn_edit.isEnabled():
             self.open_edit_member_dialog()
         elif self._can_read_member_account():
             self.open_member_account_dialog()
