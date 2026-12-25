@@ -5,7 +5,7 @@
 
 import logging
 
-from PySide6.QtCore import QSize, QTimer
+from PySide6.QtCore import QCoreApplication, QSize, QThread, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QHBoxLayout,
@@ -555,10 +555,18 @@ class MainWindow(QMainWindow):
         self.auth_service.logout()
         self._clear_session_state()
         self.hide()
+        self._sign_in_again()
+
+    def _sign_in_again(self) -> None:
+        """Com a janela escondida, volta ao login; se a pessoa desistir, encerra o programa de verdade.
+
+        O Qt só encerra ao fechar a última janela à mostra, e esta já está escondida: sem o pedido explícito,
+        o processo continuava vivo e invisível, com a base aberta e a sessão só no arquivo -wal (25/12/2026).
+        """
         if self.authenticate_and_initialize():
             self.show()
-        else:
-            self.close()
+        elif self.close() and QThread.currentThread().loopLevel():
+            QCoreApplication.exit(0)
 
     def _reauthenticate_once(self) -> None:
         """Encerra a sessão ativa, limpa o estado visual e reapresenta o login uma única vez (J8-00)."""
@@ -569,10 +577,7 @@ class MainWindow(QMainWindow):
             SessionContext.clear()
             self._clear_session_state()
             self.hide()
-            if self.authenticate_and_initialize():
-                self.show()
-            else:
-                self.close()
+            self._sign_in_again()
         finally:
             self._reauthenticating = False
 
@@ -621,10 +626,8 @@ class MainWindow(QMainWindow):
             SessionContext.clear()
             self.hide()
             QMessageBox.warning(self, "Sessão indisponível", str(exc))
-            if visible and self.authenticate_and_initialize():
-                self.show()
-            elif visible:
-                self.close()
+            if visible:
+                self._sign_in_again()
             return
         if key != "sync":  # a tela Sincronização avisa sozinha quando termina de carregar
             self._refresh_consult_mode()
