@@ -58,6 +58,7 @@ from coopera.domain.value_objects import (
     TitleType,
 )
 from coopera.presentation.components.action_state import set_action_state
+from coopera.presentation.components.correction import in_lines
 from coopera.presentation.components.date_field import DateField, dates_are_valid
 from coopera.presentation.components.empty_state import EmptyState
 from coopera.presentation.components.period_combo import PeriodCombo
@@ -1328,7 +1329,7 @@ class TitlesPanel(QWidget):
             reason, ok = QInputDialog.getText(
                 self,
                 "Cancelar Título",
-                f"Informe o motivo do cancelamento do título '{sel.description}':",
+                in_lines(f"Informe o motivo do cancelamento do título '{sel.description}':"),
             )
             if not ok:
                 return

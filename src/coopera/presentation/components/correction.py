@@ -3,6 +3,8 @@
 
 """Pedido de motivo ao corrigir ou anular um lançamento (C7, 22/12/2026)."""
 
+import textwrap
+
 from PySide6.QtWidgets import QDialogButtonBox, QInputDialog, QLineEdit, QWidget
 
 from coopera.application.corrections import MIN_REASON_LENGTH
@@ -38,11 +40,20 @@ def ask_annul_reason(parent: QWidget, title: str, summary: str) -> str | None:
     )
 
 
+def in_lines(text: str, width: int = 90) -> str:
+    """Quebra o texto de uma janela que pede um valor, sem mexer nos parágrafos.
+
+    A ``QInputDialog`` não quebra linha: ela cresce até caber a mais longa e passa da borda numa tela de 1366
+    pixels (25/12/2026).
+    """
+    return "\n".join(textwrap.fill(line, width, break_on_hyphens=False) for line in text.split("\n"))
+
+
 def ask_reason(parent: QWidget, title: str, explanation: str, *, action: str) -> str | None:
     """Explica o que vai acontecer e pede o motivo. ``None`` quando a pessoa desiste."""
     dialog = QInputDialog(parent)
     dialog.setWindowTitle(title)
-    dialog.setLabelText(f"{explanation}\n\nMotivo (pelo menos {MIN_REASON_LENGTH} letras):")
+    dialog.setLabelText(f"{in_lines(explanation)}\n\nMotivo (pelo menos {MIN_REASON_LENGTH} letras):")
     # "Cancelar" ao lado de "anular" confunde: os botões dizem o que cada um faz.
     dialog.setOkButtonText(action)
     dialog.setCancelButtonText("Voltar")
