@@ -13,6 +13,7 @@ from decimal import Decimal
 
 from coopera.application import code_labels
 from coopera.domain.calculations import _cents_to_decimal, validate_exact_cent_amount
+from coopera.domain.stock_notes import without_owner_id
 from coopera.domain.value_objects import (
     AllocationMethod,
     AuditAction,
@@ -745,8 +746,8 @@ class InventoryMovementDTO:
 
     @property
     def notes_text(self) -> str:
-        """Observação sem o código interno que o sistema grava depois de "venda" ou "entrega"."""
-        return _INTERNAL_CODE_IN_NOTES.sub(r"\1", self.notes or "")
+        """Observação sem os códigos que o sistema grava: o da venda, o da entrega e o do cooperado."""
+        return _INTERNAL_CODE_IN_NOTES.sub(r"\1", without_owner_id(self.notes or ""))
 
 
 @dataclass

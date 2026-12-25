@@ -87,6 +87,7 @@ from coopera.domain.exceptions import (
     SyncPeersDisagreeError,
     ValidationError,
 )
+from coopera.domain.stock_notes import without_owner_id
 from coopera.domain.value_objects import (
     Permission,
     SyncOperation,
@@ -305,6 +306,8 @@ def _format_ptbr_field_value(
         if key in CALENDAR_DATETIME_FIELDS | MONEY_FIELDS | QUANTITY_FIELDS | REFERENCE_FIELDS:
             # Dinheiro, quantidade, data da venda e cadastro citado: como nas outras telas (R39).
             return field_value_text(key, text, lambda _field, cited: (names or {}).get(str(cited)))
+        if key == "notes":
+            return without_owner_id(text)
         if text in _VALUE_LABELS:
             return _VALUE_LABELS[text]
         if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):

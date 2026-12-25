@@ -277,7 +277,7 @@ class CustodyAuthorizationService:
                     movement_date=dto.authorization_date,
                     reference_type="CUSTODY_AUTHORIZATION",
                     reference_id=auth_id,
-                    notes=release_note(doc_ref, member.name),
+                    notes=release_note(doc_ref, member.name, member.id),
                     responsible_user=operator_name,
                     custody_regime="CUSTODY",
                 )

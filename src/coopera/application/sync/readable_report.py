@@ -27,6 +27,7 @@ from sqlalchemy.orm import Session
 from coopera.application import code_labels
 from coopera.application.dtos import audit_entity_label
 from coopera.application.export_service import _sanitize_spreadsheet_text
+from coopera.domain.stock_notes import without_owner_id
 from coopera.infrastructure.database.models import (
     BuyerModel,
     FinancialCategoryModel,
@@ -174,7 +175,7 @@ def field_value_text(field: str, value: Any, resolve: Callable[[str, Any], str |
         return local_datetime_text(value)
     if isinstance(value, (dict, list)):
         return json.dumps(value, ensure_ascii=False, sort_keys=True)
-    return str(value)
+    return without_owner_id(str(value)) if field == "notes" else str(value)
 
 
 def describe_payload(

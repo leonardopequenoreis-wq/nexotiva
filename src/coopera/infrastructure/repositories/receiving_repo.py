@@ -10,7 +10,12 @@ from decimal import Decimal
 from sqlalchemy import select
 
 from coopera.domain.custody import CustodyLot, CustodyRelease, ReleaseElsewhere, custody_key
-from coopera.domain.stock_notes import OWNER_SEPARATOR, RELEASE_REFERENCE, REVOKE_REFERENCE
+from coopera.domain.stock_notes import (
+    OWNER_SEPARATOR,
+    RELEASE_REFERENCE,
+    REVOKE_REFERENCE,
+    release_owner_id,
+)
 from coopera.domain.value_objects import PriceFixationStatus, SyncConflictStatus, SyncOperation
 from coopera.infrastructure.database.models import (
     CooperativeModel,
@@ -113,11 +118,12 @@ class ReceivingRepository(BaseRepository):
     ) -> list[CustodyRelease]:
         """Liberações que outra estação registrou, lidas das saídas de estoque dela (S-01, 24/12/2026).
 
-        A autorização não é sincronizada, mas a saída da custódia chega, com o nome do cooperado no fim da
+        A autorização não é sincronizada, mas a saída da custódia chega, com o id e o nome do cooperado na
         observação. Fórmula, por autorização desconhecida aqui: saídas - retornos por revogação.
 
-        O nome serve quando só um cooperado o usa (hoje ou em alguma entrega). ``in_doubt`` devolve as
-        outras, em nome de ``member_id``: as que podem ser dele, porque o nome é de mais de um ou de ninguém.
+        Antes de 25/12/2026 ia só o nome, que serve quando um só cooperado o usa (hoje ou em alguma entrega).
+        ``in_doubt`` devolve as outras, em nome de ``member_id``: as que podem ser dele, porque o nome é de mais
+        de um ou de ninguém.
         """
         result = []
         for release in self.releases_elsewhere(product_id=product_id):
@@ -133,7 +139,8 @@ class ReceivingRepository(BaseRepository):
     def releases_elsewhere(self, *, product_id: str | None = None) -> list[ReleaseElsewhere]:
         """Liberações de outras estações que ainda têm quantidade liberada, na ordem em que chegaram.
 
-        O preço fixado aqui numa delas diz de quem ela é: a pessoa já respondeu, mesmo que o nome se repita.
+        O dono é o id escrito na observação. As anteriores a 25/12/2026 só têm o nome: nelas, o preço fixado aqui
+        diz de quem é, porque a pessoa já respondeu, mesmo que o nome se repita.
         """
         movement, auth = InventoryMovementModel, CustodyAuthorizationModel
         stmt = select(
@@ -181,8 +188,12 @@ class ReceivingRepository(BaseRepository):
             if quantity <= 0:
                 continue
             notes, day = written[reference]
-            endings = [ending for ending in people if notes.casefold().endswith(ending)]
-            owners = frozenset(confirmed.get(reference) or (people[max(endings, key=len)] if endings else ()))
+            written_id = release_owner_id(notes)
+            if written_id is not None:
+                owners = frozenset((written_id,))
+            else:
+                endings = [ending for ending in people if notes.casefold().endswith(ending)]
+                owners = frozenset(confirmed.get(reference) or (people[max(endings, key=len)] if endings else ()))
             result.append(ReleaseElsewhere(reference, product, unit, quantity, day, notes, owners))
         return result
 

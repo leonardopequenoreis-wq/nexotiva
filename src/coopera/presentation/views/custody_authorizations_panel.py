@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from datetime import date
 from uuid import uuid4
 
@@ -346,7 +347,9 @@ class CustodyAuthorizationsPanel(QWidget):
             # O nome escrito na liberação pode ser de mais de um cooperado, ou de ninguém depois de uma troca de nome.
             for member_id in sel.member_ids or self._member_labels:
                 ed_member.addItem(self._namesake_labels.get(member_id, member_id), member_id)
-            if ed_member.count() != 1:
+            if ed_member.count() == 1:
+                form.addRow("Cooperado:", QLabel(self._member_labels.get(ed_member.currentData(), sel.owner_name)))
+            else:
                 ed_member.insertItem(0, "Escolha o cooperado", None)
                 ed_member.setCurrentIndex(0)
                 form.addRow(QLabel(in_lines(
@@ -458,7 +461,13 @@ class CustodyAuthorizationsPanel(QWidget):
             return
         try:
             members = self.member_service.list_members(include_inactive=True)
-            self._member_labels = {m.id: format_member_display(m.name, m.internal_code) for m in members}
+            names = Counter(m.name.strip().casefold() for m in members)
+            self._member_labels = {
+                m.id: format_member_display(
+                    m.name, m.internal_code, m.cpf, m.community, is_homonym=names[m.name.strip().casefold()] > 1
+                )
+                for m in members
+            }
             self._namesake_labels = {
                 m.id: format_member_display(m.name, m.internal_code, m.cpf, m.community, is_homonym=True)
                 for m in members

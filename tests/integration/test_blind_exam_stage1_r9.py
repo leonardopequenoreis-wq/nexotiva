@@ -25,7 +25,11 @@ from PySide6.QtWidgets import QMessageBox
 from sqlalchemy import create_engine, delete, event, select, text, update
 from sqlalchemy.orm import Session, sessionmaker
 
-from coopera.application import backup_encryption_service, backup_service
+from coopera.application import (
+    backup_encryption_service,
+    backup_service,
+    custody_authorization_service,
+)
 from coopera.application.backup_encryption_service import BackupEncryptionService
 from coopera.application.backup_service import BackupService
 from coopera.application.bootstrap import build_application_services
@@ -119,6 +123,14 @@ def _undo(svcs, receipt: str) -> None:
 
 
 @pytest.fixture
+def only_the_name(monkeypatch):
+    """Liberação como o programa gravava até 25/12/2026: com o nome do cooperado e sem o id."""
+    monkeypatch.setattr(
+        custody_authorization_service, "release_note",
+        lambda document, owner, _owner_id: f"Liberação comercial de custódia ({document}) — {owner}")
+
+
+@pytest.fixture
 def custody(net):  # noqa: F811
     """Maria (40 kg) e João (100 kg) entregam no posto; a Sede libera os 40 kg de Maria."""
     hub, post, _other = net
@@ -134,6 +146,14 @@ def custody(net):  # noqa: F811
         release = _release(svcs, hub.shared, product, 40)
     hub.send(post)
     return hub, post, product, joao, receipt, other_receipt, release
+
+
+def _confuse_names(post, maria: str, joao: str, *, both: bool) -> None:
+    """``both``: João passa a se chamar Maria. Senão, o nome de Maria que está na liberação não é de ninguém."""
+    who, name = (joao, "Maria") if both else (maria, "Outra")
+    post.session.execute(update(MemberModel).where(MemberModel.id == who).values(name=name))
+    post.session.execute(update(ReceivingModel).where(ReceivingModel.member_id == who).values(member_name=name))
+    post.session.commit()
 
 
 def test_the_post_does_not_undo_a_delivery_released_at_the_hub(custody):
@@ -167,18 +187,26 @@ def test_the_release_is_recognized_after_the_member_is_renamed(custody):
 
 
 @pytest.mark.parametrize("both", [True, False])
+def test_the_id_in_the_release_tells_whose_it_is(custody, both):
+    """O mesmo caso do teste seguinte, com o id: o nome repetido ou desconhecido não deixa mais dúvida."""
+    hub, post, product, joao, receipt, _other_receipt, _release_id = custody
+    _confuse_names(post, hub.shared, joao, both=both)
+    with _at(post) as svcs:
+        assert svcs.receiving_service.custody_differences() == []
+        with pytest.raises(ValidationError, match="revogue a liberação na estação"):
+            _undo(svcs, receipt)
+        with pytest.raises(ValidationError, match="Saldo em custódia insuficiente"):
+            _release(svcs, hub.shared, product, 1)
+        _release(svcs, joao, product, 100)  # os 100 kg são todos de João: nada fica preso pela dúvida
+        assert svcs.receiving_service.custody_differences() == []
+
+
+@pytest.mark.usefixtures("only_the_name")
+@pytest.mark.parametrize("both", [True, False])
 def test_a_release_without_a_known_owner_stops_whoever_it_may_belong_to(custody, both):
     """Dois cooperados com o mesmo nome, ou nenhum: vale o pior caso, e a diferença continua à vista."""
     hub, post, product, joao, receipt, other_receipt, _release_id = custody
-    if both:
-        for table, person in ((MemberModel, MemberModel.id), (ReceivingModel, ReceivingModel.member_id)):
-            column = "name" if table is MemberModel else "member_name"
-            post.session.execute(update(table).where(person == joao).values({column: "Maria"}))
-    else:
-        post.session.execute(update(MemberModel).where(MemberModel.id == hub.shared).values(name="Outra"))
-        post.session.execute(update(ReceivingModel).where(
-            ReceivingModel.member_id == hub.shared).values(member_name="Outra"))
-    post.session.commit()
+    _confuse_names(post, hub.shared, joao, both=both)
     with _at(post) as svcs:
         for one in (receipt, other_receipt):
             with pytest.raises(ValidationError, match="não pode ser estornada"):

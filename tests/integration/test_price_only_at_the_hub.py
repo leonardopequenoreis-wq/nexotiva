@@ -9,6 +9,7 @@ fixar, e a Sede passa a fixar também o preço do que outra estação liberou.
 
 from __future__ import annotations
 
+import json
 from datetime import timedelta
 from decimal import Decimal
 from uuid import uuid4
@@ -34,18 +35,33 @@ from coopera.application.dtos import (
     SaleCreateDTO,
     SaleItemCreateDTO,
 )
+from coopera.application.sync.readable_report import describe_payload
 from coopera.domain.exceptions import EntityNotFoundError, SyncCausalError, ValidationError
-from coopera.domain.stock_notes import release_document_and_owner, release_note
+from coopera.domain.stock_notes import (
+    release_document_and_owner,
+    release_note,
+    release_owner_id,
+    without_owner_id,
+)
 from coopera.domain.value_objects import BuyerType, QualityVerdict, SyncPairingStatus
 from coopera.infrastructure.database.models import (
     FinancialTitleModel,
+    MemberModel,
     PriceFixationModel,
     SyncPairingModel,
 )
+from coopera.presentation.views import sync_view
 from coopera.presentation.views.custody_authorizations_panel import CustodyAuthorizationsPanel
 from coopera.presentation.views.quality_inspection_panel import QualityInspectionDialog
-from tests.integration.test_blind_exam_stage1_r9 import TODAY, _at, _received, _release, custody
-from tests.integration.test_stage4_sync_r7 import net
+from tests.integration.test_blind_exam_stage1_r9 import (  # noqa: F401 (fixtures)
+    TODAY,
+    _at,
+    _received,
+    _release,
+    custody,
+    only_the_name,
+)
+from tests.integration.test_stage4_sync_r7 import net  # noqa: F401 (fixture)
 
 __all__ = ["custody", "net"]
 
@@ -243,6 +259,30 @@ def test_a_price_of_another_station_is_not_the_origin_of_a_sale_here(released_at
                 price_fixation_id=price.id)
 
 
+def test_the_id_separates_members_with_the_same_name(released_at_the_post):
+    """O id do cooperado é o mesmo em todas as estações: a Sede não pergunta de quem é o produto."""
+    hub, _post, product, joao, release = released_at_the_post
+    other = hub.member("João", "Outra vila")
+    with _at(hub) as svcs:
+        (seen,) = svcs.custody_authorization_service.list_releases_elsewhere()
+        assert (seen.member_ids, seen.owner_name, seen.document_reference) == ((joao,), "João", "Termo — teste")
+        with pytest.raises(ValidationError, match="não pertence ao cooperado"):
+            _fix(svcs, other, product, release, 10)
+        hub.session.execute(update(MemberModel).where(MemberModel.id == joao).values(name="João do Rio"))
+        hub.session.commit()
+        assert _fix(svcs, joao, product, release, 100).gross_amount == 1000
+        # O id só serve ao programa: a pessoa lê o nome.
+        (line,) = [m for m in svcs.inventory_service.list_movements() if m.reference_id == release
+                   and m.custody_regime == "CUSTODY"]
+        plain = "Liberação comercial de custódia (Termo — teste) — João"
+        assert joao in line.notes and line.notes_text == plain
+        assert describe_payload({"notes": line.notes})[1] == f"Observações: {plain}"
+        assert joao not in (shown := sync_view._format_conflict_side_ptbr(
+            json.dumps({"notes": line.notes}), json.dumps({"notes": "outra"}), side="local")) and plain in shown
+    assert _books(hub) == ()
+
+
+@pytest.mark.usefixtures("only_the_name")
 def test_a_name_two_members_have_is_confirmed_by_a_person(released_at_the_post):
     hub, _post, product, joao, release = released_at_the_post
     other = hub.member("João", "Outra vila")
@@ -264,6 +304,7 @@ def test_a_name_two_members_have_is_confirmed_by_a_person(released_at_the_post):
         assert set(svcs.custody_authorization_service.list_releases_elsewhere()[0].member_ids) == {joao, other}
 
 
+@pytest.mark.usefixtures("only_the_name")
 def test_a_release_made_again_for_a_repeated_name_is_not_reported_as_an_error(released_at_the_post):
     hub, post, product, joao, release = released_at_the_post
     hub.member("João", "Outra vila")
@@ -315,11 +356,13 @@ def test_the_screen_of_the_post_sends_to_the_hub(released_at_the_post, monkeypat
     assert f"não vê os preços fixados em «{name}»" in " ".join(asked[0].split())
 
 
-@pytest.mark.parametrize("same_name", [False, True])
-def test_the_screen_of_the_hub_fixes_the_price(released_at_the_post, monkeypatch, same_name):
-    hub, _post, _product, joao, release = released_at_the_post
-    if same_name:
-        hub.member("João", "Outra vila")
+@pytest.mark.parametrize("old", [False, True])
+def test_the_screen_of_the_hub_fixes_the_price(request, monkeypatch, old):
+    """Dois cooperados chamados João. Só a liberação antiga, sem o id, faz a tela perguntar qual deles."""
+    if old:
+        request.getfixturevalue("only_the_name")
+    hub, _post, _product, joao, release = request.getfixturevalue("released_at_the_post")
+    hub.member("João", "Outra vila")
     warned, told, asked, answers = [], [], [], [QMessageBox.StandardButton.No]
     monkeypatch.setattr(QMessageBox, "warning", lambda _p, title, *_a: warned.append(title))
     monkeypatch.setattr(QMessageBox, "question", lambda _p, _t, text, *_a: asked.append(text) or answers[-1])
@@ -330,10 +373,11 @@ def test_the_screen_of_the_hub_fixes_the_price(released_at_the_post, monkeypatch
         fields["Preço unitário fixado"].setText("10,00")
         ok = dialog.findChild(QDialogButtonBox).button(QDialogButtonBox.StandardButton.Ok)
         choices = dialog.findChildren(QComboBox)
-        assert len(choices) == same_name
+        assert len(choices) == old
         said = " ".join(" ".join(x.text() for x in dialog.findChildren(QLabel)).split())
         assert "não foi reprovado e ainda não tem preço" in said
-        if same_name:
+        assert ("João (Vila)" in said) != old  # a tela diz quem vai receber
+        if old:
             assert {choices[0].itemText(n) for n in range(3)} == {
                 "Escolha o cooperado", "João (Vila)", "João (Outra vila)"}
             assert any("não identifica um só" in " ".join(x.text().split()) for x in dialog.findChildren(QLabel))
@@ -353,17 +397,17 @@ def test_the_screen_of_the_hub_fixes_the_price(released_at_the_post, monkeypatch
         assert panel.status_bar.text() == "2 autorizações registradas. 1 foi feita em outra estação."
         row = _row(panel, "Outra estação")
         assert panel.table.item(row, 4).text() == "Termo — teste"
-        assert panel.table.item(row, 1).text().startswith("João")
-        assert ("(a confirmar)" in panel.table.item(row, 1).text()) == same_name
+        assert panel.table.item(row, 1).text() == ("João (a confirmar)" if old else "João (Vila)")
         panel.table.selectRow(row)
         assert not panel.btn_revoke.isEnabled() and "outra estação" in panel.btn_revoke.toolTip()
         assert panel.btn_fix_price.isEnabled()
         panel._fix_price_selected()
         (price,) = svcs.price_fixation_service.list_fixations()
         assert (price.custody_authorization_id, price.member_id, price.gross_amount) == (release, joao, 1000)
-    assert told == ["Preço Fixado"] and len(asked) == 2 * same_name
+    assert told == ["Preço Fixado"] and len(asked) == 2 * old
 
 
+@pytest.mark.usefixtures("only_the_name")
 def test_two_equal_records_are_not_chosen_blindly(released_at_the_post, monkeypatch):
     hub, *_ = released_at_the_post
     hub.member("João", "Vila")
@@ -401,10 +445,29 @@ def test_the_post_is_told_to_warn_about_a_rejected_lot(released_at_the_post, mon
         assert [("não vê este laudo" in text) for text in told] == [True] * warns
 
 
-@pytest.mark.parametrize("document", ["Termo 1", "Termo — teste", "Ata (2) de maio", "a) — b"])
+FAKE = f"x) [{uuid4()}] — Outra pessoa"
+
+
+@pytest.mark.parametrize("document", ["Termo 1", "Termo — teste", "Ata (2) de maio", "a) — b", FAKE, "linha\noutra"])
 def test_the_written_release_is_read_back(document):
-    note = release_note(document, "Ana Sá")
-    assert note == f"Liberação comercial de custódia ({document}) — Ana Sá"
-    found, owner = release_document_and_owner(note)
-    assert f"({found}) — {owner}" == f"({document}) — Ana Sá"
-    assert release_document_and_owner("outra coisa") == ("", "")
+    ana = str(uuid4())
+    note = release_note(document, "Ana Sá", ana)
+    assert release_owner_id(note) == ana and release_document_and_owner(note) == (document, "Ana Sá")
+    assert without_owner_id(note) == f"Liberação comercial de custódia ({document}) — Ana Sá"
+    assert note.endswith(" — Ana Sá")  # o programa anterior reconhece a liberação pelo nome no fim
+
+
+@pytest.mark.parametrize("typed", [FAKE, f"[{uuid4()}] (Termo 1) — Outra", f"Ana (Vila) [{uuid4()}] — Rio"])
+def test_what_a_person_types_never_passes_for_the_id(typed):
+    """Nem no documento, nem no nome, nem na liberação gravada pelo programa anterior."""
+    ana = str(uuid4())
+    assert release_owner_id(release_note(typed, "Ana", ana)) == release_owner_id(release_note("T", typed, ana)) == ana
+    for old in (f"({typed}) — Ana", f"(T) — {typed}"):
+        note = f"Liberação comercial de custódia {old}"
+        assert release_owner_id(note) is None and without_owner_id(note) == note
+
+
+@pytest.mark.parametrize("note", ["outra coisa", "", "Liberação comercial de custódia (Termo 1) — Ana Sá"])
+def test_a_note_without_the_id_is_shown_as_it_is(note):
+    assert release_owner_id(note) is None and without_owner_id(note) == note
+    assert release_document_and_owner(note) == (("Termo 1", "Ana Sá") if "Termo" in note else ("", ""))
