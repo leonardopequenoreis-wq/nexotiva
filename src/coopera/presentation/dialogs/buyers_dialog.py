@@ -31,6 +31,7 @@ from coopera.presentation.components.screen_feedback import (
     try_save,
 )
 from coopera.presentation.dialogs.buyer_dialog import BuyerDialog
+from coopera.utils.formatting import format_document
 
 _COLUMNS = ("Nome", "Tipo", "CPF / CNPJ", "Telefone", "Situação")
 
@@ -101,7 +102,7 @@ class BuyersDialog(QDialog):
         self.table.setRowCount(len(self.buyers))
         for row, buyer in enumerate(self.buyers):
             values = (
-                buyer.name, buyer.type_label, buyer.document or "-", buyer.phone or "-",
+                buyer.name, buyer.type_label, format_document(buyer.document) or "-", buyer.phone or "-",
                 "Ativo" if buyer.is_active else "Inativo",
             )
             for column, value in enumerate(values):

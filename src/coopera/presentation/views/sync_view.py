@@ -2058,7 +2058,8 @@ class SyncView(QWidget):
                 self,
                 "Sincronização Ativada",
                 "Sincronização ativada nesta estação.\n\n"
-                "Agora você pode preparar pacotes de adesão para as demais estações da cooperativa.",
+                "Para incluir outra estação da cooperativa, clique em “Mostrar ações avançadas” e depois em "
+                "“Preparar adesão de estação”.",
             )
             self.refresh()
         except Exception as exc:

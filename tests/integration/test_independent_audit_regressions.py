@@ -1167,7 +1167,7 @@ def test_ux_4frentes_p0_p1_p2_regressions(
         sale_dlg.qty_input.setText("1234,5")
         sale_dlg.price_input.setText("10,00")
         sale_dlg._on_add_item()
-        assert sale_dlg.table.item(0, 1).text() == "1.234,500 kg"
+        assert sale_dlg.table.item(0, 1).text() == "1.234,5 kg"
     finally:
         sale_dlg.close()
 

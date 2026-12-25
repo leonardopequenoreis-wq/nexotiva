@@ -28,7 +28,12 @@ from PySide6.QtWidgets import (
 from coopera.application import code_labels
 from coopera.application.buyer_service import BuyerService
 from coopera.application.custody_authorization_service import CustodyAuthorizationService
-from coopera.application.dtos import LOW_STOCK_THRESHOLD, InventoryMovementDTO, StockBalanceDTO
+from coopera.application.dtos import (
+    LOW_STOCK_THRESHOLD,
+    InventoryMovementDTO,
+    PhysicalCountResultDTO,
+    StockBalanceDTO,
+)
 from coopera.application.inventory_service import InventoryService
 from coopera.application.member_service import MemberService
 from coopera.application.price_fixation_service import PriceFixationService
@@ -62,7 +67,17 @@ from coopera.presentation.dialogs.physical_count_dialog import PhysicalCountDial
 from coopera.presentation.styles.palette import palette
 from coopera.presentation.views.custody_authorizations_panel import CustodyAuthorizationsPanel
 from coopera.presentation.views.stock_reservations_panel import StockReservationsPanel
-from coopera.utils.formatting import plural
+from coopera.utils.formatting import format_date, plural
+
+
+def count_saved_text(result: PhysicalCountResultDTO) -> str:
+    """Diz que a contagem foi gravada e se o estoque mudou."""
+    changed = result.movements_created
+    outcome = (
+        f"Estoque ajustado em {changed} {plural(changed, 'produto', 'produtos')}."
+        if changed else "Nenhuma diferença: o estoque não mudou."
+    )
+    return f"Contagem de {format_date(result.count_date)} gravada.\n\n{outcome}"
 
 
 def balance_color(balance: Decimal) -> str:
@@ -554,7 +569,9 @@ class InventoryView(QWidget):
             return
         dlg = PhysicalCountDialog(self.inventory_service, positions, parent=self)
         if dlg.exec() == QDialog.DialogCode.Accepted:
-            self.refresh()
+            if dlg.result_dto is not None:  # sem resultado, a janela já explicou o que houve
+                QMessageBox.information(self, "Contagem gravada", count_saved_text(dlg.result_dto))
+            refresh_after_save(self, self.refresh)
 
     def _open_adjustment_dialog(self) -> None:
         if not SessionContext.has_permission(Permission.INVENTORY_WRITE):
