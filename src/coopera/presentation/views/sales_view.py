@@ -70,7 +70,10 @@ from coopera.presentation.dialogs.buyer_dialog import BuyerDialog
 from coopera.presentation.dialogs.buyers_dialog import BuyersDialog
 from coopera.presentation.dialogs.sale_deliveries_dialog import SaleDeliveriesDialog
 from coopera.presentation.dialogs.sale_dialog import SaleDialog
-from coopera.presentation.dialogs.sale_payments_dialog import SalePaymentsDialog
+from coopera.presentation.dialogs.sale_payments_dialog import (
+    SalePaymentsDialog,
+    can_review_payments,
+)
 from coopera.presentation.styles.palette import palette
 from coopera.presentation.views.commercial_operations_panel import CommercialOperationsPanel
 from coopera.presentation.views.contracts_supply_panel import ContractsSupplyPanel
@@ -109,12 +112,15 @@ def recount_text(warnings: list[str]) -> str:
     )
 
 
-def cancel_blocked_text(already_paid: Decimal) -> str:
+def cancel_blocked_text(already_paid: Decimal, *, can_reverse: bool) -> str:
     """Aviso de que a venda com valor recebido só é cancelada depois do estorno (decisão D1)."""
+    what_to_do = (
+        'Para cancelar, estorne antes as baixas em "Baixas".' if can_reverse
+        else 'Para cancelar, peça a um Gestor ou Administrador para estornar as baixas em "Baixas".'
+    )
     return (
         f"Esta venda já tem {format_currency(already_paid)} recebidos.\n\n"
-        'Para cancelar, peça a um Gestor ou Administrador para estornar as baixas em "Baixas". '
-        "Depois do estorno, o cancelamento fica liberado."
+        f"{what_to_do} Depois do estorno, o cancelamento fica liberado."
     )
 
 
@@ -937,7 +943,8 @@ class SalesView(QWidget):
         except CooperaDomainError:
             already_paid = None  # sem o valor, a confirmação avisa de forma genérica
         if already_paid is not None and already_paid > Decimal("0.00"):
-            QMessageBox.information(self, "Cancelamento bloqueado", cancel_blocked_text(already_paid))
+            QMessageBox.information(self, "Cancelamento bloqueado",
+                                    cancel_blocked_text(already_paid, can_reverse=can_review_payments()))
             return
         try:
             recount = self.sale_service.recount_warnings(sale_id)

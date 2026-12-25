@@ -17,7 +17,7 @@ import sqlite3
 import sys
 import tempfile
 from collections.abc import Callable
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 from coopera.application.backup_encryption_service import BackupEncryptionService, seal_package
@@ -167,6 +167,25 @@ def read_copy_summary(
     return summary, header.key_label
 
 
+def copy_moment(path: Path, metadata: dict | None) -> datetime:
+    """Quando a cópia foi feita, no horário deste computador: a data gravada dentro dela.
+
+    A data do arquivo muda quando ele é baixado ou trazido de outro lugar, e uma cópia antiga passaria por
+    nova. Ela só vale quando falta a de dentro ou quando é mais antiga (cópia feita com o relógio adiantado):
+    na dúvida, é melhor fazer uma cópia a mais.
+    """
+    modified = datetime.fromtimestamp(path.stat().st_mtime, tz=UTC).astimezone()
+    try:
+        created = datetime.fromisoformat(str((metadata or {}).get("created_at_utc", "")).strip())
+        return min((created if created.tzinfo else created.replace(tzinfo=UTC)).astimezone(), modified)
+    except (ValueError, OverflowError, OSError):  # sem data, ou uma que o Windows não converte (ano 1 ou 9999)
+        return modified
+
+
+def _newest_first(moment: datetime) -> tuple[bool, datetime]:
+    """Ordem das cópias: a datada no futuro foi feita com o relógio errado e fica atrás de todas."""
+    return moment <= datetime.now(UTC) + timedelta(days=1), moment
+
 
 def _place_without_overwriting(tmp_name: str, target: Path) -> Path:
     """Põe a cópia pronta no destino; se o nome já existe, usa ``nome_2``, ``nome_3``... (R35).
@@ -205,26 +224,34 @@ class BackupService:
         SessionContext.require_any_permission(Permission.BACKUP_CREATE, Permission.BACKUP_RESTORE)
         target_dir = Path(backup_dir) if backup_dir else config.backups_dir
         ref = reference_date or date.today()
-        backup_files: list[Path] = []
         invalid_count = 0
         encryption = BackupEncryptionService()
         entries = [
             entry for entry in (target_dir.iterdir() if target_dir.is_dir() else ())
             if entry.name.endswith(".coopera-backup") and not entry.is_symlink() and entry.is_file()
         ]
-        # L-01 (24/12/2026): a data "em dia" vem da cópia mais nova que abre inteira. Só ela é lida até o
-        # fim; das mais antigas basta o resumo, para a tela não esperar a leitura de todas.
-        for entry in sorted(entries, key=lambda item: item.stat().st_mtime, reverse=True):
+        copies: list[tuple[tuple[bool, datetime], Path]] = []
+        for entry in entries:
             try:
-                meta, _sheet = read_copy_summary(entry, encryption, whole=not backup_files)
+                meta, _sheet = read_copy_summary(entry, encryption)
                 if meta is None:
                     continue  # cifrada por outra instalação: não conta como cópia em dia
                 BackupValidator.validate_metadata(meta, allow_previous_schema=True)
-                backup_files.append(entry)
+                copies.append((_newest_first(copy_moment(entry, meta)), entry))
             except Exception:
                 invalid_count += 1
+        # L-01 (24/12/2026): a data "em dia" vem da cópia mais nova que abre inteira. Só ela é lida até o
+        # fim; das mais antigas basta o resumo, para a tela não esperar a leitura de todas.
+        copies.sort(reverse=True)
+        while copies:
+            try:
+                read_copy_summary(copies[0][1], encryption, whole=True)
+                break
+            except Exception:
+                invalid_count += 1
+                copies.pop(0)
 
-        if not backup_files:
+        if not copies:
             return BackupHealthDTO(
                 has_backup=False,
                 last_backup_date=None,
@@ -235,16 +262,16 @@ class BackupService:
                 invalid_backups_count=invalid_count,
             )
 
-        newest_mtime = max(f.stat().st_mtime for f in backup_files)
-        last_date = datetime.fromtimestamp(newest_mtime, tz=UTC).astimezone().date()
+        trusted_date, last_moment = copies[0][0]
+        last_date = last_moment.date()
         days_since = max(0, (ref - last_date).days)
         return BackupHealthDTO(
             has_backup=True,
             last_backup_date=last_date,
             days_since_last_backup=days_since,
-            is_stale=days_since >= stale_days,
+            is_stale=not trusted_date or days_since >= stale_days,
             stale_threshold_days=stale_days,
-            backups_count=len(backup_files),
+            backups_count=len(copies),
             invalid_backups_count=invalid_count,
         )
 
@@ -282,6 +309,8 @@ class BackupService:
         if not health.is_stale:
             return None
 
+        # Escolhidas antes de criar a nova: ela nunca entra na lista, e nada sai se a criação falhar.
+        surplus = self._own_automatic_copies(dest_dir)[max_auto_backups - 1:] if max_auto_backups >= 1 else []
         stamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
         filename = f"{self.AUTO_BACKUP_PREFIX}{stamp}_{secrets.token_hex(2)}.coopera-backup"
         created = self.create_backup(
@@ -289,22 +318,8 @@ class BackupService:
             custom_filename=filename,
         )
 
-        # Retenção segura: remove apenas cópias automáticas antigas além de max_auto_backups
-        if max_auto_backups >= 1 and dest_dir.is_dir():
-            auto_files = sorted(
-                (
-                    p
-                    for p in dest_dir.iterdir()
-                    if not p.is_symlink()
-                    and p.is_file()
-                    and p.name.startswith(self.AUTO_BACKUP_PREFIX)
-                    and p.name.endswith(".coopera-backup")
-                ),
-                key=lambda p: p.stat().st_mtime,
-                reverse=True,
-            )
-            for old_file in auto_files[max_auto_backups:]:
-                old_file.unlink(missing_ok=True)
+        for old_file in surplus:
+            old_file.unlink(missing_ok=True)
 
         return created
 
@@ -319,6 +334,27 @@ class BackupService:
         self.audit_repo = audit_repo or AuditRepository(session=self.coop_repo.session)
         self._db_path = Path(db_path) if db_path else None
         self.encryption = encryption or BackupEncryptionService(audit_repo=self.audit_repo)
+
+    def _own_automatic_copies(self, folder: Path) -> list[Path]:
+        """Cópias automáticas que a limpeza pode apagar, da mais nova para a mais antiga.
+
+        Só entram as que a auditoria registra como feitas aqui. A trazida de outro computador fica e não
+        ocupa vaga: pode ser a única que restou dele.
+        """
+        def order(path: Path) -> tuple[bool, datetime]:
+            try:
+                metadata = read_copy_summary(path, self.encryption)[0]
+            except Exception:
+                metadata = None  # danificada: vale a data do arquivo
+            return _newest_first(copy_moment(path, metadata))
+
+        own = [
+            path for path in (folder.iterdir() if folder.is_dir() else ())
+            if path.name.startswith(self.AUTO_BACKUP_PREFIX) and path.name.endswith(".coopera-backup")
+            and not path.is_symlink() and path.is_file()
+            and self.audit_repo.list_for_entity("DatabaseBackup", path.name, AuditAction.BACKUP_CREATED)
+        ]
+        return sorted(own, key=order, reverse=True)
 
     def cooperative_display_name(self) -> str:
         """Nome da cooperativa como aparece na cópia e na folha de recuperação."""

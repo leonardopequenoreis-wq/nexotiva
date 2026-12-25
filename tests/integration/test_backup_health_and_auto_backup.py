@@ -99,8 +99,9 @@ def test_auto_backup_if_stale_creates_skips_when_fresh_and_preserves_manual_back
 
     # Cria mais 2 auto-backups antigos fictícios para testar retenção (max_auto_backups=2)
     for idx, days_ago in enumerate((12, 11), start=1):
-        f = bdir / f"auto_backup_2026010{idx}_000000.coopera-backup"
-        f.write_bytes(b"old")
+        name = f"auto_backup_2026010{idx}_000000.coopera-backup"
+        f = Path(svcs.backup_service.create_backup(destination_dir=bdir, custom_filename=name).file_path)
+        f.write_bytes(b"old")  # estragada depois de feita aqui
         ts = (datetime.now(UTC) - timedelta(days=days_ago)).timestamp()
         os.utime(f, (ts, ts))
 

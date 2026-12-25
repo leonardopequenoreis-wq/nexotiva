@@ -47,7 +47,10 @@ from coopera.utils.formatting import (
     format_quantity,
 )
 
-_TIP = "Dica: o Extrato Individual em PDF (menu Relatórios) traz títulos, contribuições e fixações de preço."
+_TIP = (
+    "Dica: o Extrato Individual em PDF (menu Relatórios) traz colheitas, lançamentos do caixa, entregas, "
+    "títulos, contribuições e fixações de preço."
+)
 
 
 class MemberAccountDialog(QDialog):

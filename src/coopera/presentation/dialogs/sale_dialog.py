@@ -38,7 +38,7 @@ from coopera.presentation.components.brand_logo import load_sidebar_icon
 from coopera.presentation.components.date_field import DateField, dates_are_valid
 from coopera.presentation.components.responsive_layout import make_dialog_scrollable
 from coopera.presentation.styles.palette import palette
-from coopera.utils.formatting import format_currency
+from coopera.utils.formatting import format_currency, format_quantity
 from coopera.utils.validators import fold_search_text, parse_decimal, parse_quantity
 
 
@@ -411,8 +411,7 @@ class SaleDialog(QDialog):
             total += sub
 
             self.table.setItem(row, 0, QTableWidgetItem(p_name))
-            qty_ptbr = f"{qty:,.3f}".replace(",", "_").replace(".", ",").replace("_", ".")
-            self.table.setItem(row, 1, QTableWidgetItem(f"{qty_ptbr} {it.unit}"))
+            self.table.setItem(row, 1, QTableWidgetItem(format_quantity(qty, it.unit)))
             self.table.setItem(row, 2, QTableWidgetItem(format_currency(price)))
             self.table.setItem(row, 3, QTableWidgetItem(format_currency(sub)))
 

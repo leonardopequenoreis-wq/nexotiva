@@ -36,10 +36,11 @@ def test_text_without_payment_talks_only_about_stock():
     assert "caixa" not in text and "recusado" not in text
 
 
-def test_blocked_text_shows_amount_and_who_reverses():
-    text = cancel_blocked_text(Decimal("300.00"))
+@pytest.mark.parametrize("can_reverse", [True, False])
+def test_blocked_text_shows_amount_and_who_reverses(can_reverse):
+    text = cancel_blocked_text(Decimal("300.00"), can_reverse=can_reverse)
     assert "R$ 300,00" in text
-    assert "Gestor ou Administrador" in text
+    assert ("peça a um Gestor ou Administrador" in text) is not can_reverse  # quem pode estornar não pede a outro
     assert '"Baixas"' in text
 
 

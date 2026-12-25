@@ -249,7 +249,7 @@ O **+ Registrar Colheita** (em Produção) só anota a colheita para os relatór
 
 Os dados ficam só neste computador. Se o computador quebrar ou for roubado, só a cópia salva o trabalho.
 
-- **Backup Rápido** cria uma cópia na pasta padrão quando a última tem mais de 7 dias.
+- **Backup Rápido** cria uma cópia na pasta padrão quando a última tem mais de 7 dias. Vale o dia em que a cópia foi feita, e não o dia em que o arquivo foi trazido para este computador.
 - **Criar na Pasta Padrão** cria uma cópia agora, no próprio computador.
 - **Escolher Destino / Pendrive...** grava a cópia (arquivo `.coopera-backup`) onde você escolher. Use esta opção toda semana e guarde o pendrive **fora** do computador.
 - Não copie os arquivos da pasta de dados à mão. Use sempre as opções acima: elas gravam a cópia completa e conferida.
