@@ -10,10 +10,12 @@ liberar de novo o mesmo lote gerava um segundo pagamento pela mesma mercadoria.
 from collections.abc import Iterable
 from dataclasses import dataclass
 from decimal import Decimal
+from enum import Enum
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from coopera.application.lot_quality import LotReports, reports_by_lot
 from coopera.application.origin_rules import refuse_if_price_was_sold
 from coopera.domain.entities import utc_now
 from coopera.domain.exceptions import ValidationError
@@ -21,12 +23,15 @@ from coopera.domain.value_objects import (
     AuditAction,
     CustodyAuthorizationStatus,
     PriceFixationStatus,
+    QualityVerdict,
     TitleStatus,
 )
 from coopera.infrastructure.database.models import (
     CustodyAuthorizationModel,
     FinancialTitleModel,
     PriceFixationModel,
+    QualityInspectionModel,
+    ReceivingModel,
 )
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
 from coopera.infrastructure.repositories.receiving_repo import ReceivingRepository
@@ -113,6 +118,14 @@ def released_and_priced(
     return sum((Decimal(str(quantity)) for quantity in (*own, *elsewhere)), Decimal("0.000")), priced
 
 
+class PriceLimit(Enum):
+    """Por que cabe fixar menos do que falta nesta liberação."""
+
+    PRICED_ELSEWHERE = "PRICED_ELSEWHERE"  # outra liberação ou a própria entrega já tem o preço
+    NOT_DELIVERED = "NOT_DELIVERED"  # o cooperado não tem entrega aceita aqui que cubra o que foi liberado
+    REJECTED_REPORT = "REJECTED_REPORT"  # o laudo de qualidade que vale para o lote é "Reprovado"
+
+
 @dataclass(frozen=True)
 class PriceBalance:
     """Situação do preço de uma liberação: quanto foi liberado, quanto já tem preço por ela e quanto ainda cabe."""
@@ -120,14 +133,15 @@ class PriceBalance:
     released: Decimal
     fixed: Decimal
     remaining: Decimal
+    limit: PriceLimit | None = None
 
 
 class PriceBook:
     """Retrato dos preços, das liberações e das entregas, lido uma vez para a lista inteira (25/12/2026).
 
     ``remaining`` é o menor dos mesmos limites que a gravação confere um a um: o que falta na liberação, no total
-    liberado do cooperado, no que ele entregou e na entrega citada. Por isso a tela nunca sugere uma quantidade que a
-    gravação recusaria por falta de saldo.
+    liberado do cooperado, no que ele entregou e na entrega citada; com laudo reprovado, zero. Por isso a tela nunca
+    sugere uma quantidade que a gravação recusaria. ``limit`` diz qual deles pesou.
     """
 
     def __init__(self, session: Session):
@@ -158,6 +172,32 @@ class PriceBook:
             pair, accepted = lot.key[:2], Decimal(str(lot.accepted))
             self._delivered[pair] = self._delivered.get(pair, zero) + accepted
             self._accepted[lot.id] = accepted
+        self._released: dict[tuple[str, str], Decimal] = {}  # em vigor e sem dúvida de quem é
+        for own in self._authorizations.values():
+            if own.status == CustodyAuthorizationStatus.ACTIVE.value:
+                self._add_release((own.member_id, own.product_id), own.quantity)
+        for away in self._elsewhere.values():
+            if len(away.owners) == 1:
+                self._add_release((*away.owners, away.product_id), away.quantity)
+        report = QualityInspectionModel
+        self._session = session
+        self._maybe_rejected = set(session.scalars(  # só destes vale a pena conferir os laudos um a um
+            select(func.coalesce(ReceivingModel.member_id, report.member_id))
+            .select_from(report).outerjoin(ReceivingModel, ReceivingModel.id == report.receiving_id)
+            .where(report.deleted_at.is_(None), report.verdict == QualityVerdict.REJECTED.value)
+        ))
+        self._reports: dict[tuple[str, str], LotReports] = {}
+
+    def _add_release(self, pair: tuple[str, str], quantity) -> None:
+        self._released[pair] = self._released.get(pair, Decimal("0.000")) + Decimal(str(quantity))
+
+    def _rejected(self, pair: tuple[str, str], receiving_id: str | None) -> bool:
+        """A mesma pergunta que ``ensure_lot_quality_not_rejected`` faz ao gravar."""
+        if pair[0] not in self._maybe_rejected:
+            return False
+        if pair not in self._reports:
+            self._reports[pair] = reports_by_lot(self._session, *pair)
+        return bool(self._reports[pair].rejected(receiving_id))
 
     def balance(self, release_id: str, member_id: str | None = None) -> PriceBalance | None:
         """Situação de uma liberação. ``member_id`` diz de quem é a que veio de outra estação sem dono certo."""
@@ -173,24 +213,22 @@ class PriceBook:
                 return PriceBalance(quantity, fixed, zero)
         elif member_id is None and len(row.owners) == 1:
             (member_id,) = row.owners
-        left = quantity - fixed
-        if member_id is not None:
+        left, limit = quantity - fixed, None
+        if member_id is not None and left > zero:
             pair = (member_id, row.product_id)
-            released = sum((
-                Decimal(str(a.quantity)) for a in self._authorizations.values()
-                if (a.member_id, a.product_id) == pair and a.status == CustodyAuthorizationStatus.ACTIVE.value
-            ), zero) + sum((
-                Decimal(str(r.quantity)) for r in self._elsewhere.values()
-                if r.product_id == row.product_id and (r.owners == {member_id} or r.id == release_id)
-            ), zero)
-            left = min(
-                left, released - self._released_priced.get(pair, zero),
-                self._delivered.get(pair, zero) - self._by_member.get(pair, zero),
-            )
-            if own is not None and own.receiving_id is not None:
-                left = min(
-                    left, self._accepted.get(own.receiving_id, zero) - self._by_receipt.get(own.receiving_id, zero))
-        return PriceBalance(quantity, fixed, max(zero, left).quantize(Decimal("0.001")))
+            receiving_id = own.receiving_id if own is not None else None
+            released = self._released.get(pair, zero)
+            if own is None and row.owners != {member_id}:
+                released += quantity  # a pessoa acabou de dizer que esta também é dele
+            delivered = self._delivered.get(pair, zero)
+            fits = min(released - self._released_priced.get(pair, zero), delivered - self._by_member.get(pair, zero))
+            if receiving_id is not None:
+                fits = min(fits, self._accepted.get(receiving_id, zero) - self._by_receipt.get(receiving_id, zero))
+            if fits < left:
+                left, limit = fits, PriceLimit.NOT_DELIVERED if delivered < released else PriceLimit.PRICED_ELSEWHERE
+            if left > zero and self._rejected(pair, receiving_id):
+                left, limit = zero, PriceLimit.REJECTED_REPORT
+        return PriceBalance(quantity, fixed, max(zero, left).quantize(Decimal("0.001")), limit)
 
     def balances(self) -> dict[str, PriceBalance]:
         found = {release: self.balance(release) for release in (*self._authorizations, *self._elsewhere)}

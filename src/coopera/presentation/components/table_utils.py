@@ -6,7 +6,9 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
+from typing import Any
 
 from PySide6.QtCore import QEvent, QModelIndex, QObject, Qt
 from PySide6.QtWidgets import (
@@ -221,6 +223,35 @@ def code_sort_key(code: str | None) -> tuple[int, int, str]:
     if text.isdecimal():
         return (0, int(text), text)
     return (1, 0, text.casefold()) if text else (2, 0, "")
+
+
+def _record_id(table: QTableWidget, row: int) -> Any:
+    """Identificador do registro da linha: o que a primeira coluna guarda, ou o ``id`` dele."""
+    item = table.item(row, 0) if row >= 0 else None
+    data = item.data(Qt.ItemDataRole.UserRole) if item is not None else None
+    data = data[0] if isinstance(data, (tuple, list)) and data else data
+    return getattr(data, "id", data)
+
+
+@contextmanager
+def same_record_selected(*tables: QTableWidget) -> Iterator[None]:
+    """Ao recarregar, a escolha acompanha o registro, e não o número da linha (25/12/2026).
+
+    O Qt guarda a linha. Um registro novo no alto, ou um que saiu do filtro, deixava escolhido o de outra pessoa,
+    com os botões de revogar e de cancelar ligados. Se o registro saiu da lista, nada fica escolhido. Vale para as
+    tabelas que guardam o registro, ou o ``id`` dele, na primeira coluna.
+    """
+    chosen = [(table, record) for table in tables if (record := _record_id(table, table.currentRow())) is not None]
+    yield
+    for table, record in chosen:
+        if _record_id(table, table.currentRow()) == record:
+            continue
+        row = next((r for r in range(table.rowCount()) if _record_id(table, r) == record), None)
+        if row is not None:
+            table.selectRow(row)
+        else:
+            table.setCurrentCell(-1, -1)
+            table.clearSelection()
 
 
 def finalize_table_display(table: QTableWidget) -> None:

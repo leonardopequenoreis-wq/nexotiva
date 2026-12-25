@@ -3,6 +3,7 @@
 
 """Visão de gestão do Catálogo de Produtos da Sociobiodiversidade."""
 
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -110,7 +111,7 @@ class ProductsView(QWidget):
         self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.verticalHeader().setVisible(False)
-        self.table.doubleClicked.connect(self.open_edit_product_dialog)
+        self.table.doubleClicked.connect(lambda _index: self.btn_edit.click())
         self.table.itemSelectionChanged.connect(self._update_buttons_state)
 
         layout.addWidget(self.table, 1)
@@ -165,6 +166,7 @@ class ProductsView(QWidget):
             else:
                 item_status.setForeground(QColor(palette.text_muted))
 
+            item_code.setData(Qt.ItemDataRole.UserRole, p.id)
             self.table.setItem(row, 0, item_code)
             self.table.setItem(row, 1, item_name)
             item_cat.setToolTip(item_cat.text())

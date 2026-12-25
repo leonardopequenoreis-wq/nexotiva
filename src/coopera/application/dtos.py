@@ -288,6 +288,7 @@ class DashboardMetricsDTO:
     total_receivable_amount: Decimal = Decimal("0.00")
     overdue_receivables_count: int = 0
     backup_health: BackupHealthDTO | None = None
+    member_labels: dict[str, str] = field(default_factory=dict)  # dos cooperados recentes
     unverified_receivables_count: int = 0
     current_month_refunds_note: str = ""
 

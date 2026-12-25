@@ -825,6 +825,7 @@ class ContractsSupplyPanel(QWidget):
         for idx, c in enumerate(self._contracts):
             label = f"{c.title} ({c.contract_code})" if c.contract_code else c.title
             self.table_contracts.setItem(idx, 0, QTableWidgetItem(label))
+            self.table_contracts.item(idx, 0).setData(Qt.ItemDataRole.UserRole, c.id)
             self.table_contracts.setItem(idx, 1, QTableWidgetItem(c.buyer_name))
             vig = (
                 f"{format_date(c.start_date)} – {format_date(c.end_date)}"

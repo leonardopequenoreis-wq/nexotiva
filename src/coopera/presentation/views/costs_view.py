@@ -211,7 +211,7 @@ class CostsView(QWidget):
         self.table.setSortingEnabled(True)
         self.table.verticalHeader().setVisible(False)
         self.table.itemSelectionChanged.connect(self._update_action_buttons)
-        self.table.cellDoubleClicked.connect(lambda _row, _col: self._edit_selected_cost())
+        self.table.cellDoubleClicked.connect(lambda _row, _col: self.btn_edit.click())
         keep_rows_visible(self.table, 4)
         layout.addWidget(self.table)
 

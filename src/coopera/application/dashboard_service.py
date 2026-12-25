@@ -96,10 +96,12 @@ class DashboardService:
             active_count = self.member_repo.count_active()
             total_count = self.member_repo.count_total()
             recent_members = self.member_service.list_recent_members(limit=5)
+            every_label = self.member_service.member_labels() if recent_members else {}
         else:
             active_count = 0
             total_count = 0
             recent_members = []
+            every_label = {}
 
         # Resumo financeiro e transações recentes (respeitando FINANCE_READ)
         if SessionContext.has_permission(Permission.FINANCE_READ):
@@ -207,6 +209,7 @@ class DashboardService:
             current_month_refunds_note=refunds,
             recent_transactions=recent_txs,
             recent_members=recent_members,
+            member_labels={m.id: every_label[m.id] for m in recent_members if m.id in every_label},
             current_month_productions_count=prod_count,
             current_month_sales=month_sales,
             low_stock_alerts=low_stock_alerts,

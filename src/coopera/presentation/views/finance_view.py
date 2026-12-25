@@ -579,6 +579,7 @@ class FinanceView(QWidget):
                 item_type.setForeground(QColor(palette.expense_red))
                 item_amt.setForeground(QColor(palette.expense_red))
 
+            item_date.setData(Qt.ItemDataRole.UserRole, tx.id)
             self.table.setItem(row, 0, item_date)
             self.table.setItem(row, 1, item_type)
             self.table.setItem(row, 2, item_desc)

@@ -386,6 +386,7 @@ class BankReconciliationPanel(QWidget):
         self.table.setRowCount(len(self._entries))
         for idx, item in enumerate(self._entries):
             self.table.setItem(idx, 0, QTableWidgetItem(format_date(item.occurred_on)))
+            self.table.item(idx, 0).setData(Qt.ItemDataRole.UserRole, item.id)
             dir_lbl = "Crédito" if item.direction == "CREDIT" else "Débito"
             dir_item = QTableWidgetItem(dir_lbl)
             dir_item.setForeground(

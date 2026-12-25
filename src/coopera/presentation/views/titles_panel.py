@@ -79,7 +79,7 @@ from coopera.presentation.components.table_utils import (
 )
 from coopera.presentation.components.wrapping_bar import WrappingBar
 from coopera.presentation.styles.palette import palette
-from coopera.utils.formatting import format_currency, plural
+from coopera.utils.formatting import format_currency, id_mark, plural
 from coopera.utils.validators import parse_decimal
 
 RECEIVABLE_CARD_NOTE = "No horizonte, sem os filtros"
@@ -1274,13 +1274,19 @@ class TitlesPanel(QWidget):
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self.refresh()
 
+    def _party_of(self, title: FinancialTitleDTO) -> str:
+        """O cooperado do título, com o que o separa de quem tem o mesmo nome. Vazio só se não há vínculo."""
+        if not title.member_id:
+            return ""
+        return self._member_labels.get(title.member_id) or (
+            f"não foi possível identificar o cooperado{id_mark(title.member_id)}"
+        )
+
     def open_settle_dialog(self) -> None:
         sel = self._get_selected_title()
         if sel is None or not SessionContext.has_permission(Permission.FINANCE_WRITE):
             return
-        dlg = SettleTitleDialog(
-            self.title_service, sel, parent=self, party=self._member_labels.get(sel.member_id or "", "")
-        )
+        dlg = SettleTitleDialog(self.title_service, sel, parent=self, party=self._party_of(sel))
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self.refresh()
             if callable(self._on_cash_changed):
@@ -1343,7 +1349,10 @@ class TitlesPanel(QWidget):
             reason, ok = QInputDialog.getText(
                 self,
                 "Cancelar Título",
-                in_lines(f"Informe o motivo do cancelamento do título '{sel.description}':"),
+                in_lines(
+                    f"Informe o motivo do cancelamento do título '{sel.description}' ("
+                    + " · ".join(filter(None, [format_currency(sel.original_amount), self._party_of(sel)])) + "):"
+                ),
             )
             if not ok:
                 return
