@@ -287,8 +287,8 @@ def test_receipt_and_spreadsheet_show_the_released_quantity(coop, tmp_path):
     _release(coop, coop.Ana, "60")
     service.export_receipt(receipt.id, tmp_path / "depois.pdf")
     before, after = pages
-    assert "85,000 kg" in before and "Liberado para venda" not in before
-    assert "60,000 kg" in after and "25,000 kg" in after and "Liberado para venda" in after
+    assert "85,0 kg" in before and "Liberado para venda" not in before
+    assert "60,0 kg" in after and "25,0 kg" in after and "Liberado para venda" in after
     assert f"Saldo em custódia em {TODAY:%d/%m/%Y}" in after
 
     book = load_workbook(service.export_custody_position(tmp_path / "custodia.xlsx"))

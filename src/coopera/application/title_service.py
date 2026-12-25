@@ -558,7 +558,12 @@ class TitleService:
         *,
         session: Session | None = None,
     ) -> FinancialTitleSettlementDTO:
-        """Registra baixa parcial ou integral de título com idempotência por command_id."""
+        """Registra baixa parcial ou integral de título com idempotência por command_id.
+
+        DECISÃO PENDENTE: pagar mais do que há em caixa passa sem pergunta (achado 18 do teste de 25/12/2026).
+        Proposta em análise: mostrar o saldo acumulado na data do pagamento, depois da saída, com as opções
+        confirmar e voltar. Até a decisão, nada muda e nada é impedido.
+        """
         SessionContext.require_permission(Permission.FINANCE_WRITE)
 
         cmd_id = (dto.command_id or "").strip()

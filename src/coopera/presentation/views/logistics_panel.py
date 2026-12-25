@@ -429,7 +429,7 @@ class CompleteScheduleDialog(QDialog):
         layout.addWidget(self.info_label)
 
         form = QFormLayout()
-        self.ed_qty = QLineEdit(str(schedule.planned_quantity).replace(".", ","))
+        self.ed_qty = QLineEdit(format_quantity(schedule.planned_quantity))
         self.ed_qty.setAccessibleName(f"Volume efetivo em {schedule.unit}")
         self.ed_qty.setPlaceholderText("Ex.: 150,0")
         form.addRow(f"Volume efetivo ({schedule.unit}):", self.ed_qty)

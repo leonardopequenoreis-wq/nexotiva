@@ -469,6 +469,7 @@ def test_n01_and_n02_dialog_to_service_to_db_preserves_3_decimals_and_typed_enum
     buyer_dlg = BuyerDialog()
     try:
         buyer_dlg.name_input.setText("Comprador Diálogo")
+        buyer_dlg.type_combo.setCurrentIndex(1)
         b_dto = buyer_dlg.get_create_dto()
         assert isinstance(b_dto.buyer_type, BuyerType)
         buyer = buyer_service.create_buyer(b_dto)
@@ -770,7 +771,7 @@ def test_ux_ergonomics_enter_key_login_single_alert_dashboard_tecnico_and_ptbr_s
     finally:
         card.close()
 
-    # #5: Mensagem de estoque insuficiente usa formato pt-BR (99.999,000)
+    # #5: Mensagem de estoque insuficiente usa formato pt-BR (99.999,0)
     with pytest.raises(ValidationError) as exc_stock:
         sale_service.create_sale(
             SaleCreateDTO(
@@ -779,7 +780,7 @@ def test_ux_ergonomics_enter_key_login_single_alert_dashboard_tecnico_and_ptbr_s
                 items=[SaleItemCreateDTO(product_id=p.id, quantity=Decimal("99999.000"), unit="kg", unit_price=Decimal("10.00"))],
             )
         )
-    assert "99.999,000" in str(exc_stock.value)
+    assert "99.999,0" in str(exc_stock.value)
     assert "99,999.000" not in str(exc_stock.value)
 
     # #8: Mensagem de incompatibilidade de esquema sem crases nem jargão de dev

@@ -459,7 +459,7 @@ class _DecisionDialog(_ExplicitDialog):
             self.amount = _field(
                 self.form,
                 "Quantidade aceita",
-                QLineEdit(f"{receipt.net_quantity:.3f}".replace(".", ",")),
+                QLineEdit(format_quantity(receipt.net_quantity)),
             )
         if not reverse:
             self.refused = _field(self.form, "Quantidade recusada", _readonly_display(""))

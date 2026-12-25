@@ -369,12 +369,7 @@ class ProductionRecordDTO:
 
     @property
     def formatted_quantity(self) -> str:
-        # Formata com separador de milhar pt-BR e 2 ou 3 casas decimais
-        formatted = f"{self.quantity:,.3f}".rstrip("0").rstrip(".")
-        parts = formatted.split(".")
-        main_part = parts[0].replace(",", ".")
-        dec_part = parts[1] if len(parts) > 1 else "0"
-        return f"{main_part},{dec_part} {self.unit}"
+        return format_quantity(self.quantity, self.unit)
 
     @property
     def formatted_unit_price(self) -> str:
@@ -428,14 +423,7 @@ class ProductionSummaryDTO:
     def volume_summary_str(self) -> str:
         if not self.volume_by_unit:
             return "Nenhuma produção registrada"
-        items: list[str] = []
-        for u, v in self.volume_by_unit.items():
-            raw = f"{v:,.3f}".rstrip("0").rstrip(".")
-            parts = raw.split(".")
-            int_part = parts[0].replace(",", ".")
-            dec_part = parts[1] if len(parts) > 1 else "0"
-            items.append(f"{int_part},{dec_part} {u}")
-        return " • ".join(items)
+        return " • ".join(format_quantity(v, u) for u, v in self.volume_by_unit.items())
 
 
 # ===========================================================================
@@ -514,11 +502,7 @@ class SaleItemDTO:
 
     @property
     def formatted_quantity(self) -> str:
-        formatted = f"{self.quantity:,.3f}".rstrip("0").rstrip(".")
-        parts = formatted.split(".")
-        main_part = parts[0].replace(",", ".")
-        dec_part = parts[1] if len(parts) > 1 else "0"
-        return f"{main_part},{dec_part} {self.unit or 'unidade não informada'}"
+        return format_quantity(self.quantity, self.unit or 'unidade não informada')
 
     @property
     def formatted_unit_price(self) -> str:
@@ -739,11 +723,7 @@ class InventoryMovementDTO:
 
     @property
     def formatted_quantity(self) -> str:
-        formatted = f"{self.quantity:,.3f}".rstrip("0").rstrip(".")
-        parts = formatted.split(".")
-        main_part = parts[0].replace(",", ".")
-        dec_part = parts[1] if len(parts) > 1 else "0"
-        return f"{main_part},{dec_part} {self.unit or 'unidade não informada'}"
+        return format_quantity(self.quantity, self.unit or 'unidade não informada')
 
     @property
     def signed_quantity_text(self) -> str:

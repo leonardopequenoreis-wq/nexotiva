@@ -183,7 +183,7 @@ def test_quantities_are_added_without_rounding():
     for value in (D("1.005"), "2.1", D("-0.5"), D("3E+2"), 4):
         total = _add_scaled_quantity(total, value)
     assert _format_quantity(total) == "306,605"
-    assert _format_quantity(None) == "0,00" and _format_quantity("-1.5") == "-1,50" and _format_quantity(D("2E+3")) == "2.000,00"
+    assert _format_quantity(None) == "0,0" and _format_quantity("-1.5") == "-1,5" and _format_quantity(D("2E+3")) == "2.000,0"
     assert _format_quantity(1.25) == "1,25"
     for bad in (D("NaN"), D("Infinity"), "sNaN"):
         with pytest.raises(ValueError, match="finito"):

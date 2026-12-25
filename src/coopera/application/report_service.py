@@ -45,6 +45,7 @@ from coopera.utils.formatting import (
     format_currency,
     format_date,
     format_local_datetime,
+    format_quantity,
     member_labels,
     plural,
 )
@@ -97,47 +98,17 @@ def _add_scaled_quantity(
 
 
 def _format_quantity(val: Decimal | tuple[int, int] | float | str | None) -> str:
-    """Formata quantidade física no padrão pt-BR sem arredondamentos ou dependência de contexto Decimal."""
+    """Quantidade no papel: o mesmo formato das telas (``format_quantity``), sem depender do contexto Decimal."""
     if val is None:
-        return "0,00"
-
+        return format_quantity(0)
     if isinstance(val, tuple):
         mantissa, scale = val
-    else:
-        if not isinstance(val, Decimal):
-            val = Decimal(str(val))
-        if not val.is_finite():
-            raise ValueError(f"Quantidade deve ser um valor numérico finito (recebido: {val})")
-
-        t = val.as_tuple()
-        exp = t.exponent
-        if not isinstance(exp, int):
-            raise ValueError(f"Quantidade deve ser um valor numérico finito (recebido: {val})")
-        digits = t.digits
-        mantissa = int("".join(str(d) for d in digits)) if digits else 0
-        if t.sign:
-            mantissa = -mantissa
-        if exp >= 0:
-            mantissa *= 10**exp
-            scale = 0
-        else:
-            scale = -exp
-
-    sign = "-" if mantissa < 0 else ""
-    abs_m = abs(mantissa)
-    if scale > 0:
-        q, r = divmod(abs_m, 10**scale)
-        frac_str = f"{r:0{scale}d}"
-    else:
-        q = abs_m
-        frac_str = ""
-
-    trimmed = frac_str.rstrip("0")
-    if len(trimmed) < 2:
-        trimmed = frac_str[:2].ljust(2, "0")
-
-    int_fmt = f"{q:,}".replace(",", ".")
-    return f"{sign}{int_fmt},{trimmed}"
+        val = Decimal((int(mantissa < 0), tuple(int(digit) for digit in str(abs(mantissa))), -scale))
+    elif not isinstance(val, Decimal):
+        val = Decimal(str(val))
+    if not val.is_finite():
+        raise ValueError(f"Quantidade deve ser um valor numérico finito (recebido: {val})")
+    return format_quantity(val)
 
 
 def _neutral_row_order(row: list[object]) -> tuple[str, ...]:
@@ -486,7 +457,7 @@ class ReportService:
         if len(volumes_by_unit) == 0:
             vol_card_title = "VOLUME FÍSICO TOTAL"
             vol_card_data_title = "Volume físico total"
-            vol_card_value = "0,00 un."
+            vol_card_value = "0,0 un."
             vol_card_style = "font-size: 13pt; color: #10331F; font-weight: bold; margin-top: 4px;"
         elif len(volumes_by_unit) == 1:
             unit_name, total_scaled = next(iter(volumes_by_unit.items()))
@@ -906,7 +877,7 @@ class ReportService:
 
         known_total = _cents_to_decimal(sum(known_cents))
         if not volumes_by_unit:
-            volume_summary = "0,00 un."
+            volume_summary = "0,0 un."
         else:
             volume_summary = "<br/>".join(
                 f"{_format_quantity(scaled)} {html.escape(u, quote=True)}"

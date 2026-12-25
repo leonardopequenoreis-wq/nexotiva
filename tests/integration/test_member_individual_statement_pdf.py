@@ -190,9 +190,9 @@ def test_member_statement_pdf_isolates_member_data_and_formats_exact_totals(test
     assert "COOP-001" in html_doc
     assert "Comunidade São Sebastião" in html_doc
 
-    # Produção de m1: 120,50 kg * 10,00 = 1.205,00 + 5,00 L * 40,00 = 200,00 -> R$ 1.405,00
-    assert "120,50 kg" in html_doc
-    assert "5,00 L" in html_doc
+    # Produção de m1: 120,5 kg * 10,00 = 1.205,00 + 5,0 L * 40,00 = 200,00 -> R$ 1.405,00
+    assert "120,5 kg" in html_doc
+    assert "5,0 L" in html_doc
     assert "R$ 1.405,00" in html_doc
     assert "Castanha-da-Amazônia" in html_doc
     assert "Óleo de Copaíba" in html_doc

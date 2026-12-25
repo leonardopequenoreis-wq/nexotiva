@@ -115,7 +115,7 @@ def test_ux_d1_and_ux_b1_dashboard_subtitles_and_backup_buttons_compact(test_eng
     income_labels = [lbl.text() for lbl in dash.card_income.findChildren(QLabel)]
     balance_labels = [lbl.text() for lbl in dash.card_balance.findChildren(QLabel)]
     assert "Receitas registradas" in income_labels
-    assert "Resultado líquido do mês" in balance_labels
+    assert "Entradas menos saídas do mês" in balance_labels
     dash.close()
 
     bkp = BackupView(svcs.backup_service, svcs.restore_coordinator)

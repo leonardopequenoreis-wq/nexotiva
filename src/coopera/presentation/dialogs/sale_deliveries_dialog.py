@@ -446,7 +446,7 @@ class RejectionDestinationDialog(QDialog):
             )
         form.addRow("Destino*:", self.dest_combo)
         # Campo editável: valor exato (3 casas, sem separador de milhar) para o produtor ajustar.
-        self.qty_input = QLineEdit(f"{rejected:.3f}".replace(".", ","))
+        self.qty_input = QLineEdit(format_quantity(rejected))
         self.qty_input.setAccessibleName("Quantidade destinada")
         form.addRow("Quantidade*:", self.qty_input)
         self.date_edit = DateField(QDate.currentDate())

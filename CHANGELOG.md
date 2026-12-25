@@ -4,6 +4,18 @@ Este arquivo resume, para quem usa o Nexotiva, o que muda em cada versão e o qu
 
 ## [Não lançado]
 
+- Melhoria: cooperados com o mesmo nome não se confundem mais. Listas e escolhas mostram nome, comunidade e código interno e, se ainda assim ficarem iguais, uma parte do CPF (para quem pode vê-lo) ou uma referência. Vale para liberação, origem da venda, laudos, entregas, contratos, documentos, coleta, títulos e caixa. A janela da baixa mostra quem recebe.
+- Mudança: o recebimento e a liberação de custódia novos não trazem mais o primeiro cooperado da lista já escolhido. É preciso selecionar a pessoa.
+- Melhoria: ao cadastrar um cooperado com nome que já existe, a tela mostra quem já está cadastrado e pergunta se é outra pessoa.
+- Melhoria: antes de restaurar, a tela avisa se a cópia escolhida deixará a base em modo de consulta. Nesse modo, uma faixa no alto do programa diz o próximo passo, o botão e a estação, e ficam apagadas as ações que a base recusaria. Antes, a pessoa só descobria ao tentar gravar.
+- Melhoria: em **Estoque → Custódia**, a lista mostra quanto de cada liberação já tem preço e quanto falta. A janela **Fixar Preço** mostra o cooperado e o produto e sugere só o que falta.
+- Melhoria: a primeira entrega de um item sem origem completa mostra a quantidade sem origem e oferece informá-la, quando há política de contribuição valendo. Antes, a contribuição deixava de ser apurada sem aviso.
+- Correção: o aviso ao preparar a adesão de uma estação dizia que o preço podia ser fixado de novo na outra. Só a Sede fixa preço.
+- Melhoria: os detalhes da **Auditoria** aparecem em português também nos eventos de sincronização, recuperação e vínculo entre estações, e a recuperação mostra o nome da estação.
+- Melhoria: as quantidades usam um formato só em telas, avisos e papéis ("20,0 kg", "20,125 kg"). Antes, a recusa de uma venda dizia "108,000 kg" e o extrato, "20,00 kg".
+- Correção: sair do programa com um título selecionado em **Financeiro** não grava mais um erro no registro interno.
+- Mudança: o cadastro de comprador começa em "Selecione o tipo". Antes, quem não mexia no campo cadastrava um comprador institucional.
+- Mudança: em **Financeiro**, "Saldo do Período" passa a se chamar **Resultado do Período**, e no **Painel Inicial**, "Saldo do Mês" passa a **Resultado do Mês**. O número é o mesmo: entradas menos saídas. O texto "Falta em todo o período" dava a entender que faltava dinheiro em caixa.
 - Correção: a estação que não registrou a liberação de custódia não consegue mais estornar a entrega que a sustenta. A liberação feita em outra estação passa a contar no saldo do cooperado e na **Posição em custódia**, e o aviso diz onde revogá-la.
 - Correção: uma venda entregue por outra estação não pode mais ser cancelada antes de a devolução ser registrada na estação que entregou. Antes, o cancelamento ignorava a entrega e o produto sumia do estoque. Se essa parte se perdeu ou não vai voltar, um Gestor ou Administrador pode cancelar com motivo, registrado na auditoria.
 - Correção: a adesão de uma estação nova não falha mais quando a Sede tem uma entrega corrigida (estornada e lançada de novo). Se o pacote estiver incompleto, a mensagem diz o que falta.

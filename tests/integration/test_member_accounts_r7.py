@@ -122,7 +122,7 @@ def test_the_statement_shows_what_was_brought_and_refused(shop, tmp_path):
     paper = _statement(shop, tmp_path)
     rows = [row[4:] for row in _rows(paper.html) if len(row) == 9]
     assert sorted(rows) == [
-        ["30,00 kg", "5,00 kg", "25,00 kg", "0,00 kg", "25,00 kg"], ["8,00 kg", "8,00 kg", "0,00 kg", "0,00 kg", "0,00 kg"],
+        ["30,0 kg", "5,0 kg", "25,0 kg", "0,0 kg", "25,0 kg"], ["8,0 kg", "8,0 kg", "0,0 kg", "0,0 kg", "0,0 kg"],
     ]
     assert "Recusado: umidade alta" in paper.text
     assert "Recusado: mofo" in paper.text

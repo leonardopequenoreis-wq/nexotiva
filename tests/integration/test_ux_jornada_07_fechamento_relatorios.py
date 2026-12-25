@@ -570,7 +570,7 @@ def test_j7_happy_path_integridade_financeira_pdf_csv_xlsx(
     assert prod_all_pdf.read_bytes().startswith(b"%PDF-")
     assert "3 colheitas" in prod_all_html
     assert "175,375 kg" in prod_all_html
-    assert "12,50 L" in prod_all_html
+    assert "12,5 L" in prod_all_html
     assert "R$ 1.503,00" in prod_all_html
     assert "1 registro sem avaliação econômica" in prod_all_html
 
@@ -649,7 +649,7 @@ def test_j7_happy_path_integridade_financeira_pdf_csv_xlsx(
     assert indiv_pdf.read_bytes().startswith(b"%PDF-")
     assert "João Conceição da Silva — Produtor Agroextrativista de Base Familiar" in indiv_html
     assert "Porto Comunitário São José" in indiv_html
-    assert "40,00 kg" in indiv_html
+    assert "40,0 kg" in indiv_html
     # Nota sobre lançamento sem vínculo sem vazar descrição nem valor da tarifa
     assert "Nota sobre lançamentos sem vínculo" in indiv_html
     assert "Estorno tarifa bancária" not in indiv_html
@@ -838,7 +838,7 @@ def test_j7_fechamento_sem_movimento_negativo_cancelamento_e_sobrescrita(
     assert "Nenhum lançamento no período selecionado." in renderer.captured_html[-3]
     assert "R$ 0,00" in renderer.captured_html[-3]
     assert "Nenhum registro de produção encontrado." in renderer.captured_html[-2]
-    assert "0,00 un." in renderer.captured_html[-2]
+    assert "0,0 un." in renderer.captured_html[-2]
     assert "Cacau Nativo" in renderer.captured_html[-1]  # produto ativo sem movimento no período
 
     wb_empty = openpyxl.load_workbook(empty_fin_xlsx, data_only=False)
