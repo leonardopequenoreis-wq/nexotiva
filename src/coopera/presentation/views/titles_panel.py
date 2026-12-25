@@ -312,7 +312,6 @@ class SettleTitleDialog(QDialog):
         )
         self.party_label.setTextFormat(Qt.TextFormat.RichText)
         self.party_label.setWordWrap(True)
-        self.party_label.setAccessibleName("Quem recebe" if pays else "Quem paga")
         layout.addWidget(self.party_label)
 
         info = QLabel(
@@ -383,7 +382,7 @@ class SettleTitleDialog(QDialog):
             self,
             layout,
             btn_bar,
-            preferred_width=450,
+            preferred_width=540,
             min_width=380,
             min_height=280,
             body_margins=(16, 16, 16, 12),

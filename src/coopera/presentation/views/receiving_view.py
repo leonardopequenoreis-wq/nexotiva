@@ -67,7 +67,8 @@ def _field(form: QFormLayout, label: str, widget: QWidget, *, required: bool = F
 
     O nome acessível fica sem o asterisco: ``_quantity`` o usa na mensagem "Informe …".
     """
-    widget.setAccessibleName(label)
+    if not isinstance(widget, QLabel):  # num texto pronto, o nome acessível cobriria o conteúdo: "Cooperado titular"
+        widget.setAccessibleName(label)
     if isinstance(widget, QComboBox):
         # Lista larga: a origem "Lote 14 Santa Maria" aparecia cortada como "Lote 14".
         widget.setSizePolicy(QSizePolicy.Policy.Expanding, widget.sizePolicy().verticalPolicy())

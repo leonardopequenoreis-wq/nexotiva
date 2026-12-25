@@ -422,7 +422,7 @@ class QualityInspectionPanel(QWidget):
             self.table.item(idx, 0).setData(Qt.ItemDataRole.UserRole, it.id)
             self.table.setItem(idx, 1, QTableWidgetItem(it.product_name))
             if it.is_linked:
-                whose = " · ".join(filter(None, [it.member_name, format_date(it.delivered_on) if it.delivered_on else ""]))
+                whose = " — ".join(filter(None, [it.member_name, format_date(it.delivered_on) if it.delivered_on else ""]))
                 whose = whose or "De outro coletor"
             else:
                 whose = "Sem entrega: não bloqueia" if it.verdict == QualityVerdict.REJECTED.value else "—"

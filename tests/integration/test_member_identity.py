@@ -141,6 +141,17 @@ def test_the_profile_without_the_cpf_gets_distinct_labels_and_no_new_digits(twin
             assert not any(part in shown for part in digits)
 
 
+def test_reports_do_not_show_the_cpf_to_who_cannot_read_it(twins):
+    quality = twins.svcs.quality_inspection_service
+    for member in (twins.first, twins.second):
+        quality.record_inspection(d.QualityInspectionCreateDTO(
+            product_id=twins.product.id, receiving_id=twins.deliver(member), member_id=member.id, inspection_date=DAY))
+    assert all("[CPF •••" in row.member_name for row in quality.list_inspections())
+    _become(UserRole.CONSULTA)
+    names = [row.member_name for row in quality.list_inspections()]
+    assert len(set(names)) == 2 and not any("CPF" in name for name in names)
+
+
 def test_new_release_and_new_delivery_start_without_a_member(twins, monkeypatch):
     said = []
     monkeypatch.setattr(QMessageBox, "warning", lambda _p, _t, text, *a: said.append(text))

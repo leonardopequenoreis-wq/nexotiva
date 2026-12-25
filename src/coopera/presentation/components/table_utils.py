@@ -6,7 +6,8 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Iterator
+import re
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from typing import Any
 
@@ -14,7 +15,9 @@ from PySide6.QtCore import QEvent, QModelIndex, QObject, Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QHeaderView,
+    QStyle,
     QStyledItemDelegate,
+    QStyleOptionViewItem,
     QTableWidget,
     QTableWidgetItem,
     QToolTip,
@@ -151,8 +154,50 @@ def elided_text_tooltip(view: QAbstractItemView, index: QModelIndex) -> str | No
     return text
 
 
+# O que vem depois do nome e separa uma pessoa da outra: "[C-01]", "(Vila Nova)", "[CPF •••4725]", "· 77ded417".
+_QUALIFIER = r" \[[^\[\]]*\]| \([^()]*\)| · [0-9a-f]{8}"
+_QUALIFIERS = re.compile(rf"(?:{_QUALIFIER})+$")
+_SHORTEST_NAME = 5
+
+
+def fitting_text(text: str, width: int, measure: Callable[[str], int]) -> str:
+    """O texto da célula; se não couber, corta o nome e mantém o que separa uma pessoa da outra (25/12/2026).
+
+    O corte comum tira o fim, e dois homônimos da mesma comunidade apareciam iguais na coluna estreita. Faltando
+    espaço, sai antes o que vem depois de " — " e, por último, a comunidade de quem tem código ou outra marca.
+    """
+    if measure(text) <= width:
+        return text
+    head = text.partition(" — ")[0]
+    found = _QUALIFIERS.search(head)
+    if found is None:
+        return text  # sem o que manter: a tabela corta o fim, como sempre
+    name, marks = head[:found.start()], re.findall(_QUALIFIER, found.group())
+    strong = [mark for mark in marks if not mark.startswith(" (")] or marks
+    for tail in dict.fromkeys((found.group(), "".join(strong), strong[-1])):
+        for size in range(len(name), min(_SHORTEST_NAME, len(name)) - 1, -1):
+            shown = (name if size == len(name) else name[:size].rstrip() + "…") + tail
+            if measure(shown) <= width:
+                return shown
+    return text
+
+
 class ElidedTextTooltipDelegate(QStyledItemDelegate):
     """Mostra o texto inteiro na dica quando a célula o corta com reticências."""
+
+    def shown_text(self, option: QStyleOptionViewItem, text: str) -> str:
+        """O que a célula desenha. O texto dela, que leitores de tela e exportações usam, não muda."""
+        return fitting_text(text, option.rect.width() - _CELL_TEXT_MARGIN, option.fontMetrics.horizontalAdvance)
+
+    def paint(self, painter, option, index):
+        cell = QStyleOptionViewItem(option)
+        self.initStyleOption(cell, index)
+        shown = self.shown_text(cell, cell.text)
+        if shown == cell.text or cell.widget is None:
+            super().paint(painter, option, index)
+            return
+        cell.text = shown
+        cell.widget.style().drawControl(QStyle.ControlElement.CE_ItemViewItem, cell, painter, cell.widget)
 
     def helpEvent(self, event, view, option, index):  # noqa: N802 - assinatura do Qt
         if event.type() == QEvent.Type.ToolTip:

@@ -537,7 +537,6 @@ class SyncView(QWidget):
         self.lbl_recovery_step = QLabel()
         self.lbl_recovery_step.setWordWrap(True)
         self.lbl_recovery_step.setTextFormat(Qt.TextFormat.PlainText)
-        self.lbl_recovery_step.setAccessibleName("Próximo passo da recuperação")
         self.lbl_recovery_step.setStyleSheet(
             f"font-size: 12.5px; color: {palette.text_primary}; background: transparent; border: none;"
         )

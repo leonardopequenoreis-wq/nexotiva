@@ -54,6 +54,8 @@ from coopera.presentation.views.contribution_panel import ContributionPolicyPane
 from coopera.presentation.views.custody_authorizations_panel import CustodyAuthorizationsPanel
 from coopera.presentation.views.documents_panel import DocumentsPanel
 from coopera.presentation.views.logistics_panel import LogisticsPanel
+from coopera.presentation.views.members_view import MembersView
+from coopera.presentation.views.products_view import ProductsView
 from coopera.presentation.views.quality_inspection_panel import QualityInspectionPanel
 from coopera.presentation.views.stock_reservations_panel import StockReservationsPanel
 from coopera.presentation.views.titles_panel import TitlesPanel
@@ -204,17 +206,20 @@ def test_double_click_obeys_the_disabled_button(restored, monkeypatch):
     opened = []
     window = _window(restored)
     try:
-        for key, name in (("members", "open_edit_member_dialog"), ("products", "open_edit_product_dialog"),
-                          ("costs", "_edit_selected_cost")):
-            window._on_navigate(key)
-            screen = window.stack.currentWidget()
+        # Sem poder editar, o duplo clique num cooperado abre a conta dele, que é só para ver.
+        monkeypatch.setattr(MembersView, "open_member_account_dialog", lambda _self: opened.append("conta"))
+        products = ProductsView(restored.s.product_service)
+        products.refresh()
+        for screen, name in ((window.view_members, "open_edit_member_dialog"), (products, "open_edit_product_dialog"),
+                             (window.view_costs, "_edit_selected_cost")):
+            screen.refresh()
             monkeypatch.setattr(type(screen), name, lambda self, *_a, _name=name: opened.append(_name))
-            assert screen.table.rowCount(), key
+            assert screen.table.rowCount(), name
             screen.table.selectRow(0)
-            assert not screen.btn_edit.isEnabled(), key
+            assert not screen.btn_edit.isEnabled(), name
             screen.table.doubleClicked.emit(screen.table.model().index(0, 0))
             screen.table.cellDoubleClicked.emit(0, 0)
-        assert opened == []
+        assert opened == ["conta"]
     finally:
         window.close()
 
