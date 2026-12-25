@@ -185,7 +185,9 @@ def test_backup_view_passes_accounts_and_password_along(monkeypatch, restore_coo
     class FakeDialog:
         DialogCode = QDialog.DialogCode
 
-        def __init__(self, metadata, file_name, parent=None, *, origin_verified=True, accounts=None):
+        def __init__(
+            self, metadata, file_name, parent=None, *, origin_verified=True, accounts=None, consult_mode=None
+        ):
             seen["accounts"] = accounts
             self.allow_unverified_origin = True
             self.operator_password = "senha-digitada"

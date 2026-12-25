@@ -4,9 +4,13 @@
 """Formatadores utilitários para apresentação de dados."""
 
 import re
+from collections import Counter
 from collections.abc import Iterable
 from datetime import UTC, date, datetime, time, tzinfo
 from decimal import ROUND_HALF_UP, Context, Decimal
+from typing import Protocol
+
+from coopera.utils.validators import fold_search_text
 
 _MONTH_ABBR = ("jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez")
 
@@ -222,26 +226,58 @@ def format_date(dt: date | datetime | str | None) -> str:
     return str(dt)
 
 
-def format_member_display(
-    name: str,
-    internal_code: str | None = None,
-    cpf: str | None = None,
-    community: str | None = None,
-    *,
-    is_homonym: bool = False,
-) -> str:
-    """Formata o nome do cooperado diferenciando homônimos com [código interno] ou sufixo de CPF/comunidade."""
-    clean_name = (name or "").strip()
-    code = (internal_code or "").strip()
-    if code:
-        return f"{clean_name} [{code}]"
-    if is_homonym:
-        if cpf and "*" in cpf:  # já escondido: mostrar outros dígitos dele o revelaria
-            return f"{clean_name} [CPF {cpf}]"
-        digits = re.sub(r"[^0-9]", "", cpf or "")
-        if len(digits) >= 4:
-            return f"{clean_name} [CPF •••{digits[-4:]}]"
-        comm = (community or "").strip()
-        if comm:
-            return f"{clean_name} ({comm})"
-    return clean_name
+class _Person(Protocol):
+    """O que o rótulo lê do cadastro; ``cpf`` já vem como o operador atual pode vê-lo."""
+
+    id: str
+    name: str
+    internal_code: str | None
+    cpf: str | None
+    community: str | None
+
+
+def _cpf_mark(cpf: str | None) -> str:
+    if cpf and "*" in cpf:  # já escondido: mostrar outros dígitos dele o revelaria
+        return f" [CPF {cpf}]"
+    digits = re.sub(r"[^0-9]", "", cpf or "")
+    return f" [CPF •••{digits[-4:]}]" if len(digits) >= 4 else ""
+
+
+def member_labels(members: Iterable[_Person], *, with_community: bool = False) -> dict[str, str]:
+    """Rótulo de tela de cada cooperado, igual em toda lista: nome, código interno e comunidade.
+
+    Quem tem nome único leva só o código, e a comunidade quando ``with_community`` (listas de escolha).
+    Homônimos levam sempre a comunidade. O CPF só aparece quando código e comunidade não bastam para
+    separá-los; sem ele também, vale um pedaço do identificador. Passe o cadastro inteiro, com os inativos:
+    quem fica de fora não conta como homônimo.
+    """
+    people = {person.id: person for person in members}
+    groups: dict[str, list[_Person]] = {}
+    for person in people.values():
+        groups.setdefault(fold_search_text(person.name), []).append(person)
+    labels: dict[str, str] = {}
+    for group in groups.values():
+        namesakes = len(group) > 1
+        base, known = {}, {}
+        for person in group:
+            code, community = (person.internal_code or "").strip(), (person.community or "").strip()
+            known[person.id] = bool(code or community)
+            base[person.id] = " ".join((person.name or "").split()) + (f" [{code}]" if code else "") + (
+                f" ({community})" if community and (namesakes or with_community) else "")
+        if namesakes:
+            repeated = Counter(fold_search_text(text) for text in base.values())
+            for person in group:
+                if not known[person.id] or repeated[fold_search_text(base[person.id])] > 1:
+                    known[person.id] = bool(mark := _cpf_mark(person.cpf))
+                    base[person.id] += mark
+            repeated = Counter(fold_search_text(text) for text in base.values())
+            for person in group:
+                if not known[person.id] or repeated[fold_search_text(base[person.id])] > 1:
+                    base[person.id] += id_mark(person.id)
+        labels.update(base)
+    return labels
+
+
+def id_mark(record_id: str) -> str:
+    """Último recurso para separar cadastros: não diz à pessoa quem é quem, só que são dois."""
+    return f" · {record_id[:8]}"

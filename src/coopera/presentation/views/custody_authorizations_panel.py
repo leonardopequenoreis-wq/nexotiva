@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from collections import Counter
+import logging
 from datetime import date
 from uuid import uuid4
 
@@ -38,6 +38,7 @@ from coopera.application.dtos import (
     ProductDTO,
     ReleaseElsewhereDTO,
 )
+from coopera.application.fixation_rules import PriceBalance
 from coopera.application.member_service import MemberService
 from coopera.application.price_fixation_service import PriceFixationService
 from coopera.application.product_service import ProductService
@@ -46,7 +47,7 @@ from coopera.application.session_context import SessionContext
 from coopera.domain.device_identity import domain_error_title
 from coopera.domain.exceptions import CooperaDomainError
 from coopera.domain.value_objects import CustodyAuthorizationStatus, Permission, PriceFixationStatus
-from coopera.presentation.components.action_state import set_action_state
+from coopera.presentation.components.action_state import guard_consult_mode, set_action_state
 from coopera.presentation.components.correction import in_lines
 from coopera.presentation.components.date_field import DateField, dates_are_valid
 from coopera.presentation.components.responsive_layout import (
@@ -62,11 +63,13 @@ from coopera.presentation.components.wrapping_bar import WrappingBar
 from coopera.presentation.styles.palette import palette
 from coopera.utils.formatting import (
     format_currency,
-    format_member_display,
     format_quantity,
+    id_mark,
     plural,
 )
 from coopera.utils.validators import parse_decimal, parse_quantity
+
+logger = logging.getLogger(__name__)
 
 
 class CustodyAuthorizationDialog(QDialog):
@@ -108,8 +111,9 @@ class CustodyAuthorizationDialog(QDialog):
 
         self.member_combo = QComboBox()
         self.member_combo.setAccessibleName("Cooperado titular da custódia")
+        self.member_combo.addItem("Escolha o cooperado...", None)  # achado 9: nunca o primeiro da lista
         for m in self.members:
-            self.member_combo.addItem(format_member_display(m.name, m.internal_code), m.id)
+            self.member_combo.addItem(m.label, m.id)
         form.addRow("Cooperado*:", self.member_combo)
 
         self.product_combo = QComboBox()
@@ -168,7 +172,12 @@ class CustodyAuthorizationDialog(QDialog):
         member_id = self.member_combo.currentData()
         prod = self.product_combo.currentData()
         if not member_id or not isinstance(prod, ProductDTO):
-            QMessageBox.warning(self, "Dados Incompletos", "Selecione cooperado e produto válidos.")
+            missing = self.product_combo if member_id else self.member_combo
+            QMessageBox.warning(
+                self, "Dados Incompletos",
+                f"Escolha {'o produto a liberar' if member_id else 'de qual cooperado é o produto a liberar'}.",
+            )
+            missing.setFocus()
             return
         if not dates_are_valid(self, self.date_edit):
             return
@@ -221,9 +230,10 @@ class CustodyAuthorizationsPanel(QWidget):
         self._principal: str | None = None  # nome da Sede, quando esta estação é um posto
         self._own_prices = 0  # fixados neste posto antes de 25/12/2026, que a Sede não vê
         self._member_labels: dict[str, str] = {}
-        self._namesake_labels: dict[str, str] = {}  # com CPF escondido ou comunidade, para separar nomes iguais
         self._product_labels: dict[str, str] = {}
+        self._balances: dict[str, PriceBalance] = {}  # liberado, já fixado e a fixar, só onde o preço é fixado
         self._init_ui()
+        guard_consult_mode(self.btn_new_auth, self.btn_revoke, self.btn_fix_price)
 
     def _init_ui(self) -> None:
         layout = QVBoxLayout(self)
@@ -262,22 +272,24 @@ class CustodyAuthorizationsPanel(QWidget):
         action_bar.addWidget(self.btn_refresh)
         layout.addLayout(action_bar)
 
-        self.table = QTableWidget(0, 6)
+        self.table = QTableWidget(0, 8)
         self.table.setTabKeyNavigation(False)
         self.table.setAccessibleName("Tabela de autorizações comerciais de custódia")
         self.table.setHorizontalHeaderLabels([
             "Data",
             "Cooperado",
             "Produto",
-            "Quantidade",
+            "Liberada",
+            "Já fixada",
+            "A fixar",
             "Documento Ref.",
             "Situação",
         ])
         configure_responsive_table(
             self.table,
-            {0: 94, 1: 170, 2: 155, 3: 112, 4: 185, 5: 94},
-            fit_content_cols=(0, 3, 5),
-            stretch_col=4,
+            {0: 94, 1: 170, 2: 130, 3: 96, 4: 96, 5: 96, 6: 130, 7: 94},
+            fit_content_cols=(0, 3, 4, 5, 7),
+            stretch_col=6,
         )
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
@@ -324,6 +336,13 @@ class CustodyAuthorizationsPanel(QWidget):
         else:
             revoke_reason = ""
             fix_reason = "" if self.price_fixation_service is not None else "Serviço de fixação indisponível."
+        balance = self._balances.get(sel.id) if sel is not None else None
+        if not fix_reason and balance is not None and balance.remaining <= 0:
+            fix_reason = (
+                "Toda a quantidade desta liberação já tem preço fixado."
+                if balance.fixed >= balance.released else
+                "O que falta desta liberação já tem preço por outra liberação ou entrega deste cooperado."
+            ) + " Se algum preço está errado, cancele o título dele em Financeiro, na aba Títulos."
         if can_w and self._principal is not None:
             fix_reason = f"O preço é fixado em «{self._principal}», a estação principal."
         set_action_state(self.btn_revoke, not revoke_reason, revoke_reason)
@@ -346,7 +365,7 @@ class CustodyAuthorizationsPanel(QWidget):
                 "aparecem aqui. Confirme com ela que o produto não foi reprovado e ainda não tem preço.", 60)))
             # O nome escrito na liberação pode ser de mais de um cooperado, ou de ninguém depois de uma troca de nome.
             for member_id in sel.member_ids or self._member_labels:
-                ed_member.addItem(self._namesake_labels.get(member_id, member_id), member_id)
+                ed_member.addItem(self._member_labels.get(member_id, member_id), member_id)
             if ed_member.count() == 1:
                 form.addRow("Cooperado:", QLabel(self._member_labels.get(ed_member.currentData(), sel.owner_name)))
             else:
@@ -356,9 +375,41 @@ class CustodyAuthorizationsPanel(QWidget):
                     f"O nome escrito nela, «{sel.owner_name}», não identifica um só cooperado. Confira com a outra "
                     "estação antes de escolher.", 60)))
                 form.addRow("Cooperado:", ed_member)
-        ed_qty = QLineEdit(str(sel.quantity).replace(".", ","))
+        else:
+            form.addRow("Cooperado:", QLabel(in_lines(self._member_labels.get(sel.member_id, sel.member_id), 60)))
+        form.addRow("Produto:", QLabel(in_lines(self._product_labels.get(sel.product_id, sel.product_id), 60)))
+        form.addRow("Quantidade liberada:", QLabel(format_quantity(sel.quantity, sel.unit)))
+        lbl_fixed, lbl_left = QLabel(), QLabel()
+        form.addRow("Já com preço fixado:", lbl_fixed)
+        form.addRow("Falta fixar:", lbl_left)
+        ed_qty = QLineEdit()
         form.addRow(f"Quantidade a fixar ({sel.unit}):", ed_qty)
         ed_qty.setAccessibleName("Quantidade a fixar")
+
+        def _show_balance() -> None:
+            """Mostra a situação e sugere o que falta; a quantidade que a pessoa digitou não é trocada."""
+            balance = self._balances.get(sel.id)
+            chosen = ed_member.currentData() if ed_member.count() > 1 else None
+            if chosen is not None:
+                try:
+                    balance = self.price_fixation_service.get_price_balance(sel.id, chosen) or balance
+                except Exception:
+                    logger.exception("Falha ao conferir o que falta fixar")
+            if balance is None:
+                lbl_fixed.setText("não foi possível conferir")
+                lbl_left.setText("não foi possível conferir")
+                return
+            lbl_fixed.setText(format_quantity(balance.fixed, sel.unit))
+            left = format_quantity(balance.remaining, sel.unit)
+            if balance.remaining < balance.released - balance.fixed:
+                left = in_lines(
+                    f"{left}. O restante já tem preço por outra liberação ou entrega deste cooperado.", 60)
+            lbl_left.setText(left)
+            if not ed_qty.isModified():
+                ed_qty.setText(format_quantity(balance.remaining) if balance.remaining > 0 else "")
+
+        _show_balance()
+        ed_member.currentIndexChanged.connect(lambda _i: _show_balance())
         ed_price = QLineEdit()
         ed_price.setAccessibleName("Preço unitário fixado")
         ed_price.setPlaceholderText("Ex.: 32,50")
@@ -381,10 +432,10 @@ class CustodyAuthorizationsPanel(QWidget):
                 ed_member.setFocus()
                 return
             who = ed_member.currentText()
-            if elsewhere and sum(ed_member.itemText(n) == who for n in range(ed_member.count())) > 1:
+            if elsewhere and ed_member.count() > 1 and who.endswith(id_mark(member_id)):
                 QMessageBox.warning(
                     dlg, "Cadastros iguais",
-                    f"Há mais de um cadastro «{who}», e não dá para saber qual é qual.\n\nPreencha o código interno deles em "
+                    f"Há mais de um cadastro com o nome de «{who}», e não dá para saber qual é qual.\n\nPreencha o código interno deles em "
                     "Cooperados e tente de novo.",
                 )
                 return
@@ -438,14 +489,15 @@ class CustodyAuthorizationsPanel(QWidget):
             )
 
         btns.accepted.connect(_save)
-        dlg.exec()
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self.refresh()
 
     def _clear_data(self, status_text: str = "Nenhuma autorização carregada.") -> None:
         self.current_rows = []
         self._principal = None
         self._member_labels = {}
-        self._namesake_labels = {}
         self._product_labels = {}
+        self._balances = {}
         self.table.clearSelection()
         self.table.setRowCount(0)
         self.status_bar.setText(status_text)
@@ -460,18 +512,7 @@ class CustodyAuthorizationsPanel(QWidget):
             self._clear_data("Seu perfil de acesso não permite consultar autorizações de custódia.")
             return
         try:
-            members = self.member_service.list_members(include_inactive=True)
-            names = Counter(m.name.strip().casefold() for m in members)
-            self._member_labels = {
-                m.id: format_member_display(
-                    m.name, m.internal_code, m.cpf, m.community, is_homonym=names[m.name.strip().casefold()] > 1
-                )
-                for m in members
-            }
-            self._namesake_labels = {
-                m.id: format_member_display(m.name, m.internal_code, m.cpf, m.community, is_homonym=True)
-                for m in members
-            }
+            self._member_labels = self.member_service.member_labels()
             self._product_labels = {
                 p.id: p.name for p in self.product_service.list_products(include_inactive=True)
             }
@@ -480,6 +521,8 @@ class CustodyAuthorizationsPanel(QWidget):
             self._own_prices = (
                 len(service.list_fixations(status=PriceFixationStatus.CONFIRMED.value)) if self._principal else 0
             )
+            fixes_here = service is not None and self._principal is None
+            self._balances = service.list_price_balances() if fixes_here else {}
             # Só onde o preço é fixado: no posto, o que a Sede liberou não abre nenhuma ação.
             elsewhere = self.custody_service.list_releases_elsewhere() if service and self._principal is None else []
             self.current_rows = sorted(
@@ -494,6 +537,9 @@ class CustodyAuthorizationsPanel(QWidget):
 
         self.table.setUpdatesEnabled(False)
         try:
+            # O posto não vê os preços da Sede: mostrar zero ali diria que ainda não há preço.
+            for column in (4, 5):
+                self.table.setColumnHidden(column, not fixes_here)
             self.table.setRowCount(len(self.current_rows))
             for row, a in enumerate(self.current_rows):
                 d_it = QTableWidgetItem(a.authorization_date.strftime("%d/%m/%Y"))
@@ -509,6 +555,14 @@ class CustodyAuthorizationsPanel(QWidget):
                 p_it = QTableWidgetItem(self._product_labels.get(a.product_id, a.product_id))
                 q_it = QTableWidgetItem(format_quantity(a.quantity, a.unit))
                 q_it.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                balance = self._balances.get(a.id)
+                active = elsewhere or a.status == CustodyAuthorizationStatus.ACTIVE
+                fixed_it = QTableWidgetItem(format_quantity(balance.fixed, a.unit) if balance else "")
+                left_it = QTableWidgetItem(format_quantity(balance.remaining, a.unit) if balance and active else "—")
+                for it in (fixed_it, left_it):
+                    it.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                if balance and active and balance.remaining < balance.released - balance.fixed:
+                    left_it.setToolTip("O restante já tem preço por outra liberação ou entrega deste cooperado.")
                 doc_it = QTableWidgetItem(a.document_reference)
                 st_it = QTableWidgetItem(
                     "Outra estação" if elsewhere
@@ -519,7 +573,7 @@ class CustodyAuthorizationsPanel(QWidget):
                 st_it.setForeground(
                     QColor(
                         palette.income_green
-                        if elsewhere or a.status == CustodyAuthorizationStatus.ACTIVE
+                        if active
                         else palette.text_muted
                     )
                 )
@@ -527,8 +581,10 @@ class CustodyAuthorizationsPanel(QWidget):
                 self.table.setItem(row, 1, m_it)
                 self.table.setItem(row, 2, p_it)
                 self.table.setItem(row, 3, q_it)
-                self.table.setItem(row, 4, doc_it)
-                self.table.setItem(row, 5, st_it)
+                self.table.setItem(row, 4, fixed_it)
+                self.table.setItem(row, 5, left_it)
+                self.table.setItem(row, 6, doc_it)
+                self.table.setItem(row, 7, st_it)
         finally:
             self.table.setUpdatesEnabled(True)
             finalize_table_display(self.table)

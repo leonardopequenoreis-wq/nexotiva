@@ -43,7 +43,7 @@ from coopera.application.session_context import SessionContext
 from coopera.domain.device_identity import domain_error_title
 from coopera.domain.exceptions import CooperaDomainError, ValidationError
 from coopera.domain.value_objects import Permission, QualityVerdict
-from coopera.presentation.components.action_state import set_action_state
+from coopera.presentation.components.action_state import guard_consult_mode, set_action_state
 from coopera.presentation.components.correction import in_lines
 from coopera.presentation.components.date_field import DateField, dates_are_valid
 from coopera.presentation.components.responsive_layout import (
@@ -317,6 +317,7 @@ class QualityInspectionPanel(QWidget):
         self.member_service = member_service
         self._items: list[QualityInspectionDTO] = []
         self._init_ui()
+        guard_consult_mode(self.btn_new)
 
     def _init_ui(self) -> None:
         layout = scrollable_page_layout(self)

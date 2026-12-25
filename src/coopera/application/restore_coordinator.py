@@ -53,9 +53,22 @@ from coopera.infrastructure.backup.validator import (
 from coopera.infrastructure.database.connection import DatabaseManager, MaintenanceState
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
 from coopera.infrastructure.security.password_hasher import PasswordHasher
+from coopera.utils.formatting import distinct_labels
 from coopera.utils.gc_policy import collect_garbage
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class RestoreConsultModeDTO:
+    """Se a base fica em modo de consulta depois de restaurar **esta** cópia.
+
+    ``required`` usa a condição da própria restauração (``_current_generation``); ``None`` quando a
+    cópia não deixou conferir. ``stations``: estações que precisarão confirmar a recuperação.
+    """
+
+    required: bool | None
+    stations: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -65,6 +78,7 @@ class RestoreCandidateDTO:
     metadata: dict[str, Any]
     archive_sha256: str
     accounts: RestoreAccountsDTO
+    consult_mode: RestoreConsultModeDTO = RestoreConsultModeDTO(required=None)
 
 
 def _readonly_sqlite_uri(db_path: Path) -> str:
@@ -91,6 +105,37 @@ def _count_active_accounts(db_path: Path) -> tuple[int | None, int | None]:
     except sqlite3.Error:
         return None, None
     return int(users), int(admins)
+
+
+def _current_generation(conn: sqlite3.Connection) -> tuple[str, str | None] | None:
+    """Geração atual da base: quando existe, restaurar a cópia bloqueia novos lançamentos."""
+    return conn.execute(
+        "SELECT g.generation_id,g.recovery_metadata_json FROM sync_dataset_metadata d "
+        "JOIN sync_generations g ON g.generation_id=d.current_generation_id WHERE d.id=1"
+    ).fetchone()
+
+
+def _consult_mode_after_restore(db_path: Path) -> RestoreConsultModeDTO:
+    """Prevê, só em leitura, o modo de consulta que ``restore_backup`` vai aplicar a esta cópia."""
+    try:
+        conn = sqlite3.connect(_readonly_sqlite_uri(db_path), uri=True)
+        try:
+            generation = _current_generation(conn)
+            if generation is None:
+                return RestoreConsultModeDTO(required=False)
+            # Quem confirma é quem já pareou nesta geração e não foi revogado (``recovery_readiness``).
+            peers = conn.execute(
+                "SELECT DISTINCT p.peer_id, p.device_name FROM sync_peers p "
+                "JOIN sync_pairings q ON q.peer_id=p.peer_id "
+                "WHERE q.sync_generation_id=? AND p.status<>'REVOKED' AND q.status<>'REVOKED' "
+                "AND (q.established_at_utc IS NOT NULL OR q.status='ACTIVE') ORDER BY p.device_name",
+                (generation[0],),
+            ).fetchall()
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return RestoreConsultModeDTO(required=None)
+    return RestoreConsultModeDTO(required=True, stations=tuple(distinct_labels(peers).values()))
 
 
 ADMIN_LOCKOUT_MESSAGE = (
@@ -216,6 +261,7 @@ class RestoreCoordinator:
             self._validate_source_database(db_file, metadata)
             _refuse_copy_without_active_admin(db_file)  # avisa já na inspeção, antes da senha
             backup_users, backup_admins = _count_active_accounts(db_file)
+            consult_mode = _consult_mode_after_restore(db_file)
         active_db = self._active_db_path or DatabaseManager.get_active_db_path()
         current_users, current_admins = _count_active_accounts(active_db)
         return RestoreCandidateDTO(
@@ -227,6 +273,7 @@ class RestoreCoordinator:
                 current_active_users=current_users,
                 current_active_admins=current_admins,
             ),
+            consult_mode=consult_mode,
         )
 
     def _require_operator_password(self, active_db: Path, operator_password: str | None) -> None:
@@ -391,10 +438,7 @@ class RestoreCoordinator:
             try:
                 with conn:
                     conn.execute("UPDATE users SET session_generation = ?", (str(uuid.uuid4()),))
-                    generation = conn.execute(
-                        "SELECT g.generation_id,g.recovery_metadata_json FROM sync_dataset_metadata d "
-                        "JOIN sync_generations g ON g.generation_id=d.current_generation_id WHERE d.id=1"
-                    ).fetchone()
+                    generation = _current_generation(conn)
                     recovery_required = generation is not None
                     if generation is not None:
                         previous = generation[1]
@@ -526,7 +570,8 @@ class RestoreCoordinator:
                         adopted_recovery_sheet=adopted_sheet,
                         message=(
                             "Cópia restaurada em modo de consulta. Novos lançamentos e sincronização estão "
-                            "bloqueados até recuperação coordenada com as outras estações. "
+                            "bloqueados até concluir a recuperação. Entre de novo: a faixa amarela no alto da "
+                            "janela mostra o próximo passo. "
                             "Preserve a cópia de emergência criada antes da restauração."
                             if recovery_required
                             else "Cópia de segurança restaurada com sucesso e validada integralmente."

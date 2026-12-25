@@ -24,7 +24,7 @@ from coopera.application.dashboard_service import DashboardService
 from coopera.application.dtos import ActionableAlertDTO, DashboardMetricsDTO
 from coopera.application.session_context import SessionContext
 from coopera.domain.value_objects import Permission
-from coopera.presentation.components.action_state import set_action_state
+from coopera.presentation.components.action_state import guard_consult_mode, set_action_state
 from coopera.presentation.components.empty_state import EmptyState
 from coopera.presentation.components.responsive_layout import (
     keep_rows_visible,
@@ -37,7 +37,7 @@ from coopera.presentation.components.table_utils import (
     finalize_table_display,
 )
 from coopera.presentation.styles.palette import palette
-from coopera.utils.formatting import format_currency, format_date, format_member_display, plural
+from coopera.utils.formatting import format_currency, format_date, member_labels, plural
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +54,7 @@ class DashboardView(QWidget):
         super().__init__(parent)
         self.dashboard_service = dashboard_service
         self._init_ui()
+        guard_consult_mode(self.btn_quick_member, self.btn_quick_tx)
 
     def _init_ui(self) -> None:
         main_layout = scrollable_page_layout(self)
@@ -459,23 +460,12 @@ class DashboardView(QWidget):
 
         # Atualiza tabela de cooperados recentes (diferenciando homônimos — E4-16)
         self.mem_table.setRowCount(0)
-        name_counts: dict[str, int] = {}
-        for mem in metrics.recent_members:
-            key = (mem.name or "").strip().lower()
-            name_counts[key] = name_counts.get(key, 0) + 1
-
+        labels = member_labels(metrics.recent_members)
         for mem in metrics.recent_members:
             row = self.mem_table.rowCount()
             self.mem_table.insertRow(row)
 
-            display_name = format_member_display(
-                mem.name,
-                mem.internal_code,
-                mem.cpf,
-                mem.community,
-                is_homonym=name_counts.get((mem.name or "").strip().lower(), 0) > 1,
-            )
-            item_name = QTableWidgetItem(display_name)
+            item_name = QTableWidgetItem(labels[mem.id])
             item_comm = QTableWidgetItem(mem.community or "-")
             item_status = QTableWidgetItem(mem.status_label)
 

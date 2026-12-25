@@ -37,7 +37,7 @@ from coopera.application.session_context import SessionContext
 from coopera.domain.device_identity import domain_error_title
 from coopera.domain.exceptions import CooperaDomainError, ValidationError
 from coopera.domain.value_objects import BankReconciliationStatus, Permission
-from coopera.presentation.components.action_state import set_action_state
+from coopera.presentation.components.action_state import guard_consult_mode, set_action_state
 from coopera.presentation.components.empty_state import EmptyState
 from coopera.presentation.components.responsive_layout import (
     install_responsive_dialog_fit,
@@ -227,6 +227,7 @@ class BankReconciliationPanel(QWidget):
         self.reconciliation_service = reconciliation_service
         self._entries: list[BankStatementEntryDTO] = []
         self._init_ui()
+        guard_consult_mode(self.btn_import)
 
     def _init_ui(self) -> None:
         layout = scrollable_page_layout(self)

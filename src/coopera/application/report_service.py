@@ -10,6 +10,7 @@ tabelas detalhadas e seções para assinaturas de dirigentes e membros do consel
 import html
 from collections import Counter
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -44,7 +45,7 @@ from coopera.utils.formatting import (
     format_currency,
     format_date,
     format_local_datetime,
-    format_member_display,
+    member_labels,
     plural,
 )
 
@@ -247,21 +248,9 @@ class ReportService:
     @one_cpf_check()
     def _build_member_display_map(self) -> dict[str, str]:
         """Constrói mapa member_id -> nome formatado diferenciando homônimos e exibindo [código interno]."""
-        all_members = self._member_repo.list_all(include_inactive=True)
-        name_counts: dict[str, int] = {}
-        for m in all_members:
-            key = (m.name or "").strip().lower()
-            name_counts[key] = name_counts.get(key, 0) + 1
-        return {
-            m.id: format_member_display(
-                m.name,
-                m.internal_code,
-                visible_cpf(m.cpf),
-                m.community,
-                is_homonym=name_counts.get((m.name or "").strip().lower(), 0) > 1,
-            )
-            for m in all_members
-        }
+        return member_labels(
+            replace(m, cpf=visible_cpf(m.cpf)) for m in self._member_repo.list_all(include_inactive=True)
+        )
 
     def _get_coop_header_html(self, title: str, subtitle: str) -> str:
         coop = self._coop_repo.get_current()
@@ -455,7 +444,7 @@ class ReportService:
             else:
                 m = self._member_repo.get_by_id(member_id)
                 if m:
-                    member_name = format_member_display(m.name, m.internal_code, visible_cpf(m.cpf), m.community)
+                    member_name = member_labels([m])[m.id]
 
         title = "Relatório de Colheitas por Cooperado"
         sub = f"Produtor: {member_name} • " if member_name else "Todos os Cooperados • "

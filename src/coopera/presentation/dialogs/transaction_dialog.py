@@ -116,14 +116,7 @@ class TransactionDialog(QDialog):
         self.member_combo = QComboBox()
         self.member_combo.addItem("Nenhum / Movimento Próprio da Cooperativa", None)
         for m in self.members:
-            community = m.community or "Sem comunidade"
-            if m.internal_code:
-                label = f"{m.name} [{m.internal_code}] ({community})"
-            elif m.cpf and len(m.cpf) >= 4:
-                label = f"{m.name} [CPF •••{m.cpf[-4:]}] ({community})"
-            else:
-                label = f"{m.name} ({community})"
-            self.member_combo.addItem(label, m.id)
+            self.member_combo.addItem(m.label, m.id)
         configure_searchable_combo(
             self.member_combo,
             placeholder="Digite para buscar cooperado...",

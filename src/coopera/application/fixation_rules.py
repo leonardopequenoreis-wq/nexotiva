@@ -8,6 +8,7 @@ liberar de novo o mesmo lote gerava um segundo pagamento pela mesma mercadoria.
 """
 
 from collections.abc import Iterable
+from dataclasses import dataclass
 from decimal import Decimal
 
 from sqlalchemy import or_, select
@@ -110,6 +111,90 @@ def released_and_priced(
         or (in_doubt and (not row.owners or member_id in row.owners))
     )
     return sum((Decimal(str(quantity)) for quantity in (*own, *elsewhere)), Decimal("0.000")), priced
+
+
+@dataclass(frozen=True)
+class PriceBalance:
+    """Situação do preço de uma liberação: quanto foi liberado, quanto já tem preço por ela e quanto ainda cabe."""
+
+    released: Decimal
+    fixed: Decimal
+    remaining: Decimal
+
+
+class PriceBook:
+    """Retrato dos preços, das liberações e das entregas, lido uma vez para a lista inteira (25/12/2026).
+
+    ``remaining`` é o menor dos mesmos limites que a gravação confere um a um: o que falta na liberação, no total
+    liberado do cooperado, no que ele entregou e na entrega citada. Por isso a tela nunca sugere uma quantidade que a
+    gravação recusaria por falta de saldo.
+    """
+
+    def __init__(self, session: Session):
+        zero = Decimal("0.000")
+        self._authorizations = {
+            row.id: row for row in session.scalars(
+                select(CustodyAuthorizationModel).where(CustodyAuthorizationModel.deleted_at.is_(None)))
+        }
+        receiving = ReceivingRepository(session=session)
+        self._elsewhere = {row.id: row for row in receiving.releases_elsewhere()}
+        self._by_release: dict[str, Decimal] = {}
+        self._by_receipt: dict[str, Decimal] = {}
+        self._by_member: dict[tuple[str, str], Decimal] = {}
+        self._released_priced: dict[tuple[str, str], Decimal] = {}
+        for fix in session.scalars(_valid_fixations()):
+            quantity, pair = Decimal(str(fix.fixed_quantity)), (fix.member_id, fix.product_id)
+            self._by_member[pair] = self._by_member.get(pair, zero) + quantity
+            release = fix.custody_authorization_id
+            if release is not None:
+                self._by_release[release] = self._by_release.get(release, zero) + quantity
+                self._released_priced[pair] = self._released_priced.get(pair, zero) + quantity
+            own = self._authorizations.get(release) if release is not None else None
+            for receipt in {fix.receiving_id, own.receiving_id if own is not None else None} - {None}:
+                self._by_receipt[receipt] = self._by_receipt.get(receipt, zero) + quantity
+        self._delivered: dict[tuple[str, str], Decimal] = {}
+        self._accepted: dict[str, Decimal] = {}
+        for lot in receiving.accepted_lots():
+            pair, accepted = lot.key[:2], Decimal(str(lot.accepted))
+            self._delivered[pair] = self._delivered.get(pair, zero) + accepted
+            self._accepted[lot.id] = accepted
+
+    def balance(self, release_id: str, member_id: str | None = None) -> PriceBalance | None:
+        """Situação de uma liberação. ``member_id`` diz de quem é a que veio de outra estação sem dono certo."""
+        zero = Decimal("0.000")
+        own = self._authorizations.get(release_id)
+        row = own if own is not None else self._elsewhere.get(release_id)
+        if row is None:
+            return None
+        quantity, fixed = Decimal(str(row.quantity)), self._by_release.get(release_id, zero)
+        if own is not None:
+            member_id = own.member_id
+            if own.status != CustodyAuthorizationStatus.ACTIVE.value:
+                return PriceBalance(quantity, fixed, zero)
+        elif member_id is None and len(row.owners) == 1:
+            (member_id,) = row.owners
+        left = quantity - fixed
+        if member_id is not None:
+            pair = (member_id, row.product_id)
+            released = sum((
+                Decimal(str(a.quantity)) for a in self._authorizations.values()
+                if (a.member_id, a.product_id) == pair and a.status == CustodyAuthorizationStatus.ACTIVE.value
+            ), zero) + sum((
+                Decimal(str(r.quantity)) for r in self._elsewhere.values()
+                if r.product_id == row.product_id and (r.owners == {member_id} or r.id == release_id)
+            ), zero)
+            left = min(
+                left, released - self._released_priced.get(pair, zero),
+                self._delivered.get(pair, zero) - self._by_member.get(pair, zero),
+            )
+            if own is not None and own.receiving_id is not None:
+                left = min(
+                    left, self._accepted.get(own.receiving_id, zero) - self._by_receipt.get(own.receiving_id, zero))
+        return PriceBalance(quantity, fixed, max(zero, left).quantize(Decimal("0.001")))
+
+    def balances(self) -> dict[str, PriceBalance]:
+        found = {release: self.balance(release) for release in (*self._authorizations, *self._elsewhere)}
+        return {release: balance for release, balance in found.items() if balance is not None}
 
 
 def end_fixations(

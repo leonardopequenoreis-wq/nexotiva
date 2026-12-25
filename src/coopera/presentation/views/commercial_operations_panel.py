@@ -55,7 +55,7 @@ from coopera.domain.value_objects import (
     ContributionPolicyState,
     Permission,
 )
-from coopera.presentation.components.action_state import set_action_state
+from coopera.presentation.components.action_state import guard_consult_mode, set_action_state
 from coopera.presentation.components.date_field import DateField, dates_are_valid
 from coopera.presentation.components.responsive_layout import (
     install_responsive_dialog_fit,
@@ -75,7 +75,7 @@ from coopera.presentation.components.table_utils import (
     finalize_table_display,
 )
 from coopera.presentation.styles.palette import palette
-from coopera.utils.formatting import format_currency, format_member_display, format_quantity, plural
+from coopera.utils.formatting import format_currency, format_quantity, plural
 from coopera.utils.validators import parse_decimal, parse_quantity
 
 logger = logging.getLogger(__name__)
@@ -140,7 +140,7 @@ class CommercialOperationDialog(QDialog):
         self.member_combo = QComboBox()
         self.member_combo.setAccessibleName("Cooperado da operação comercial")
         for m in self.members:
-            self.member_combo.addItem(format_member_display(m.name, m.internal_code), m.id)
+            self.member_combo.addItem(m.label, m.id)
         form.addRow("Cooperado*:", self.member_combo)
 
         self.buyer_combo = QComboBox()
@@ -572,6 +572,7 @@ class OperationDeliveriesDialog(QDialog):
             can_write,
             "Seu perfil de acesso não permite registrar entregas.",
         )
+        guard_consult_mode(self.btn_new)
         self.btn_new.clicked.connect(self._open_new)
         bar.addWidget(self.btn_new)
         self.btn_confirm_price = QPushButton("Confirmar Preço")
@@ -714,6 +715,7 @@ class CommercialOperationsPanel(QWidget):
         self.current_operations: list[CommercialOperationDTO] = []
         self._member_labels: dict[str, str] = {}
         self._init_ui()
+        guard_consult_mode(self.btn_new_op)
 
     def _init_ui(self) -> None:
         layout = scrollable_page_layout(self)
@@ -883,11 +885,9 @@ class CommercialOperationsPanel(QWidget):
             self.member_filter_combo.clear()
             self.member_filter_combo.addItem("Todos os Cooperados", None)
             members = self.member_service.list_members(include_inactive=True)
-            self._member_labels = {}
+            self._member_labels = self.member_service.member_labels()
             for m in members:
-                lbl = format_member_display(m.name, m.internal_code)
-                self._member_labels[m.id] = lbl
-                self.member_filter_combo.addItem(lbl, m.id)
+                self.member_filter_combo.addItem(m.label, m.id)
             if current_member_id is not None:
                 idx = self.member_filter_combo.findData(current_member_id)
                 if idx >= 0:

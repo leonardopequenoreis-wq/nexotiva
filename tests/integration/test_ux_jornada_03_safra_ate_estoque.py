@@ -201,6 +201,8 @@ def test_jornada03_caminho_feliz_safra_ate_estoque(db_session, monkeypatch):
     )
 
     def _fill_receiving(dlg: _ProposalDialog) -> int:
+        assert dlg.member.currentData() is None  # 25/12/2026: ninguém vem escolhido
+        dlg.member.setCurrentIndex(1)
         dlg._new_origin()
         assert dlg.origin.count() == 1
         dlg.gross.setText("125,000")
@@ -791,10 +793,10 @@ def test_jornada03_atrito_j3_07_recebimento_sem_cadastros_e_uuid_tecnico(db_sess
         if clipboard is not None:
             assert clipboard.text() == receipt.id
 
-    # Com homônimo, sufixo do cooperado aparece
+    # Com homônimo, a comunidade separa os dois
     services.member_service.create_member(
         MemberCreateDTO(name="João Conceição da Silva", community="Vila Nova")
     )
     dlg_homonym = _DecisionDialog(rec_view, receipt)
     readonly_homonym = [lbl.text() for lbl in dlg_homonym.summary_fields.values()]
-    assert f"{member.name} · {member.id[:8]}" in readonly_homonym
+    assert f"{member.name} (Comunidade Igarapé Verde)" in readonly_homonym

@@ -43,6 +43,7 @@ from coopera.application.dtos import (
     CommercialOperationDeliveryCreateDTO,
     CommercialOperationDeliveryDTO,
     ContributionPreviewDTO,
+    MissingOriginDTO,
     OriginProofDTO,
     SaleItemOriginDTO,
     SaleItemOriginStatusDTO,
@@ -62,6 +63,7 @@ from coopera.domain.value_objects import (
     AuditAction,
     CommercialModality,
     ContributionAssessmentStatus,
+    ContributionPolicyState,
     CustodyAuthorizationStatus,
     Permission,
     PriceFixationStatus,
@@ -127,6 +129,15 @@ def _origins(s: Session, sale_item_id: str) -> list[SaleItemMemberOriginModel]:
             .order_by(SaleItemMemberOriginModel.created_at, SaleItemMemberOriginModel.id)
         ).scalars()
     )
+
+
+def _has_delivery(s: Session, sale_item_id: str) -> bool:
+    """Depois da primeira entrega do item, a origem não pode mais ser informada."""
+    return s.scalar(
+        select(SaleDeliveryModel.id)
+        .where(SaleDeliveryModel.sale_item_id == sale_item_id, SaleDeliveryModel.deleted_at.is_(None))
+        .limit(1)
+    ) is not None
 
 
 def _live_assessments(s: Session, delivery_id: str) -> list[ContributionAssessmentModel]:
@@ -456,13 +467,7 @@ class AutomaticContributionService:
                         raise ValidationError("A fixação de preço é de outro produto.")
                     if fix.status != PriceFixationStatus.CONFIRMED.value:
                         raise ValidationError("A fixação de preço não está confirmada.")
-                has_delivery = s.execute(
-                    select(SaleDeliveryModel.id).where(
-                        SaleDeliveryModel.sale_item_id == item.id,
-                        SaleDeliveryModel.deleted_at.is_(None),
-                    ).limit(1)
-                ).scalar_one_or_none()
-                if has_delivery is not None:
+                if _has_delivery(s, item.id):
                     raise ValidationError(
                         "Registre a origem do produto antes da primeira entrega deste item de venda."
                     )
@@ -682,6 +687,25 @@ class AutomaticContributionService:
                 identified_quantity=identified,
                 unidentified_quantity=accepted - identified,
             )
+
+    def missing_origin_on_first_delivery(self, sale_item_id: str, delivery_date: date) -> MissingOriginDTO | None:
+        """O que ficará sem contribuição se o item for entregue agora, ou ``None`` se não há o que avisar.
+
+        Achado 8 (25/12/2026): a origem só pode ser informada antes da primeira entrega, mesmo que o aceite venha
+        depois. O aceite usa a política da data da entrega; sem política ou com taxa zero, nada deixa de ser apurado.
+        A entrega continua permitida: o produto pode ser da própria cooperativa.
+        """
+        SessionContext.require_any_permission(Permission.SALES_READ, Permission.FINANCE_READ)
+        with self._create_session() as s:
+            item = s.get(SaleItemModel, sale_item_id)
+            if item is None or item.deleted_at is not None or _has_delivery(s, item.id):
+                return None
+            state, policy = resolve_policy_in_session(s, CommercialModality.COOP_LED, delivery_date)
+            ordered = _q3(item.quantity)
+            missing = ordered - sum((_q3(o.quantity) for o in _origins(s, item.id)), ZERO_QTY)
+            if state != ContributionPolicyState.CONFIGURED_RATE or policy is None or missing <= ZERO_QTY:
+                return None
+            return MissingOriginDTO(missing, ordered, item.unit or "", policy.rate_percent)
 
     # ------------------------------------------------------------------ operação mediada
     @staticmethod

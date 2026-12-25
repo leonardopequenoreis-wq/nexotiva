@@ -22,7 +22,7 @@ from coopera.application.buyer_service import BuyerService
 from coopera.application.dtos import BuyerDTO
 from coopera.application.session_context import SessionContext
 from coopera.domain.value_objects import Permission
-from coopera.presentation.components.action_state import set_action_state
+from coopera.presentation.components.action_state import guard_consult_mode, set_action_state
 from coopera.presentation.components.responsive_layout import install_responsive_dialog_fit
 from coopera.presentation.components.screen_feedback import (
     finish_correction,
@@ -74,6 +74,7 @@ class BuyersDialog(QDialog):
         close = self._button("Fechar", self.accept)
         for button in (self.btn_new, self.btn_edit, self.btn_toggle):
             bar.addWidget(button)
+        guard_consult_mode(self.btn_new, self.btn_edit, self.btn_toggle)
         bar.addStretch(1)
         bar.addWidget(close)
         layout.addLayout(bar)

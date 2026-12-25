@@ -44,6 +44,7 @@ from coopera.utils.formatting import (
     format_phone,
     format_quantity,
     format_utc_datetime,
+    member_labels,
     plural,
 )
 
@@ -62,6 +63,11 @@ class MemberDTO:
     is_active: bool = True
     notes: str | None = None
     version: int | None = None  # a edição só vale sobre a versão que a tela mostrou
+    # Texto das listas de escolha; a listagem do serviço põe aqui o que separa os homônimos.
+    label: str = field(default="", compare=False, repr=False)
+
+    def __post_init__(self) -> None:
+        self.label = self.label or member_labels([self], with_community=True)[self.id]
 
     @property
     def formatted_cpf(self) -> str:
@@ -1642,6 +1648,15 @@ class SaleItemOriginStatusDTO:
     accepted_quantity: Decimal
     identified_quantity: Decimal
     unidentified_quantity: Decimal
+
+
+@dataclass(frozen=True)
+class MissingOriginDTO:
+    """Parte de um item sem cooperado de origem, na primeira entrega de uma venda que paga contribuição."""
+    quantity: Decimal
+    ordered_quantity: Decimal
+    unit: str
+    rate_percent: Decimal
 
 
 @dataclass

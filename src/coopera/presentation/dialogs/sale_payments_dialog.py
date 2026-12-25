@@ -42,7 +42,7 @@ from coopera.application.session_context import SessionContext
 from coopera.domain.device_identity import domain_error_title
 from coopera.domain.exceptions import CooperaDomainError
 from coopera.domain.value_objects import Permission
-from coopera.presentation.components.action_state import set_action_state
+from coopera.presentation.components.action_state import guard_consult_mode, set_action_state
 from coopera.presentation.components.readable_tooltip import plain_tooltip
 from coopera.presentation.components.screen_feedback import report_failure
 from coopera.presentation.components.table_utils import (
@@ -238,6 +238,7 @@ class SalePaymentsDialog(QDialog):
         self.setWindowTitle(f"Baixas da venda — {sale.buyer_name}")
         self.resize(820, 420)
         self._init_ui()
+        guard_consult_mode(self.btn_reverse, self.btn_compensate, self.btn_attest, self.btn_distinct)
         self.reload()
 
     def _init_ui(self) -> None:

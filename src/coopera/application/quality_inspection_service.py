@@ -26,6 +26,7 @@ from coopera.application.dtos import (
 )
 from coopera.application.fixation_rules import fixed_quantity_of_member
 from coopera.application.lot_quality import ENDED_DELIVERY, reports_by_lot
+from coopera.application.member_service import registered_member_labels
 from coopera.application.session_context import SessionContext
 from coopera.application.sync.local_mutation_coordinator import LocalSyncMutationCoordinator
 from coopera.application.sync.principal_station import principal_station_name
@@ -48,7 +49,7 @@ from coopera.infrastructure.database.models import (
 )
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
 from coopera.infrastructure.repositories.receiving_repo import ReceivingRepository
-from coopera.utils.formatting import format_date, format_member_display, format_quantity
+from coopera.utils.formatting import format_date, format_quantity
 from coopera.utils.validators import parse_percent, parse_quantity
 
 ZERO = Decimal("0.00")
@@ -115,33 +116,27 @@ class QualityInspectionService:
             return []
         with self._create_session() as s:
             rows = [
-                (delivery, member) for delivery, member in s.execute(
-                    select(ReceivingModel, MemberModel)
-                    .outerjoin(MemberModel, MemberModel.id == ReceivingModel.member_id)
-                    .where(
+                delivery for delivery in s.scalars(
+                    select(ReceivingModel).where(
                         ReceivingModel.product_id == product_id, ReceivingModel.deleted_at.is_(None),
                         ReceivingModel.status.not_in(ENDED_DELIVERY),
                     ).order_by(ReceivingModel.occurred_on.desc(), ReceivingModel.created_at.desc())
                 ) if self._sees_delivery(delivery)
             ]
-            people: dict[str, set[str]] = {}
-            for delivery, _member in rows:
-                people.setdefault(delivery.member_name.strip().casefold(), set()).add(delivery.member_id)
+            labels = registered_member_labels(s) if rows else {}
             return [
                 QualityDeliveryDTO(
                     id=delivery.id, occurred_on=delivery.occurred_on,
-                    member_label=format_member_display(
-                        delivery.member_name, member.internal_code if member else None,
-                        community=member.community if member else None,
-                        is_homonym=len(people[delivery.member_name.strip().casefold()]) > 1,
-                    ),
+                    member_label=labels.get(delivery.member_id, delivery.member_name),
                     quantity=delivery.net_quantity if delivery.accepted_quantity is None else delivery.accepted_quantity,
                     unit=delivery.unit, is_pending=delivery.status == ReceivingStatus.PENDING.value,
-                ) for delivery, member in rows
+                ) for delivery in rows
             ]
 
     @classmethod
-    def _to_dto(cls, session: Session, row: QualityInspectionModel) -> QualityInspectionDTO:
+    def _to_dto(
+        cls, session: Session, row: QualityInspectionModel, labels: dict[str, str] | None = None,
+    ) -> QualityInspectionDTO:
         p = session.get(ProductModel, row.product_id)
         m = session.get(MemberModel, row.member_id) if row.member_id else None
         delivery = session.get(ReceivingModel, row.receiving_id) if row.receiving_id else None
@@ -153,7 +148,10 @@ class QualityInspectionService:
             product_id=row.product_id,
             product_name=p.name if p else row.product_id[:8],
             member_id=row.member_id,
-            member_name=delivery.member_name if delivery else m.name if m else None,
+            member_name=(
+                (labels or {}).get(delivery.member_id if delivery else row.member_id, delivery.member_name if delivery else m.name)
+                if delivery or m else None
+            ),
             delivered_on=delivery.occurred_on if delivery else None,
             inspection_date=row.inspection_date,
             lot_code=row.lot_code,
@@ -416,4 +414,6 @@ class QualityInspectionService:
             if receiving_id:
                 stmt = stmt.where(QualityInspectionModel.receiving_id == receiving_id)
             stmt = stmt.order_by(QualityInspectionModel.inspection_date.desc())
-            return [self._to_dto(s, r) for r in s.execute(stmt).scalars().all()]
+            rows = s.execute(stmt).scalars().all()
+            labels = registered_member_labels(s) if any(r.member_id or r.receiving_id for r in rows) else {}
+            return [self._to_dto(s, r, labels) for r in rows]

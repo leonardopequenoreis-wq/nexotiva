@@ -122,14 +122,7 @@ class ProductionDialog(QDialog):
         self.member_combo.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
         self.member_combo.setAccessibleName("Cooperado Produtor")
         for m in self.members:
-            community = m.community or "Sem comunidade"
-            if m.internal_code:
-                label = f"{m.name} [{m.internal_code}] ({community})"
-            elif m.cpf and len(m.cpf) >= 4:
-                label = f"{m.name} [CPF •••{m.cpf[-4:]}] ({community})"
-            else:
-                label = f"{m.name} ({community})"
-            self.member_combo.addItem(label, m)
+            self.member_combo.addItem(m.label, m)
         member_proxy = _AccentInsensitiveMemberProxyModel(self)
         member_proxy.setSourceModel(self.member_combo.model())
         member_completer = _AccentInsensitiveMemberCompleter(member_proxy, self)

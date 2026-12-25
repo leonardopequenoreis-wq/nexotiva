@@ -33,7 +33,7 @@ from coopera.application.session_context import SessionContext
 from coopera.domain.device_identity import domain_error_title
 from coopera.domain.exceptions import CooperaDomainError
 from coopera.domain.value_objects import DocumentEntityType, DocumentStatus, Permission
-from coopera.presentation.components.action_state import set_action_state
+from coopera.presentation.components.action_state import guard_consult_mode, set_action_state
 from coopera.presentation.components.date_field import DateField, dates_are_valid
 from coopera.presentation.components.responsive_layout import (
     keep_rows_visible,
@@ -71,6 +71,7 @@ class DocumentsPanel(QWidget):
         self.member_service = member_service
         self._docs: list[OperationalDocumentDTO] = []
         self._init_ui()
+        guard_consult_mode(self.btn_new)
 
     def _init_ui(self) -> None:
         layout = scrollable_page_layout(self)
@@ -195,9 +196,14 @@ class DocumentsPanel(QWidget):
             only_alerts=only_alerts,
         )
 
+        members = {}
+        if any(doc.entity_type == DocumentEntityType.MEMBER.value for doc in self._docs) and SessionContext.has_permission(
+            Permission.MEMBER_READ
+        ):
+            members = self.member_service.member_labels()
         self.table.setRowCount(len(self._docs))
         for idx, doc in enumerate(self._docs):
-            entity_txt = f"{_ENTITY_LABELS.get(doc.entity_type, doc.entity_type)}: {doc.entity_label}"
+            entity_txt = f"{_ENTITY_LABELS.get(doc.entity_type, doc.entity_type)}: {members.get(doc.entity_id or '', doc.entity_label)}"
             self.table.setItem(idx, 0, QTableWidgetItem(entity_txt))
             self.table.setItem(idx, 1, QTableWidgetItem(doc.doc_type))
             self.table.setItem(idx, 2, QTableWidgetItem(doc.title))
@@ -247,7 +253,7 @@ class DocumentsPanel(QWidget):
         combo_member.addItem("Selecione um cooperado...", None)
         members = self.member_service.list_members(include_inactive=False) if for_members else []
         for m in members:
-            combo_member.addItem(m.name, m.id)
+            combo_member.addItem(m.label, m.id)
         configure_searchable_combo(
             combo_member,
             placeholder="Digite para buscar cooperado...",

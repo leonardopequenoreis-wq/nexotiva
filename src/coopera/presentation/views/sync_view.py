@@ -17,7 +17,7 @@ import unicodedata
 from collections.abc import Mapping, Sequence
 from datetime import UTC, date, datetime
 
-from PySide6.QtCore import QSize, Qt, QTimer
+from PySide6.QtCore import QSize, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -69,6 +69,19 @@ from coopera.application.sync.readable_report import (
     REFERENCE_FIELDS,
     field_value_text,
 )
+from coopera.application.sync.recovery_guidance import (
+    BTN_ANSWER,
+    BTN_APPLY,
+    BTN_COMPARE,
+    BTN_KEEP_EVENTS,
+    BTN_READINESS,
+    BTN_RELEASE,
+    BTN_REQUEST,
+    BTN_REVOKE,
+    BTN_ROTATE,
+    BTN_SEND_EVENTS,
+    next_recovery_step,
+)
 from coopera.application.sync.recovery_quarantine import sequence_ranges
 from coopera.application.sync.refusal_messages import (
     GENERATION_HELP,
@@ -105,7 +118,7 @@ from coopera.presentation.components.table_utils import (
     finalize_table_display,
 )
 from coopera.presentation.styles.palette import palette
-from coopera.utils.formatting import format_cpf, plural
+from coopera.utils.formatting import distinct_labels, format_cpf, plural
 
 logger = logging.getLogger(__name__)
 
@@ -441,6 +454,8 @@ def retry_result_text(summaries: Sequence, still_waiting: int | None) -> str:
 class SyncView(QWidget):
     """Tela de intercâmbio .coopera-data, monitoramento de checkpoints e resolução de conflitos."""
 
+    recovery_state_changed = Signal()  # a faixa da janela principal acompanha a recuperação
+
     def __init__(self, sync_service: SyncManagementService, parent: QWidget | None = None):
         super().__init__(parent)
         self.sync_service = sync_service
@@ -519,6 +534,15 @@ class SyncView(QWidget):
         )
         self.lbl_first_setup_hint.setVisible(False)
         banner_outer.addWidget(self.lbl_first_setup_hint)
+        self.lbl_recovery_step = QLabel()
+        self.lbl_recovery_step.setWordWrap(True)
+        self.lbl_recovery_step.setTextFormat(Qt.TextFormat.PlainText)
+        self.lbl_recovery_step.setAccessibleName("Próximo passo da recuperação")
+        self.lbl_recovery_step.setStyleSheet(
+            f"font-size: 12.5px; color: {palette.text_primary}; background: transparent; border: none;"
+        )
+        self.lbl_recovery_step.setVisible(False)
+        banner_outer.addWidget(self.lbl_recovery_step)
 
         self._banner_actions_row = QHBoxLayout()
         self._banner_actions_row.setSpacing(8)
@@ -679,72 +703,70 @@ class SyncView(QWidget):
         advanced_vbox.setContentsMargins(0, 0, 0, 0)
         advanced_vbox.setSpacing(8)
         exchange_vbox.addWidget(self.advanced_box)
-        evidence_row = QHBoxLayout()
         self.btn_export_evidence = QPushButton("Exportar evidências de recuperação")
         self.btn_export_evidence.setAccessibleName("Exportar evidências de recuperação")
         self.btn_export_evidence.clicked.connect(self._on_export_evidence)
-        self.btn_compare_evidence = QPushButton("Comparar evidências recebidas")
+        self.btn_compare_evidence = QPushButton(BTN_COMPARE)
         self.btn_compare_evidence.setAccessibleName("Comparar evidências recebidas")
         self.btn_compare_evidence.clicked.connect(self._on_compare_evidence)
-        self.btn_request_evidence = QPushButton("Pedir evidência atualizada")
+        self.btn_request_evidence = QPushButton(BTN_REQUEST)
         self.btn_request_evidence.setAccessibleName("Pedir evidência atualizada ao dispositivo selecionado")
         self.btn_request_evidence.clicked.connect(self._on_request_evidence)
-        self.btn_answer_request = QPushButton("Responder pedido de evidência")
+        self.btn_answer_request = QPushButton(BTN_ANSWER)
         self.btn_answer_request.setAccessibleName("Responder pedido de evidência do dispositivo selecionado")
         self.btn_answer_request.clicked.connect(self._on_answer_request)
         self.btn_recovery_inventory = QPushButton("Confirmações por dispositivo")
         self.btn_recovery_inventory.setAccessibleName("Ver confirmações de recuperação por dispositivo")
         self.btn_recovery_inventory.clicked.connect(self._on_recovery_inventory)
-        # Duas linhas: a tela precisa caber em 980×620 sem rolagem horizontal.
-        evidence_row.addWidget(self.btn_request_evidence)
-        evidence_row.addWidget(self.btn_answer_request)
-        evidence_row.addWidget(self.btn_recovery_inventory)
-        evidence_row.addStretch()
-        advanced_vbox.addLayout(evidence_row)
-        evidence_files_row = QHBoxLayout()
-        evidence_files_row.addWidget(self.btn_export_evidence)
-        evidence_files_row.addWidget(self.btn_compare_evidence)
-        evidence_files_row.addStretch()
-        advanced_vbox.addLayout(evidence_files_row)
-        self.btn_send_events = QPushButton("Devolver eventos pedidos")
+        self.btn_send_events = QPushButton(BTN_SEND_EVENTS)
         self.btn_send_events.setAccessibleName("Devolver ao dispositivo selecionado os eventos que ele pediu")
         self.btn_send_events.clicked.connect(self._on_send_events)
-        self.btn_quarantine_events = QPushButton("Guardar eventos devolvidos")
+        self.btn_quarantine_events = QPushButton(BTN_KEEP_EVENTS)
         self.btn_quarantine_events.setAccessibleName("Guardar em quarentena, sem aplicar, eventos devolvidos")
         self.btn_quarantine_events.clicked.connect(self._on_quarantine_events)
-        events_row = QHBoxLayout()
-        events_row.addWidget(self.btn_send_events)
-        events_row.addWidget(self.btn_quarantine_events)
-        self.btn_apply_quarantine = QPushButton("Aplicar eventos guardados")
+        self.btn_apply_quarantine = QPushButton(BTN_APPLY)
         self.btn_apply_quarantine.setAccessibleName(
             "Aplicar à base os eventos guardados em quarentena, sem liberar a sincronização"
         )
         self.btn_apply_quarantine.clicked.connect(self._on_apply_quarantine)
-        events_row.addStretch()
-        advanced_vbox.addLayout(events_row)
-        release_row = QHBoxLayout()  # linha própria: a tela precisa caber em 980×620
-        release_row.addWidget(self.btn_apply_quarantine)
-        self.btn_release_readiness = QPushButton("O que falta para liberar?")
+        self.btn_release_readiness = QPushButton(BTN_READINESS)
         self.btn_release_readiness.setAccessibleName("Ver o que ainda impede liberar a sincronização bloqueada")
         self.btn_release_readiness.clicked.connect(self._on_release_readiness)
-        release_row.addWidget(self.btn_release_readiness)
-        self.btn_release_generation = QPushButton("Liberar sincronização")
+        self.btn_release_generation = QPushButton(BTN_RELEASE)
         self.btn_release_generation.setAccessibleName(
             "Liberar a sincronização bloqueada pela restauração, se não houver impedimentos"
         )
         self.btn_release_generation.clicked.connect(self._on_release_generation)
-        release_row.addWidget(self.btn_release_generation)
-        release_row.addStretch()
-        advanced_vbox.addLayout(release_row)
-        rotation_row = QHBoxLayout()  # linha própria: a tela precisa caber em 980×620
-        self.btn_rotate_generation = QPushButton("Recomeçar em nova geração")
+        self.btn_rotate_generation = QPushButton(BTN_ROTATE)
         self.btn_rotate_generation.setAccessibleName(
             "Resolver divergências mantendo a versão desta base e recomeçar a sincronização numa geração nova"
         )
         self.btn_rotate_generation.clicked.connect(self._on_rotate_generation)
-        rotation_row.addWidget(self.btn_rotate_generation)
-        rotation_row.addStretch()
-        advanced_vbox.addLayout(rotation_row)
+        # 25/12/2026: agrupados por quem usa e na ordem de uso; linhas curtas, porque a tela precisa caber
+        # em 980×620 sem rolagem horizontal.
+        for caption, rows in (
+            ("Recuperação — na estação restaurada, nesta ordem:", (
+                (self.btn_request_evidence, self.btn_compare_evidence),
+                (self.btn_quarantine_events, self.btn_apply_quarantine, self.btn_release_generation),
+            )),
+            ("Recuperação — na outra estação:", ((self.btn_answer_request, self.btn_send_events),)),
+            ("Consultar e outras saídas:", (
+                (self.btn_release_readiness, self.btn_recovery_inventory),
+                (self.btn_export_evidence, self.btn_rotate_generation),
+            )),
+            ("Adesão de estações:", ()),
+        ):
+            group_label = QLabel(caption)
+            group_label.setStyleSheet(
+                f"font-size: 12px; font-weight: 600; color: {palette.text_secondary}; background: transparent;"
+            )
+            advanced_vbox.addWidget(group_label)
+            for buttons in rows:
+                row = QHBoxLayout()
+                for button in buttons:
+                    row.addWidget(button)
+                row.addStretch()
+                advanced_vbox.addLayout(row)
 
         self._join_row = QHBoxLayout()
         self.btn_prepare_join = QPushButton("Preparar adesão de estação")
@@ -757,7 +779,7 @@ class SyncView(QWidget):
         self.btn_join.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_join.clicked.connect(self._on_join)
         self._join_row.addWidget(self.btn_join)
-        self.btn_revoke_peer = QPushButton("Revogar dispositivo")
+        self.btn_revoke_peer = QPushButton(BTN_REVOKE)
         self.btn_revoke_peer.setAccessibleName("Revogar de forma definitiva o dispositivo selecionado")
         self.btn_revoke_peer.clicked.connect(self._on_revoke_peer)
         self._join_row.addWidget(self.btn_revoke_peer)
@@ -1016,6 +1038,7 @@ class SyncView(QWidget):
         self.lbl_conflicts.setText("Conflitos em aberto: —")
         self.lbl_pending.setText("Pendências na caixa de entrada: —")
         self.lbl_first_setup_hint.setVisible(False)
+        self.lbl_recovery_step.setVisible(False)
         self._clear_copy_feedback()
 
         self.combo_peers.clear()
@@ -1181,11 +1204,12 @@ class SyncView(QWidget):
         # Popula combo de peers
         prev_peer = self.combo_peers.currentData()
         self.combo_peers.clear()
+        names = self._device_names()
         for peer in self._peers:
             status = "Pareamento ativo" if peer.has_active_pairing else "Sem pareamento ativo"
             if peer.status == SyncPeerStatus.REVOKED.value:
                 status = "Acesso revogado"
-            self.combo_peers.addItem(f"{peer.device_name} ({status})", peer.peer_id)
+            self.combo_peers.addItem(f"{names[peer.peer_id]} ({status})", peer.peer_id)
             self.combo_peers.setItemData(
                 self.combo_peers.count() - 1,
                 f"Último envio: {peer.last_sent_sequence} • Último comprovante: "
@@ -1274,6 +1298,8 @@ class SyncView(QWidget):
             )
         )
         self._update_pending_buttons()
+        self._show_recovery_step()
+        self.recovery_state_changed.emit()
 
     @staticmethod
     def pending_reason_short(pend: SyncPendingEventDTO) -> str:
@@ -2205,6 +2231,7 @@ class SyncView(QWidget):
             QMessageBox.information(self, "Pedido criado",
                 "Leve este arquivo ao dispositivo selecionado. Lá, use “Responder pedido de evidência” "
                 "e traga de volta o arquivo de resposta para “Comparar evidências recebidas”.")
+            self._recovery_advanced()
         except Exception as exc:
             QMessageBox.warning(self, "Falha ao criar pedido", self._refusal_text(exc))
 
@@ -2309,6 +2336,7 @@ class SyncView(QWidget):
             Qt.TextInteractionFlag.TextSelectableByMouse | Qt.TextInteractionFlag.TextSelectableByKeyboard
         )
         box.exec()
+        self._recovery_advanced()
 
     def _on_apply_quarantine(self) -> None:
         try:
@@ -2339,7 +2367,8 @@ class SyncView(QWidget):
             QMessageBox.warning(self, "Eventos guardados não aplicados", self._refusal_text(exc))
             return
         box = QMessageBox(
-            QMessageBox.Icon.Information, "Eventos guardados", self.format_recovery_apply(result),
+            QMessageBox.Icon.Information, "Eventos guardados",
+            self.format_recovery_apply(result, self._device_names()),
             QMessageBox.StandardButton.Ok, self,
         )
         box.setTextInteractionFlags(
@@ -2361,7 +2390,9 @@ class SyncView(QWidget):
         except Exception as exc:
             QMessageBox.warning(self, "Eventos guardados não aplicados", self._refusal_text(exc))
             return
-        QMessageBox.information(self, "Eventos guardados", self.format_recovery_apply(result))
+        QMessageBox.information(
+            self, "Eventos guardados", self.format_recovery_apply(result, self._device_names())
+        )
         self.refresh()
 
     @staticmethod
@@ -2449,18 +2480,20 @@ class SyncView(QWidget):
         return "\n".join(lines)
 
     @staticmethod
-    def format_recovery_apply(result: RecoveryApplyResultDTO) -> str:
+    def format_recovery_apply(
+        result: RecoveryApplyResultDTO, device_names: Mapping[str, str] | None = None
+    ) -> str:
         if result.nothing_to_apply:
             return "Não há eventos guardados para aplicar. A sincronização continua bloqueada."
         lines = [
             f"Lançamentos deste computador recuperados: {SyncView._sequences_text(result.applied_own_sequences)}.",
-            f"Lançamentos de outros dispositivos recuperados: {SyncView._slots_text(result.applied_other)}.",
-            *([f"Destes, esperam a decisão de um conflito: {SyncView._slots_text(result.waiting_slots)}."]
+            f"Lançamentos de outros dispositivos recuperados: {SyncView._slots_text(result.applied_other, device_names)}.",
+            *([f"Destes, esperam a decisão de um conflito: {SyncView._slots_text(result.waiting_slots, device_names)}."]
               if result.waiting_slots else []),
             f"Numeração deste computador: de {result.counter_before} para {result.counter_after}.",
-            *([f"Versões divergentes deixadas de fora: {SyncView._slots_text(result.excluded_slots)}."]
+            *([f"Versões divergentes deixadas de fora: {SyncView._slots_text(result.excluded_slots, device_names)}."]
               if result.excluded_slots else []),
-            "A sincronização continua bloqueada. Use “O que falta para liberar?” para ver o próximo passo.",
+            "A sincronização continua bloqueada. O próximo passo está no alto desta tela.",
         ]
         return "\n".join(lines)
 
@@ -2733,6 +2766,7 @@ class SyncView(QWidget):
             Qt.TextInteractionFlag.TextSelectableByMouse | Qt.TextInteractionFlag.TextSelectableByKeyboard
         )
         box.exec()
+        self._recovery_advanced()
 
     @staticmethod
     def format_recovery_comparison(
@@ -2919,8 +2953,33 @@ class SyncView(QWidget):
             self.refresh()
 
     def _device_names(self) -> dict[str, str]:
-        """Nome cadastrado de cada dispositivo conhecido, para não mostrar identificadores."""
-        return {peer.peer_id: peer.device_name for peer in getattr(self, "_peers", [])}
+        """Nome cadastrado de cada dispositivo; nomes iguais levam o começo da identidade."""
+        return distinct_labels((peer.peer_id, peer.device_name) for peer in getattr(self, "_peers", []))
+
+    def _show_recovery_step(self) -> None:
+        """Mostra no alto da tela o que fazer agora, com o botão e a estação."""
+        if not self._recovery_required:
+            self.lbl_recovery_step.setVisible(False)
+            return
+        try:
+            step = next_recovery_step(self.sync_service.get_recovery_readiness(), self._device_names())
+        except Exception as exc:
+            logger.warning("Próximo passo da recuperação indisponível: %s", exc)
+            step = None
+        self.lbl_recovery_step.setText(
+            f"Próximo passo: {step.summary}\n{step.detail}" if step is not None
+            else f"Use «{BTN_READINESS}» para ver o que ainda impede liberar esta base."
+        )
+        self.lbl_recovery_step.setVisible(True)
+        if step is not None and step.peer_device_id:
+            index = self.combo_peers.findData(step.peer_device_id)
+            if index >= 0:
+                self.combo_peers.setCurrentIndex(index)
+
+    def _recovery_advanced(self) -> None:
+        """Um passo da recuperação terminou: a orientação e a faixa mudam junto."""
+        if self._recovery_required:
+            self.refresh()
 
     def _explain_refusal(self, error: Exception) -> str | None:
         """Texto claro para as recusas conhecidas, com os nomes cadastrados dos dispositivos."""

@@ -927,7 +927,7 @@ def test_j5_05_dialogs_enter_guard_and_accent_insensitive_member_search(
     gen_dlg = GenerateReceivingDialog(svcs.logistics_service, svcs.member_service, completed)
     _assert_buttons_no_enter_default(gen_dlg)
     assert gen_dlg.member_combo.isEditable()
-    assert member.name in _completer_matches(gen_dlg.member_combo, "joao")
+    assert member.label in _completer_matches(gen_dlg.member_combo, "joao")
 
     # 2) Comprador em Novo Contrato
     buyers = svcs.buyer_service.list_buyers(include_inactive=False)
@@ -943,13 +943,13 @@ def test_j5_05_dialogs_enter_guard_and_accent_insensitive_member_search(
     new_offer_dlg = NewMemberCommitmentDialog(svcs.contract_supply_service, members, products)
     _assert_buttons_no_enter_default(new_offer_dlg)
     assert new_offer_dlg.combo_member.isEditable()
-    assert member.name in _completer_matches(new_offer_dlg.combo_member, "conceicao")
+    assert member.label in _completer_matches(new_offer_dlg.combo_member, "conceicao")
 
     # 4) Cooperado em Novo Ponto de Coleta
     new_point_dlg = NewCollectionPointDialog(svcs.logistics_service, members)
     _assert_buttons_no_enter_default(new_point_dlg)
     assert new_point_dlg.combo_member.isEditable()
-    assert member.name in _completer_matches(new_point_dlg.combo_member, "JOAO")
+    assert member.label in _completer_matches(new_point_dlg.combo_member, "JOAO")
 
 
 def test_j5_06_disabled_actions_explain_why_in_contracts_and_logistics(

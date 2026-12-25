@@ -27,6 +27,8 @@ from coopera.application.dtos import (
     PriceFixationDTO,
 )
 from coopera.application.fixation_rules import (
+    PriceBalance,
+    PriceBook,
     fixations_of_authorization,
     fixed_quantity_of_member,
     fixed_quantity_of_receiving,
@@ -161,6 +163,22 @@ class PriceFixationService:
         )
         with self._create_session() as s:
             return principal_station_name(s)
+
+    def list_price_balances(self) -> dict[str, PriceBalance]:
+        """Liberado, já fixado e a fixar de cada liberação, daqui e das outras estações, pelo identificador dela."""
+        SessionContext.require_any_permission(
+            Permission.FINANCE_READ, Permission.SALES_READ, Permission.INVENTORY_READ
+        )
+        with self._create_session() as s:
+            return PriceBook(s).balances()
+
+    def get_price_balance(self, release_id: str, member_id: str) -> PriceBalance | None:
+        """O mesmo para uma liberação, com o cooperado que a pessoa escolheu quando ela não diz de quem é."""
+        SessionContext.require_any_permission(
+            Permission.FINANCE_READ, Permission.SALES_READ, Permission.INVENTORY_READ
+        )
+        with self._create_session() as s:
+            return PriceBook(s).balance(release_id, member_id)
 
     def create_fixation(self, dto: PriceFixationCreateDTO) -> PriceFixationDTO:
         """Registra fixação posterior de preço (idempotente por command_id).

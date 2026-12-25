@@ -954,7 +954,8 @@ class BackupView(QWidget):
         expected_db_sha256 = str(metadata.get("database", {}).get("sha256", "")).strip() or None
         self._clear_pending_restore()
         dialog = ConfirmRestoreDialog(
-            metadata, file_path.name, self, origin_verified=origin_verified, accounts=candidate.accounts
+            metadata, file_path.name, self, origin_verified=origin_verified, accounts=candidate.accounts,
+            consult_mode=candidate.consult_mode,
         )
         self._active_restore_dialog = dialog
         self._pending_restore_context = {

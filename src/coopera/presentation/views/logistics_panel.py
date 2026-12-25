@@ -44,7 +44,7 @@ from coopera.domain.value_objects import (
     LogisticsScheduleStatus,
     Permission,
 )
-from coopera.presentation.components.action_state import set_action_state
+from coopera.presentation.components.action_state import guard_consult_mode, set_action_state
 from coopera.presentation.components.correction import ask_reason
 from coopera.presentation.components.date_field import DateField, dates_are_valid
 from coopera.presentation.components.responsive_layout import (
@@ -120,7 +120,7 @@ class GenerateReceivingDialog(QDialog):
         self.member_combo = QComboBox()
         self.member_combo.addItem("Escolha o cooperado...", None)
         for m in member_service.list_members(include_inactive=False):
-            self.member_combo.addItem(m.name, m.id)
+            self.member_combo.addItem(m.label, m.id)
         configure_searchable_combo(
             self.member_combo,
             placeholder="Digite para buscar cooperado...",
@@ -205,7 +205,7 @@ class NewCollectionPointDialog(QDialog):
         self.combo_member = QComboBox()
         self.combo_member.addItem("Informar nome livre...", None)
         for m in members:
-            self.combo_member.addItem(m.name, m.id)
+            self.combo_member.addItem(m.label, m.id)
         configure_searchable_combo(
             self.combo_member,
             placeholder="Digite para buscar cooperado...",
@@ -491,6 +491,7 @@ class LogisticsPanel(QWidget):
         self._points: list[CollectionPointDTO] = []
         self._schedules: list[CollectionScheduleDTO] = []
         self._init_ui()
+        guard_consult_mode(self.btn_new_point, self.btn_new_sched, self.btn_gen_receiving)
 
     def _init_ui(self) -> None:
         layout = scrollable_page_layout(self)
@@ -681,11 +682,16 @@ class LogisticsPanel(QWidget):
             return
 
         self._points = self.logistics_service.list_collection_points(active_only=True)
+        members = {}
+        if any(pt.responsible_member_id for pt in self._points) and SessionContext.has_permission(Permission.MEMBER_READ):
+            members = self.member_service.member_labels()
         self.table_points.setRowCount(len(self._points))
         for idx, pt in enumerate(self._points):
             self.table_points.setItem(idx, 0, QTableWidgetItem(pt.name))
             self.table_points.setItem(idx, 1, QTableWidgetItem(pt.community))
-            self.table_points.setItem(idx, 2, QTableWidgetItem(pt.responsible_display))
+            self.table_points.setItem(idx, 2, QTableWidgetItem(
+                members.get(pt.responsible_member_id or "", pt.responsible_display)
+            ))
             self.table_points.setItem(idx, 3, QTableWidgetItem(pt.contact_info or "—"))
         finalize_table_display(self.table_points)
 

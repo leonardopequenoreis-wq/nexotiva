@@ -35,6 +35,7 @@ from coopera.application.cooperative_service import (
 from coopera.application.dtos import CooperativeFeatureProfileDTO
 from coopera.application.save_watch import SaveWatch
 from coopera.domain.exceptions import CooperaDomainError, StaleRecordError
+from coopera.presentation.components.action_state import guard_consult_mode
 from coopera.presentation.components.responsive_layout import make_dialog_scrollable
 from coopera.presentation.components.screen_feedback import NOT_SAVED, plain_reason, report_failure
 from coopera.presentation.styles.palette import palette
@@ -65,6 +66,7 @@ class CooperativeSettingsDialog(QDialog):
         self.setWindowTitle("Dados Institucionais da Cooperativa")
         self.setStyleSheet(f"QDialog {{ background-color: {palette.bg_card}; }}")
         self._init_ui()
+        guard_consult_mode(self.btn_save, *([self.btn_apply_template] if self.profile_service is not None else []))
         self._load_current_data()
 
     def _init_ui(self) -> None:

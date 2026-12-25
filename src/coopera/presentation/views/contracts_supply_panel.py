@@ -50,7 +50,7 @@ from coopera.application.session_context import SessionContext
 from coopera.domain.device_identity import domain_error_title
 from coopera.domain.exceptions import CooperaDomainError
 from coopera.domain.value_objects import ContractStatus, Permission, SaleStatus
-from coopera.presentation.components.action_state import set_action_state
+from coopera.presentation.components.action_state import guard_consult_mode, set_action_state
 from coopera.presentation.components.date_field import DateField, dates_are_valid
 from coopera.presentation.components.responsive_layout import (
     install_responsive_dialog_fit,
@@ -452,7 +452,7 @@ class NewMemberCommitmentDialog(QDialog):
 
         self.combo_member = QComboBox()
         for m in members:
-            self.combo_member.addItem(m.name, m.id)
+            self.combo_member.addItem(m.label, m.id)
         configure_searchable_combo(
             self.combo_member,
             placeholder="Digite para buscar cooperado...",
@@ -588,6 +588,7 @@ class ContractsSupplyPanel(QWidget):
         self.member_service = member_service
         self._contracts: list[CommercialContractDTO] = []
         self._init_ui()
+        guard_consult_mode(self.btn_new_contract, self.btn_link_sale, self.btn_new_offer)
 
     def _init_ui(self) -> None:
         layout = scrollable_page_layout(self)

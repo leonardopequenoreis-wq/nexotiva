@@ -22,7 +22,7 @@ from coopera.application.dtos import ProductionCostDTO
 from coopera.application.product_service import ProductService
 from coopera.application.session_context import SessionContext
 from coopera.domain.value_objects import AllocationMethod, CostCategory, Permission
-from coopera.presentation.components.action_state import set_action_state
+from coopera.presentation.components.action_state import guard_consult_mode, set_action_state
 from coopera.presentation.components.correction import ask_annul_reason
 from coopera.presentation.components.responsive_layout import (
     keep_rows_visible,
@@ -63,6 +63,7 @@ class CostsView(QWidget):
         self._costs: list[ProductionCostDTO] = []
         self._can_write: bool = False
         self._init_ui()
+        guard_consult_mode(self.btn_new, self.btn_edit, self.btn_annul)
 
     # ------------------------------------------------------------------
     # Montagem da UI

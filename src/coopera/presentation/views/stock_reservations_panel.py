@@ -43,7 +43,7 @@ from coopera.application.stock_reservation_service import StockReservationServic
 from coopera.domain.device_identity import domain_error_title
 from coopera.domain.exceptions import CooperaDomainError
 from coopera.domain.value_objects import Permission, StockReservationStatus
-from coopera.presentation.components.action_state import set_action_state
+from coopera.presentation.components.action_state import guard_consult_mode, set_action_state
 from coopera.presentation.components.date_field import DateField, dates_are_valid
 from coopera.presentation.components.empty_state import EmptyState
 from coopera.presentation.components.responsive_layout import (
@@ -226,6 +226,7 @@ class StockReservationsPanel(QWidget):
         self._product_labels: dict[str, str] = {}
         self._buyer_labels: dict[str, str] = {}
         self._init_ui()
+        guard_consult_mode(self.btn_new_res)
 
     def _init_ui(self) -> None:
         layout = QVBoxLayout(self)

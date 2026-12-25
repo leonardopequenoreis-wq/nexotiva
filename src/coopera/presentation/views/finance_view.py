@@ -36,7 +36,7 @@ from coopera.application.title_service import TitleService
 from coopera.domain.device_identity import domain_error_title
 from coopera.domain.exceptions import CooperaDomainError, StaleRecordError
 from coopera.domain.value_objects import Permission, TransactionType
-from coopera.presentation.components.action_state import set_action_state
+from coopera.presentation.components.action_state import guard_consult_mode, set_action_state
 from coopera.presentation.components.correction import ask_annul_reason
 from coopera.presentation.components.lazy_tabs import LazyTabs
 from coopera.presentation.components.period_combo import include_years_since
@@ -67,7 +67,7 @@ from coopera.presentation.styles.palette import palette
 from coopera.presentation.views.bank_reconciliation_panel import BankReconciliationPanel
 from coopera.presentation.views.contribution_panel import ContributionPolicyPanel
 from coopera.presentation.views.titles_panel import TitlesPanel
-from coopera.utils.formatting import NO_CATEGORY_LABEL, format_member_display, plural
+from coopera.utils.formatting import NO_CATEGORY_LABEL, plural
 
 
 class LinkTransactionMemberDialog(QDialog):
@@ -108,20 +108,8 @@ class LinkTransactionMemberDialog(QDialog):
         self.member_combo = QComboBox()
         self.member_combo.addItem("Nenhum / Movimento Próprio da Cooperativa", None)
 
-        name_counts: dict[str, int] = {}
         for m in members:
-            key = (m.name or "").strip().lower()
-            name_counts[key] = name_counts.get(key, 0) + 1
-        for m in members:
-            base = format_member_display(
-                m.name,
-                m.internal_code,
-                m.cpf,
-                m.community,
-                is_homonym=name_counts.get((m.name or "").strip().lower(), 0) > 1,
-            )
-            label = f"{base} ({m.community})" if (m.community and f"({m.community})" not in base) else base
-            self.member_combo.addItem(label, m.id)
+            self.member_combo.addItem(m.label, m.id)
 
         configure_searchable_combo(
             self.member_combo,
@@ -214,6 +202,7 @@ class FinanceView(QWidget):
         self._lazy: LazyTabs | None = None
         self.current_transactions: list[TransactionDTO] = []
         self._init_ui()
+        guard_consult_mode(self.btn_new_tx, self.btn_link_member, self.btn_correct, self.btn_annul)
 
     def _init_ui(self) -> None:
         outer_layout = QVBoxLayout(self)
@@ -562,26 +551,11 @@ class FinanceView(QWidget):
 
     def _populate_table(self) -> None:
         self.table.setRowCount(0)
-        member_ids_by_name: dict[str, set[str]] = {}
-        for tx in self.current_transactions:
-            if tx.member_id and tx.member_name:
-                key = tx.member_name.strip().lower()
-                member_ids_by_name.setdefault(key, set()).add(tx.member_id)
-
+        labels = self.member_service.member_labels() if any(tx.member_id for tx in self.current_transactions) else {}
         for row, tx in enumerate(self.current_transactions):
             self.table.insertRow(row)
 
-            if tx.member_name:
-                key = tx.member_name.strip().lower()
-                mem_display = format_member_display(
-                    tx.member_name,
-                    tx.member_internal_code,
-                    tx.member_cpf,
-                    tx.member_community,
-                    is_homonym=len(member_ids_by_name.get(key, set())) > 1,
-                )
-            else:
-                mem_display = "Cooperativa"
+            mem_display = labels.get(tx.member_id or "") or tx.member_name or "Cooperativa"
 
             item_date = QTableWidgetItem(tx.formatted_date)
             item_type = QTableWidgetItem(tx.type_label)

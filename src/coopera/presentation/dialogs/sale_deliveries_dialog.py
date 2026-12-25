@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
 from coopera.application import code_labels
 from coopera.application.automatic_contribution_service import AutomaticContributionService
 from coopera.application.dtos import (
+    MissingOriginDTO,
     SaleDeliveryCreateDTO,
     SaleDeliveryDTO,
     SaleDTO,
@@ -50,7 +51,7 @@ from coopera.domain.value_objects import (
     SaleDeliveryType,
     StockReservationStatus,
 )
-from coopera.presentation.components.action_state import set_action_state
+from coopera.presentation.components.action_state import guard_consult_mode, set_action_state
 from coopera.presentation.components.correction import ask_reason
 from coopera.presentation.components.date_field import DateField, dates_are_valid
 from coopera.presentation.components.responsive_layout import (
@@ -91,8 +92,13 @@ class SaleDeliveryEventDialog(QDialog):
         delivery_type: SaleDeliveryType,
         active_reservations: list[StockReservationDTO] | None = None,
         parent=None,
+        *,
+        automatic_contribution_service: AutomaticContributionService | None = None,
+        member_service: MemberService | None = None,
     ):
         super().__init__(parent)
+        self.automatic_contribution_service = automatic_contribution_service
+        self.member_service = member_service
         self.delivery_service = delivery_service
         self.sale = sale
         self.delivery_type = delivery_type
@@ -273,6 +279,12 @@ class SaleDeliveryEventDialog(QDialog):
                 else None,
                 accepted_quantity=accepted,
             )
+            if self.delivery_type == SaleDeliveryType.DELIVERY and self.automatic_contribution_service is not None:
+                missing = self.automatic_contribution_service.missing_origin_on_first_delivery(
+                    item.id, dto.delivery_date
+                )
+                if missing is not None and not self._deliver_without_origin(item, missing):
+                    return
             try:
                 self.created_event = self.delivery_service.record_event(dto)
             except DeliveredElsewhereError as exc:
@@ -291,6 +303,46 @@ class SaleDeliveryEventDialog(QDialog):
         except Exception:
             if report_failure(self, watch):
                 self.accept()
+
+
+    def _deliver_without_origin(self, item, missing: MissingOriginDTO) -> bool:
+        """Avisa o que ficará sem contribuição. O que foi digitado continua na janela para quem voltar."""
+        quantity = format_quantity(missing.quantity, missing.unit)
+        whole = missing.quantity == missing.ordered_quantity
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setWindowTitle("Falta informar a origem")
+        box.setText(
+            f"{item.product_name}: {quantity} "
+            + ("deste item não têm" if whole else f"dos {format_quantity(missing.ordered_quantity, missing.unit)} deste "
+               "item não têm")
+            + " cooperado de origem informado."
+        )
+        box.setInformativeText(
+            f"Há uma contribuição de {missing.rate_percent:.2f}%".replace(".", ",") + " em vigor na data desta entrega. "
+            "Ela só é "
+            f"apurada sobre o que tem origem: {quantity} ficarão sem contribuição de nenhum cooperado, mesmo que o "
+            "aceite do comprador venha depois.\n\n"
+            "Esta é a primeira entrega do item. Depois dela, a origem não pode mais ser informada.\n\n"
+            "Se esse produto é da própria cooperativa, pode entregar assim."
+        )
+        fill = None
+        if self.member_service is not None:
+            fill = box.addButton("Informar a Origem", QMessageBox.ButtonRole.ActionRole)
+        go_on = box.addButton("Entregar Sem Origem", QMessageBox.ButtonRole.DestructiveRole)
+        back = box.addButton("Voltar", QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(fill or back)
+        box.setEscapeButton(back)
+        box.exec()
+        if fill is not None and box.clickedButton() is fill:
+            origins = SaleItemOriginsDialog(
+                self.automatic_contribution_service, self.delivery_service, self.sale,
+                member_service=self.member_service, parent=self,
+            )
+            origins.item_combo.setCurrentIndex(self.item_combo.currentIndex())
+            origins.exec()
+            return False  # volta à entrega, com tudo digitado, para conferir e confirmar
+        return box.clickedButton() is go_on
 
 
 class DeliveryAcceptanceDialog(QDialog):
@@ -488,7 +540,7 @@ class SaleItemOriginsDialog(QDialog):
         self.created_origin: SaleItemOriginDTO | None = None
         self.origins: list[SaleItemOriginDTO] = []
         self._command_id = f"ui-origin-{uuid4()}"
-        self._members = {m.id: m.name for m in member_service.list_members(include_inactive=True)}
+        self._members = member_service.member_labels()
         self.setWindowTitle(f"Origem do Produto — {sale.buyer_name} ({sale.formatted_date})")
         self.resize(640, 480)
         layout = QVBoxLayout(self)
@@ -524,7 +576,7 @@ class SaleItemOriginsDialog(QDialog):
         self.member_combo.setAccessibleName("Cooperado de origem")
         self.member_combo.addItem("Escolha o cooperado...", None)
         for m in member_service.list_members(include_inactive=False):
-            self.member_combo.addItem(m.name, m.id)
+            self.member_combo.addItem(m.label, m.id)
         self.member_combo.currentIndexChanged.connect(self._fill_proofs)
         form.addRow("Cooperado*:", self.member_combo)
         self.qty_input = QLineEdit()
@@ -550,6 +602,7 @@ class SaleItemOriginsDialog(QDialog):
         self.btn_register.setAccessibleName("Registrar origem identificada do item de venda")
         self.btn_register.clicked.connect(self._on_register)
         bar.addWidget(self.btn_register)
+        guard_consult_mode(self.btn_register)
         btn_close = QPushButton("Fechar")
         btn_close.setObjectName("secondaryBtn")
         btn_close.clicked.connect(self.accept)
@@ -814,6 +867,7 @@ class SaleDeliveriesDialog(QDialog):
         )
         self.btn_origins.clicked.connect(self._open_origins_dialog)
         action_bar.addWidget(self.btn_origins)
+        guard_consult_mode(self.btn_delivery, self.btn_return, self.btn_acceptance, self.btn_destination)
 
         action_bar.addStretch(1)
         layout.addLayout(action_bar)
@@ -1076,6 +1130,8 @@ class SaleDeliveriesDialog(QDialog):
             delivery_type,
             active_reservations=active_res,
             parent=self,
+            automatic_contribution_service=self.automatic_contribution_service,
+            member_service=self.member_service,
         )
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self.refresh()

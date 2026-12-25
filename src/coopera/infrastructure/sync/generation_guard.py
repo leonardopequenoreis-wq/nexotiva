@@ -49,9 +49,10 @@ def require_operational_generation(
     )
     if current is not None and current.status == SyncGenerationStatus.RECOVERY_INCOMPLETE.value:
         raise SyncRecoveryRequiredError(
-            "SYNC_RESTORE_RECOVERY_REQUIRED: base restaurada em modo de consulta. "
-            "Novos lançamentos e trocas de sincronização exigem recuperação coordenada com as outras estações. "
-            "Preserve o backup e o snapshot de segurança; não reative a geração manualmente."
+            "Nada foi gravado: esta base veio de uma cópia de segurança restaurada e está em modo de consulta. "
+            "Novos lançamentos ficam bloqueados até concluir a recuperação em Sincronização. A faixa amarela no "
+            "alto da janela mostra o próximo passo. Guarde a cópia de segurança.\n\n"
+            "Código para o suporte: SYNC_RESTORE_RECOVERY_REQUIRED"
         )
     if current is None or current.status != SyncGenerationStatus.ACTIVE.value:
         raise SyncCausalError(f"Geração {meta.current_generation_id} não está ACTIVE.")

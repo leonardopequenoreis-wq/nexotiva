@@ -3,8 +3,9 @@
 
 """Diálogo de cadastro e edição de cooperado."""
 
+import logging
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import date
 
 from PySide6.QtCore import QDate, QModelIndex, QSortFilterProxyModel, QStringListModel
@@ -26,7 +27,9 @@ from coopera.application.dtos import MemberCreateDTO, MemberDTO, MemberUpdateDTO
 from coopera.presentation.components.date_field import DateField, dates_are_valid
 from coopera.presentation.components.responsive_layout import make_dialog_scrollable
 from coopera.presentation.styles.palette import palette
-from coopera.utils.validators import validate_cpf
+from coopera.utils.validators import fold_search_text, validate_cpf
+
+logger = logging.getLogger(__name__)
 
 
 def _fold_community_text(value: str) -> str:
@@ -68,9 +71,12 @@ class MemberDialog(QDialog):
         parent=None,
         *,
         communities: Sequence[str] | None = None,
+        namesakes: Callable[[str], Sequence[MemberDTO]] | None = None,
     ):
         super().__init__(parent)
         self.member = member
+        self._namesakes = namesakes
+        self._accepted_name = member.name if member else ""  # o nome que não precisa ser confirmado de novo
         self.setWindowTitle("Editar Cooperado" if member else "Novo Cooperado")
         self.setStyleSheet(f"QDialog {{ background-color: {palette.bg_card}; }}")
 
@@ -227,7 +233,42 @@ class MemberDialog(QDialog):
         if not dates_are_valid(self, self.date_input):
             return
 
+        if not self._confirm_namesake(name):
+            return
         self.accept()
+
+    def _confirm_namesake(self, name: str) -> bool:
+        """Mostra quem já tem este nome; prosseguir é permitido, porque homônimos existem."""
+        if self._namesakes is None or fold_search_text(name) == fold_search_text(self._accepted_name):
+            return True
+        try:
+            found = list(self._namesakes(name))
+        except Exception:
+            logger.exception("Falha ao procurar cadastros com o mesmo nome")
+            found = []  # é só um aviso: não impede o cadastro
+        if not found:
+            return True
+        lines = "\n".join(f"• {m.label}{'' if m.is_active else ' (Inativo)'}" for m in found[:5])
+        if len(found) > 5:
+            lines += f"\n• e mais {len(found) - 5}"
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Question)
+        box.setWindowTitle("Nome já cadastrado")
+        box.setText(
+            f"Já existe cadastro com o nome “{name}”:\n\n{lines}\n\n"
+            "Se for a mesma pessoa, volte e use o cadastro que já existe. Se for outra, preencha a comunidade ou o "
+            "código interno: é assim que as listas separam uma da outra."
+        )
+        go_on = box.addButton("É outra pessoa", QMessageBox.ButtonRole.AcceptRole)
+        back = box.addButton("Voltar", QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(back)
+        box.setEscapeButton(back)
+        box.exec()
+        if box.clickedButton() is not go_on:
+            self.name_input.setFocus()
+            return False
+        self._accepted_name = name
+        return True
 
     def _admission_date(self) -> date | None:
         """Data de ingresso escrita, ou ``None`` quando o campo está em branco."""
