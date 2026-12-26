@@ -51,6 +51,12 @@ jobs:
         # que as do executável e deixar a CI verde com um pacote vulnerável no lock.
         run: python -I -m pip_audit --strict --progress-spinner off --disable-pip --require-hashes --requirement requirements.lock
 
+      - name: Audit locked dependencies against OSV (requirements.lock)
+        if: ${{ !cancelled() && steps.install-tools.outcome == 'success' }}
+        # A base do PyPI, usada no passo acima, pode não ter um aviso que a OSV já publicou: foi o caso
+        # do mako 1.4.1 (CVE-2026-102991), que passou com a CI verde.
+        run: python -I -m pip_audit --vulnerability-service osv --strict --progress-spinner off --disable-pip --require-hashes --requirement requirements.lock
+
   secrets-extra-sast:
     name: Gitleaks (segredos no histórico) & Semgrep (SAST extra)
     # Linux: gasta menos minutos do Actions que o Windows e as duas ferramentas rodam nativas.

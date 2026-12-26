@@ -265,7 +265,9 @@ O passo a passo completo está no [roteiro de atualização](docs/atualizacao.md
 
 ### Segurança
 
-- Nenhuma vulnerabilidade com identificador público (CVE) foi corrigida no código do Nexotiva nesta versão, e as bibliotecas do executável são as mesmas da 0.9.4.
+- Nenhuma vulnerabilidade com identificador público (CVE) foi corrigida no código do Nexotiva nesta versão.
+- A biblioteca `mako`, que vai no executável, passou da 1.4.1 para a 1.4.3, que corrige a CVE-2026-102991 (leitura de arquivo fora da pasta de modelos). O Nexotiva não usa a parte afetada. As demais bibliotecas são as mesmas da 0.9.4.
+- Quem instala o Nexotiva a partir do código recebe a `cryptography` 50.0.0 ou mais nova. O mínimo anterior, 44.0.0, aceitava versões com falhas conhecidas; o executável já trazia a 51.0.1, sem nenhuma.
 - Se o programa cair no meio de uma cópia ou restauração, a próxima abertura apaga o que ficou na pasta temporária. Antes, uma base inteira sem cifra podia ficar no computador para sempre, mesmo para quem usa cópia com frase-senha. A cópia que outra janela estiver fazendo não é tocada.
 - Em **Documentos & Pendências**, cada perfil altera só os documentos dos registros com que trabalha. Antes, o **Financeiro** podia validar e remover documentos de cooperados. A tela explica por que o botão está apagado.
 - O log técnico esconde a frase-senha com todas as palavras, também quando ela está entre aspas. Sem aspas, esconde até o fim da linha. Antes, só a primeira palavra era escondida.
@@ -278,6 +280,7 @@ O passo a passo completo está no [roteiro de atualização](docs/atualizacao.md
 
 ### Projeto e código
 
+- A verificação automática das bibliotecas passa a consultar também a base OSV. A do PyPI, usada até aqui, não tinha o aviso do `mako`.
 - O código passa a ser publicado no repositório público `nexotiva`, com análise estática pelo CodeQL e avaliação contínua pelo OpenSSF Scorecard.
 - O projeto recebeu o selo **passing** do [OpenSSF Best Practices](https://www.bestpractices.dev/projects/18466), mostrado no README.
 - O Ruff passa a verificar também regras de segurança, datas sem fuso, tratamento de exceções e código morto, além do estilo.
