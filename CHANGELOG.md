@@ -280,6 +280,7 @@ O passo a passo completo está no [roteiro de atualização](docs/atualizacao.md
 
 ### Projeto e código
 
+- O executável passa a ser sempre compilado do zero. Antes, a geração podia aproveitar código compilado numa geração anterior.
 - A verificação automática das bibliotecas passa a consultar também a base OSV. A do PyPI, usada até aqui, não tinha o aviso do `mako`.
 - O código passa a ser publicado no repositório público `nexotiva`, com análise estática pelo CodeQL e avaliação contínua pelo OpenSSF Scorecard.
 - O projeto recebeu o selo **passing** do [OpenSSF Best Practices](https://www.bestpractices.dev/projects/18466), mostrado no README.

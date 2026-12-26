@@ -115,6 +115,8 @@ def build():
         "-m",
         "PyInstaller",
         "--noconfirm",
+        # Compila do zero: sem isto, o PyInstaller reaproveita de build/ o código que julga inalterado pela data.
+        "--clean",
         "--onedir",
         "--windowed",
         "--name=Nexotiva",

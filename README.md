@@ -146,7 +146,7 @@ python -m venv .venv-build
 .\.venv-build\Scripts\python.exe scripts/build_exe.py
 ```
 
-Antes de chamar o PyInstaller, o `build_exe.py` confere se cada pacote instalado tem exatamente a versão do `requirements.lock`. Se algum faltar ou divergir, o build para e lista as diferenças.
+Antes de chamar o PyInstaller, o `build_exe.py` confere se cada pacote instalado tem exatamente a versão do `requirements.lock`. Se algum faltar ou divergir, o build para e lista as diferenças. O programa é sempre compilado do zero, sem aproveitar código de uma geração anterior.
 
 Com o mesmo interpretador que gerou o executável, empacote a distribuição em uma pasta nova.
 

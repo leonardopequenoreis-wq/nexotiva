@@ -65,6 +65,15 @@ def test_build_stops_before_pyinstaller_when_environment_differs(build_module, m
     assert stop.value.code == 1 and calls == []
 
 
+def test_documented_ways_to_build_never_reuse_old_code_nor_leave_the_lock():
+    spec = (ROOT / "COOPERA.spec").read_text(encoding="utf-8")
+    usage = [line for line in spec.splitlines() if "-m PyInstaller" in line]
+    assert usage and all("--clean" in line for line in usage)
+    guide = (ROOT / "docs" / "development.md").read_text(encoding="utf-8")
+    assert "pip install pyinstaller" not in guide
+    assert "-m pip install --require-hashes -r requirements.lock" in guide
+
+
 def test_readme_builds_from_the_lock_with_hashes():
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     section = readme[readme.index("## Empacotamento Windows"):]

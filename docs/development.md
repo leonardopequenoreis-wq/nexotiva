@@ -119,11 +119,12 @@ O conjunto de regras fica em `pyproject.toml`. Além do estilo, ele inclui regra
 Para gerar a distribuição autônoma que funciona sem requerer Python instalado na máquina final:
 
 ```powershell
-# Instalar PyInstaller (se ainda não instalado)
-pip install pyinstaller
+# Ambiente só para o build, com as versões travadas (o script recusa qualquer outro)
+python -m venv .venv-build
+.\.venv-build\Scripts\python.exe -m pip install --require-hashes -r requirements.lock
 
-# Executar script automatizado de build
-python scripts/build_exe.py
+# Gerar o executável, sempre do zero
+.\.venv-build\Scripts\python.exe scripts/build_exe.py
 ```
 
 O comando produzirá:
