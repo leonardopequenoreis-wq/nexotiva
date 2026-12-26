@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import re
 
-from tests.unit.test_ci_lock_docs_inc164 import _job, _locked_versions, _run_lines
+from tests.unit.test_ci_lock_docs_inc164 import ROOT, _job, _locked_versions, _run_lines
 
 JOB = "lint-sast-sca"
 
@@ -28,11 +28,20 @@ def _audit_commands() -> list[str]:
 
 def test_pip_audit_reads_the_hashed_lock_without_resolving():
     commands = _audit_commands()
-    assert len(commands) == 1, commands
-    command = commands[0]
-    assert re.search(r"--requirement requirements\.lock\s*$", command), command
-    for flag in ("--strict", "--disable-pip", "--require-hashes"):
-        assert flag in command, flag
+    # Duas bases: o mako 1.4.1 tinha um aviso na OSV e nenhum na do PyPI, e a CI ficava verde.
+    assert ["--vulnerability-service osv" in command for command in commands] == [False, True], commands
+    for command in commands:
+        assert re.search(r"--requirement requirements\.lock\s*$", command), command
+        for flag in ("--strict", "--disable-pip", "--require-hashes"):
+            assert flag in command, flag
+
+
+def test_declared_minimum_of_cryptography_has_no_known_vulnerability():
+    # Abaixo da 50.0.0 há avisos publicados. O mínimo vale para quem instala sem o lock, e é ele que o
+    # Scorecard avalia.
+    for name in ("pyproject.toml", "requirements.txt"):
+        minimum = re.search(r"cryptography>=(\d+)\.", (ROOT / name).read_text(encoding="utf-8"))
+        assert minimum is not None and int(minimum.group(1)) >= 50, name
 
 
 def test_pip_audit_no_longer_audits_the_pyproject_ranges():

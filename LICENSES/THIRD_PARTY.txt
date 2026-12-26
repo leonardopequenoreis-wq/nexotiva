@@ -30,7 +30,7 @@ COMPONENT SUMMARY
   - openpyxl 3.1.5 | MIT
   - et_xmlfile 2.0.0 | MIT
   - rfc8785 0.1.4 | Apache-2.0
-  - Mako 1.4.1 | MIT
+  - Mako 1.4.3 | MIT
   - MarkupSafe 3.0.3 | BSD-3-Clause
   - greenlet 3.5.6 | MIT AND PSF-2.0
   - typing_extensions 4.16.0 | PSF-2.0
@@ -1399,7 +1399,7 @@ Apache License
    END OF TERMS AND CONDITIONS
 
 --------------------------------------------------------------------------------
-Component: Mako 1.4.1
+Component: Mako 1.4.3
 License:   MIT
 Homepage:  https://www.makotemplates.org/
 --------------------------------------------------------------------------------
