@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import importlib.util
 import re
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -151,4 +152,5 @@ def test_readme_build_and_upgrade_instructions_match_the_product():
 def test_roadmap_marks_the_current_version():
     roadmap = (ROOT / "docs" / "roadmap.md").read_text(encoding="utf-8")
     assert "VERSÃO 0.1 — Fundação e Fluxos Centrais (Atual)" not in roadmap
-    assert re.search(r"^### \[x\] VERSÃO 0\.9\.1.*0\.9\.4.*\(Atual\)", roadmap, re.MULTILINE)
+    current = re.findall(r"^### \[x\] VERSÃO ([\d.]+) .*\(Atual\)$", roadmap, re.MULTILINE)
+    assert current == [tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]]
