@@ -20,6 +20,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import QDate, QThread
 from PySide6.QtWidgets import QApplication, QLabel, QMessageBox, QWidget
 
+import coopera
 from coopera.application import backup_workspace
 from coopera.application.books_check_service import BooksCheckDTO, BooksCheckItemDTO
 from coopera.application.bootstrap import build_application_services
@@ -224,7 +225,9 @@ def test_every_question_declares_a_safe_starting_answer():
 
 def test_program_and_package_declare_the_same_version():
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
-    assert project["version"] == config.version
+    assert project["version"] == config.version == coopera.__version__
+    notes = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    assert re.search(r"^## \[(\d[\d.]*)\]", notes, re.MULTILINE).group(1) == config.version
 
 
 def test_executable_carries_the_version_in_the_windows_properties(monkeypatch):
@@ -294,6 +297,14 @@ def test_upgrade_guide_covers_the_books_check_and_the_old_refusal():
         "a mais do que recebeu",
     ):
         assert words in guide and words in source, words
+    # Botões que o roteiro manda usar: dois tinham mudado de nome no programa e ficado velhos no texto.
+    screens = "".join(path.read_text(encoding="utf-8") for path in (ROOT / "src/coopera/presentation").rglob("*.py"))
+    for button in (
+        "Ativar Sincronização", "Mostrar ações avançadas", "Preparar adesão de estação", "Aderir com código",
+        "Informar a unidade do registro selecionado", "Conferir unidade do histórico", "Regularizar produto",
+        "Criar na Pasta Padrão", "Atestar saldo antigo", "Compensar estorno duplicado", "Tentar aplicar de novo",
+    ):
+        assert f"**{button}" in guide and button in screens, button
 
 
 def test_no_count_goes_to_the_screen_without_the_thousands_dot():

@@ -7,6 +7,7 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from coopera import __version__
 from coopera.utils.device import get_or_create_device_id
 from coopera.utils.private_storage import ensure_private_dir
 
@@ -109,7 +110,7 @@ class AppSettings:
     app_subtitle: str = "Gestão Cooperativa Inteligente"
     app_slogan: str = "Tecnologia que fortalece quem produz."
     historical_name: str = "COOPERA"
-    version: str = "0.9.4"
+    version: str = __version__
     schema_version: str = "024_sale_ledger_sync_metadata"
     author: str = "Leonardo Pequeno Reis"
     default_cooperative_name: str = "Minha Cooperativa"

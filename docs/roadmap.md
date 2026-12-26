@@ -122,12 +122,24 @@ Planejamento evolutivo para o desenvolvimento progressivo do software, garantind
 
 ---
 
-### [x] VERSÃO 0.9.1 a 0.9.4 — Recuperação, Alternativa B, Trilhas A+B+C e auditorias (Atual)
+### [x] VERSÃO 0.9.1 a 0.9.4 — Recuperação, Alternativa B, Trilhas A+B+C e auditorias
 * [x] Recebimento rastreável em custódia, recuperação coordenada entre estações e UX rural (pré-releases `v0.9.1-rec.*`).
 * [x] Alternativa B: títulos financeiros, contribuição livre, modalidades comerciais, custódia, reservas e entregas (`v0.9.3-altb.*`).
 * [x] Trilhas A+B+C: documentos, conciliação bancária, contratos e oferta, pontos de coleta, fixação de preço e qualidade (`v0.9.4-ondas.114`).
 * [x] Correções da auditoria independente de 09/12/2026 e da auditoria de segurança de 11/12/2026, esquema `020_cooperative_state_and_pairing_method` (tags `v0.9.4-seg.*`).
-* [ ] Nova rodada de auditoria independente sobre a versão corrigida.
+* [x] Novas rodadas de auditoria independente sobre a versão corrigida, tratadas na 0.10.0.
+
+---
+
+### [x] VERSÃO 0.10.0 — Correção de números, custódia e sincronização entre estações (Atual)
+Versão de testes, com o mesmo esquema da 0.9.4 (`024_sale_ledger_sync_metadata`). O detalhe está nas [notas de versão](../CHANGELOG.md).
+* [x] **Conferir Números**: o programa refaz as contas a partir dos registros gravados e aponta o que não fecha.
+* [x] Correção e anulação com motivo em produção, financeiro e custos; venda com entrega em partes, aceite e devolução.
+* [x] Limites de custódia, estoque, origem do produto, preço e datas, conferidos por operações aleatórias contra um livro independente.
+* [x] Sincronização entre três ou mais estações: repasse pela Sede, adesão de estação nova com a Sede em uso e preço fixado só na Sede.
+* [x] Cópia de segurança protegida por frase-senha e aviso quando a cópia não guarda os dados atuais.
+* [x] Auditorias independentes, exame duplo-cego e análise de QA de dezembro de 2026, com os achados tratados.
+* [ ] Teste em campo com pessoas de uma cooperativa, em computadores separados.
 
 ---
 
