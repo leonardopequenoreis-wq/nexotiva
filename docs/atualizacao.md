@@ -1,8 +1,17 @@
 # Roteiro de atualização de uma instalação existente
 
-Este roteiro serve para quem já usa uma versão anterior do Nexotiva (antigo COOPERA) e vai passar para a versão atual, que usa o esquema `024_sale_ledger_sync_metadata`. Siga as etapas na ordem e não pule nenhuma.
+Este roteiro serve para quem já usa uma versão anterior do Nexotiva (antigo COOPERA) e vai passar para a versão atual, que usa o esquema `024_sale_ledger_sync_metadata`. Siga as etapas do seu caso, na ordem.
 
 O roteiro foi ensaiado numa **cópia** de uma base real que estava no esquema `004_production_costs`. O ensaio está descrito no fim deste documento. O ensaio não substitui a sua conferência: compare sempre os números com os seus cadernos e documentos.
+
+## Qual caminho seguir
+
+| A base vem de | O que fazer |
+|---|---|
+| **0.9.4** (esquema `024_sale_ledger_sync_metadata`) | Etapas 1, 2 e 5. O esquema é o mesmo: a versão nova abre a base direto, sem `--migrate`, e as etapas 3 e 4 não se aplicam. Não pule **Conferir Números**, na etapa 5 |
+| Qualquer versão anterior | Todas as etapas, na ordem |
+
+Se não souber de qual versão a base vem, abra a versão nova depois da etapa 1. A janela **"Incompatibilidade de Esquema do Banco de Dados"** quer dizer que a base é mais antiga: siga todas as etapas.
 
 ## Antes de começar
 
@@ -15,7 +24,7 @@ O roteiro foi ensaiado numa **cópia** de uma base real que estava no esquema `0
 
 ## Etapa 1. Guardar uma cópia de segurança
 
-A versão nova **não abre** uma base antiga, então a cópia precisa ser feita **antes** de instalar a versão nova.
+A versão nova **não abre** uma base de esquema anterior, então a cópia precisa ser feita **antes** de instalar a versão nova.
 
 1. Feche o programa em todas as janelas. Confira no Gerenciador de Tarefas que não sobrou nenhum `Nexotiva.exe` ou `COOPERA.exe` aberto.
 2. Se a versão antiga tiver o menu **Cópias de Segurança**, use **Escolher Destino / Pendrive...** para gerar um arquivo `.coopera-backup`.
@@ -34,7 +43,7 @@ A versão nova **não abre** uma base antiga, então a cópia precisa ser feita 
 ## Etapa 2. Instalar e atualizar a base
 
 1. Instale ou descompacte a versão nova (`Nexotiva.exe`, que vem em `Nexotiva-Windows.zip`).
-2. Ao abrir a versão nova sobre uma base antiga, aparece a mensagem **"Incompatibilidade de Esquema do Banco de Dados"** e o programa fecha. Isso é esperado: ele não mexe na base sem ordem explícita.
+2. Se a base vem da 0.9.4, abra o programa normalmente e vá para a etapa 5. Numa base mais antiga, ao abrir a versão nova aparece a mensagem **"Incompatibilidade de Esquema do Banco de Dados"** e o programa fecha. Isso é esperado: ele não mexe na base sem ordem explícita.
    - A mensagem manda rodar `Nexotiva.exe --migrate`, que é o comando do passo seguinte.
 3. Com o programa fechado, abra o PowerShell na pasta onde está o `Nexotiva.exe` e rode:
 
@@ -79,7 +88,7 @@ Como conferir, entrando como administrador:
 5. Marque a caixa **"Conferi que os N registros de … estão na unidade escolhida"** e clique em **Regularizar produto**. Sem a caixa marcada, nada é gravado.
 6. Repita para cada produto da lista, até ela ficar vazia. Depois clique em **Fechar**: a tela de estoque se atualiza e o aviso de registros sem unidade some.
 
-Se um único registro tiver unidade diferente dos demais, selecione-o no histórico e use **Informar unidade de registro legado**. Detalhes em [receiving.md](receiving.md).
+Se um único registro tiver unidade diferente dos demais, selecione-o no histórico e use **Informar a unidade do registro selecionado**. Detalhes em [receiving.md](receiving.md).
 
 Não escolha uma unidade "porque parece certa". Se o documento não mostra a unidade, deixe o produto pendente e decida com quem lançou.
 
@@ -136,9 +145,9 @@ Decisão do responsável pelo produto em 7/12/2026: "Deixar como está". Não h�
 Se este computador vai trocar dados com outras estações:
 
 1. Faça uma **nova cópia de segurança**, agora pelo menu **Cópias de Segurança** da versão nova (**Criar na Pasta Padrão** ou **Escolher Destino / Pendrive...**).
-2. Abra o menu **Sincronização** e clique em **Ativar Sincronização v0.9**.
-3. Aparece a mensagem "Geração inicial v0.9 ativada com sucesso!" com o identificador da geração. Depois de fechá-la, confira que o painel mostra **Geração ativa** com um código, e não "Não ativada" nem "Recuperação necessária".
-4. Para incluir outra estação, use **Preparar adesão de estação** aqui e **Aderir com código** na outra. Veja [offline-first.md](offline-first.md).
+2. Abra o menu **Sincronização** e clique em **Ativar Sincronização**.
+3. Aparece a mensagem "Sincronização ativada nesta estação." Depois de fechá-la, confira que o painel mostra **Geração ativa** com um código, e não "Não ativada" nem "Recuperação necessária".
+4. Para incluir outra estação, clique em **Mostrar ações avançadas** e use **Preparar adesão de estação** aqui e **Aderir com código** na outra. Veja [offline-first.md](offline-first.md).
 
 Se o computador trabalha sozinho, não é preciso ativar a sincronização.
 

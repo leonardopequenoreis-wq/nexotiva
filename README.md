@@ -151,7 +151,7 @@ Antes de chamar o PyInstaller, o `build_exe.py` confere se cada pacote instalado
 Com o mesmo interpretador que gerou o executável, empacote a distribuição em uma pasta nova.
 
 ```powershell
-.\.venv-build\Scripts\python.exe scripts/package_release.py dist/release-0.9.4
+.\.venv-build\Scripts\python.exe scripts/package_release.py dist/release-0.10.0
 ```
 
 A pasta de saída inclui `Nexotiva-Windows.zip`, o inventário CycloneDX 1.6 do ambiente de build em `Nexotiva-build.cdx.json` e `SHA256SUMS.txt` para verificar os dois arquivos. O SBOM descreve os pacotes Python instalados no ambiente de build e contém o SHA-256 do executável empacotado.
