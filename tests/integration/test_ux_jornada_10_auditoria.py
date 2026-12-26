@@ -536,10 +536,10 @@ def test_j10_02_exportacao_nao_trunca_em_500_e_sugere_nome_com_periodo(db_sessio
             )
             view.btn_export_csv.click()
             assert not over_calls
-            assert warnings and "10000" in warnings[-1][1] and "restrinja" in warnings[-1][1].lower()
-            with pytest.raises(ValidationError, match="10000"):
+            assert warnings and "10.000" in warnings[-1][1] and "restrinja" in warnings[-1][1].lower()
+            with pytest.raises(ValidationError, match=r"10\.000"):
                 svc.export_audit_csv(file_path=tmp_path / "svc_over.csv")
-            with pytest.raises(ValidationError, match="10000"):
+            with pytest.raises(ValidationError, match=r"10\.000"):
                 svc.export_audit_xlsx(file_path=tmp_path / "svc_over.xlsx")
         finally:
             _cleanup_widget(view)
