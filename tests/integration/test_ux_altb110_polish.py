@@ -53,8 +53,8 @@ def test_ux111_all_four_qa_findings_fixed(db_session):
     SessionContext.set_current_user(admin)
     svcs = build_application_services()
 
-    # Achado 3: versão >= 0.9.3 (atualizada para 0.9.4 nas Trilhas A+B+C)
-    assert config.version == "0.9.4"
+    # Achado 3: versão 0.9.3 ou posterior (o número exato é cobrado em test_qa_findings_2026_12_25)
+    assert tuple(int(part) for part in config.version.split(".")) >= (0, 9, 3)
 
     member = svcs.member_service.create_member(MemberCreateDTO(name="Maria QA"))
     product = svcs.product_service.create_product(
