@@ -63,7 +63,7 @@ A versão nova **não abre** uma base de esquema anterior, então a cópia preci
 
 Abra o `Nexotiva.exe` normalmente.
 
-- **Base que veio de uma versão sem controle de acesso** (anterior à `005`): não há usuários, e aparece a tela **Configuração Inicial**. Preencha **Nome Completo do Responsável**, **Nome de Usuário (Login)** e **Senha de Acesso** (mínimo de 10 caracteres), confirme a senha e clique em **Criar Administrador e Iniciar**.
+- **Base que veio de uma versão sem controle de acesso** (anterior à `005`): não há usuários, e aparece a tela **Configuração Inicial**. Preencha **Nome da Cooperativa**, **Nome Completo do Responsável**, **Nome de Usuário (Login)** e **Senha de Acesso** (mínimo de 10 caracteres), confirme a senha e clique em **Criar Administrador e Iniciar**.
   - Anote a senha em lugar seguro. Não há recuperação de senha sem outro administrador.
 - **Base que já tinha usuários**: entre com um administrador que já existia.
 - Se aparecer **"Inconsistência Administrativa Crítica"**, a base tem usuários mas nenhum administrador ativo. Pare e peça suporte; não tente contornar.
@@ -191,6 +191,10 @@ Em seguida, numa terceira cópia, as etapas 2 a 6 foram feitas **pelas telas do 
 - sincronização ativada.
 
 Na base resultante: integridade ok, 0 registros sem unidade, uma geração ativa, as mesmas contagens de cooperados, produtos, vendas e lançamentos, e uma entrada de auditoria para o administrador, para cada um dos 11 registros conferidos e para a cópia de segurança.
+
+Em 25 de dezembro de 2026, o caminho foi repetido pelas telas do `Nexotiva.exe` da versão 0.10.0, com bases sintéticas:
+- uma base criada na 0.9.4 abriu direto, sem `--migrate`, com o mesmo conteúdo de antes, e **Conferir Números** apontou os erros antigos que ela trazia;
+- uma base no esquema `004_production_costs` passou para o `024_sale_ledger_sync_metadata` com `--migrate` e o número 0; depois das etapas 3 e 4, o saldo de cada produto ficou igual à soma das entradas antigas.
 
 **Limitações do ensaio:**
 - O executável não estava assinado e não foi testado em outro computador nem por outra conta do Windows.
