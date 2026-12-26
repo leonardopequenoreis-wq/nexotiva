@@ -9,7 +9,8 @@
 # Antes de usar, gere LICENSES/THIRD_PARTY.txt (scripts/generate_third_party_licenses.py). Como o
 # build_exe.py, este arquivo recusa ambiente fora do requirements.lock e apaga os __pycache__ de
 # migrations (A-N13, Inc 187). Uso:
-#     python -m PyInstaller --noconfirm COOPERA.spec
+#     python -m PyInstaller --noconfirm --clean COOPERA.spec
+# O --clean faz compilar do zero. Ele age antes de este arquivo rodar, por isso precisa vir no comando.
 import importlib.util
 import os
 import shutil

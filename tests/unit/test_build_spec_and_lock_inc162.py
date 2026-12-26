@@ -142,6 +142,9 @@ def _build_exe_command(monkeypatch) -> list[str]:
     sys.modules.pop("build_exe", None)
     import build_exe
 
+    # O comando não depende do que está instalado aqui: a conferência do ambiente tem testes próprios (inc170).
+    pins = dict(build_exe._PIN.findall((ROOT / build_exe.LOCK_FILE).read_text(encoding="utf-8")))
+    monkeypatch.setattr(build_exe, "_installed_version", pins.get)
     monkeypatch.setattr(build_exe, "generate_third_party_licenses", lambda path: Path(path))
     monkeypatch.setattr(build_exe.shutil, "rmtree", lambda *a, **k: None)
     commands: list[list[str]] = []
@@ -153,6 +156,11 @@ def _build_exe_command(monkeypatch) -> list[str]:
     build_exe.build()
     (cmd,) = commands
     return [str(part) for part in cmd]
+
+
+def test_build_always_compiles_from_scratch(monkeypatch):
+    # Achado de 26/12/2026: sem --clean, o PyInstaller pôs no executável o código compilado no dia anterior.
+    assert "--clean" in _build_exe_command(monkeypatch)
 
 
 def _rel(path: str) -> str:
