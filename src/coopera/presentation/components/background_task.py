@@ -76,7 +76,12 @@ def run_in_background(parent: QWidget, title: str, message: str, action: Callabl
     try:
         progress.show()
         worker.start()
-        waiting.exec()
+        if worker.isRunning() or worker.isFinished():
+            waiting.exec()
+        else:
+            # O sistema não criou a thread (falta de memória, por exemplo). "finished" nunca viria, e este
+            # aviso não tem botão de fechar: a tarefa roda aqui mesmo, com a janela parada até o fim.
+            worker.run()
     finally:
         worker.wait()
         progress.allow_close = True

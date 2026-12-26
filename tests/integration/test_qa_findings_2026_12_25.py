@@ -17,8 +17,8 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QDate
-from PySide6.QtWidgets import QApplication, QLabel, QMessageBox
+from PySide6.QtCore import QDate, QThread
+from PySide6.QtWidgets import QApplication, QLabel, QMessageBox, QWidget
 
 from coopera.application import backup_workspace
 from coopera.application.books_check_service import BooksCheckDTO, BooksCheckItemDTO
@@ -27,6 +27,7 @@ from coopera.application.session_context import SessionContext
 from coopera.config import config
 from coopera.domain.value_objects import UserRole
 from coopera.presentation.components import header as header_module
+from coopera.presentation.components.background_task import run_in_background
 from coopera.presentation.dialogs.books_check_dialog import BooksCheckDialog
 from coopera.presentation.main_window import MainWindow
 from coopera.presentation.views.audit_view import AuditLogView
@@ -109,6 +110,22 @@ def test_books_check_runs_outside_the_screen_thread(test_engine, admin, monkeypa
     view._check_books()
     assert threads and threads[0] is not threading.main_thread()
     assert len(shown) == 1
+
+
+def test_the_task_still_runs_when_the_system_cannot_start_a_thread(admin, monkeypatch):
+    """Sem isto a tela esperava para sempre, atrás de um aviso que não tem botão de fechar."""
+    monkeypatch.setattr(QThread, "start", lambda *_a: None)
+    parent = QWidget()
+    threads = []
+    result = run_in_background(parent, "Título", "Aguarde...", lambda: threads.append(threading.current_thread()) or 7)
+    assert result == 7 and threads == [threading.main_thread()]
+
+    def broken():
+        raise OSError("disco cheio")
+
+    with pytest.raises(OSError, match="disco cheio"):
+        run_in_background(parent, "Título", "Aguarde...", broken)
+    assert QApplication.overrideCursor() is None
 
 
 def test_books_check_failure_is_told_and_leaves_the_cursor_normal(test_engine, admin, monkeypatch):

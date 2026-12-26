@@ -47,6 +47,8 @@ WITHOUT_THE_WINDOW_CHECK = ("members / Editar", "production / + Registrar Colhei
 OWN_EFFECT = ("backup", "criar na pasta", "sair", "encerrar", "sincroniza")
 # Confirmar a restauração é um pedido de verdade: começa a tarefa em segundo plano.
 STARTS_WHEN_CONFIRMED = ("backup / Restaurar",)
+# Só lê: refaz as contas em segundo plano, e o serviço recusa quem não tem permissão.
+ONLY_READS = "audit / Conferir Números Conferir os números gravados: iniciou ReportWorker"
 
 
 @pytest.fixture
@@ -131,6 +133,8 @@ def test_no_button_writes_or_breaks_out_of_turn(w, answers, role, select_rows, r
     answers["dialog"] = result
     problems = _press_everything(window, answers, select_rows=select_rows)
     window.close()
+    assert problems.count(ONLY_READS) == 1
+    problems.remove(ONLY_READS)
     if result == QDialog.DialogCode.Accepted:
         assert any(p.startswith(STARTS_WHEN_CONFIRMED) and "iniciou RestoreWorker" in p for p in problems)
         problems = [p for p in problems if not p.startswith(WITHOUT_THE_WINDOW_CHECK + STARTS_WHEN_CONFIRMED)]
