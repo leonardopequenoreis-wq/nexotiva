@@ -72,6 +72,21 @@ def _local_day(moment: datetime) -> date:
     return (moment if moment.tzinfo else moment.replace(tzinfo=UTC)).astimezone().date()
 
 
+def _supply_key(product_id: str, unit: str | None) -> tuple[str, str]:
+    return product_id, (unit or "").strip().casefold()
+
+
+def _spelled_as(product: ProductModel | None, unit: str) -> str:
+    """A unidade escrita como no cadastro do produto, quando só mudam maiúsculas e espaços."""
+    default = (product.default_unit or "").strip() if product is not None else ""
+    return default if default and default.casefold() == unit.strip().casefold() else unit
+
+
+def _require_active(product: ProductModel) -> None:
+    if not product.is_active:
+        raise ValidationError(f"O produto '{product.name}' está inativo. Reative-o em Produtos.")
+
+
 class ContractSupplyService:
     """Gestão de contratos por comprador e compromissos de oferta dos cooperados."""
 
@@ -192,6 +207,8 @@ class ContractSupplyService:
                 buyer = s.get(BuyerModel, dto.buyer_id)
                 if buyer is None or buyer.deleted_at is not None:
                     raise EntityNotFoundError("Comprador não encontrado para o contrato.")
+                if not buyer.is_active:  # X-16 (27/12/2026): a venda dele seria recusada depois
+                    raise ValidationError(f"O comprador '{buyer.name}' está inativo. Reative-o em Vendas → Compradores.")
 
                 now = utc_now()
                 contract = CommercialContractModel(
@@ -219,6 +236,7 @@ class ContractSupplyService:
                     prod = s.get(ProductModel, it.product_id)
                     if prod is None or prod.deleted_at is not None:
                         raise EntityNotFoundError("Produto não encontrado para item do contrato.")
+                    _require_active(prod)
                     qty = parse_quantity(it.committed_quantity, exact=True)
                     if qty <= ZERO_QTY:
                         raise ValidationError("A quantidade contratada deve ser maior que zero.")
@@ -233,6 +251,7 @@ class ContractSupplyService:
                         raise ValidationError(
                             f"A unidade do contrato ({unit}) deve ser a do produto {prod.name} ({prod.default_unit})."
                         )
+                    unit = _spelled_as(prod, unit)
                     im = CommercialContractItemModel(
                         id=str(uuid4()),
                         created_at=now,
@@ -430,6 +449,9 @@ class ContractSupplyService:
                 prod = s.get(ProductModel, dto.product_id)
                 if prod is None or prod.deleted_at is not None:
                     raise EntityNotFoundError("Produto não encontrado.")
+                if not member.is_active:
+                    raise ValidationError(f"O cooperado '{member.name}' está inativo. Reative-o em Cooperados.")
+                _require_active(prod)
                 contract_title = None
                 if dto.contract_id:
                     c = s.get(CommercialContractModel, dto.contract_id)
@@ -449,7 +471,7 @@ class ContractSupplyService:
                     ) is None:
                         raise ValidationError(f"O produto '{prod.name}' não está neste contrato.")
 
-                unit = (dto.unit or prod.default_unit or "un.").strip()[:30]
+                unit = _spelled_as(prod, ((dto.unit or "").strip() or prod.default_unit or "un.")[:30])
                 now = utc_now()
                 row = MemberSupplyCommitmentModel(
                     id=str(uuid4()),
@@ -567,7 +589,15 @@ class ContractSupplyService:
             Permission.SALES_READ, Permission.PRODUCTION_READ, Permission.REPORT_VIEW
         )
         with self._create_session() as s:
+            # X-16 (27/12/2026): "KG" e "kg" são a mesma unidade; em chaves separadas, o estoque contava duas vezes.
             remaining: dict[tuple[str, str], Decimal] = {}
+            spelling: dict[tuple[str, str], str] = {}
+
+            def same_unit(product_id: str, unit: str) -> tuple[str, str]:
+                key = _supply_key(product_id, unit)
+                spelling.setdefault(key, unit)
+                return key
+
             c_items = s.execute(
                 select(CommercialContractItemModel)
                 .join(CommercialContractModel, CommercialContractModel.id == CommercialContractItemModel.contract_id)
@@ -579,9 +609,10 @@ class ContractSupplyService:
             ).scalars().all()
             for it in c_items:
                 missing = _qty(it.committed_quantity) - _qty(it.delivered_quantity) - on_the_way_for_contract_item(s, it.id)
-                key = (it.product_id, it.unit)
+                key = same_unit(it.product_id, it.unit)
                 remaining[key] = remaining.get(key, ZERO_QTY) + max(ZERO_QTY, missing)
-            for key, promised in promised_by_product(s, linked=False).items():
+            for (product_id, unit), promised in promised_by_product(s, linked=False).items():
+                key = same_unit(product_id, unit)
                 remaining[key] = remaining.get(key, ZERO_QTY) + promised
 
             receivings = s.execute(
@@ -596,13 +627,15 @@ class ContractSupplyService:
                 .order_by(ReceivingModel.occurred_on, ReceivingModel.created_at)
             ).scalars().all()
             planned = self._planned_still_to_come(s, receivings, start_date, end_date)
-            recent = {(r.product_id, r.unit) for r in receivings if start_date <= r.occurred_on <= end_date}
+            recent = {same_unit(r.product_id, r.unit) for r in receivings if start_date <= r.occurred_on <= end_date}
 
             result: list[ProductSupplyBalanceDTO] = []
-            for pid, unit in {*remaining, *planned, *recent}:
+            for key in {*remaining, *planned, *recent}:
+                pid, folded = key
                 p = s.get(ProductModel, pid)
-                rem = remaining.get((pid, unit), ZERO_QTY)
-                coming = planned.get((pid, unit), ZERO_QTY)
+                unit = _spelled_as(p, spelling.get(key, folded))
+                rem = remaining.get(key, ZERO_QTY)
+                coming = planned.get(key, ZERO_QTY)
                 try:
                     in_stock = self.inventory_repo.get_balance_by_product(pid, session=s, unit=unit)
                 except ValidationError:  # saída antiga sem unidade: o saldo não é conhecido
@@ -646,8 +679,8 @@ class ContractSupplyService:
             arrived = _qty(receiving.accepted_quantity)
             for row in rows:
                 if (
-                    (row.member_id, row.product_id, row.unit)
-                    == (receiving.member_id, receiving.product_id, receiving.unit)
+                    row.member_id == receiving.member_id
+                    and _supply_key(row.product_id, row.unit) == _supply_key(receiving.product_id, receiving.unit)
                     and registered[row.id] <= receiving.occurred_on
                     and row.expected_date >= receiving.occurred_on - timedelta(days=LATE_SUPPLY_DAYS)
                 ):
@@ -657,6 +690,6 @@ class ContractSupplyService:
         planned: dict[tuple[str, str], Decimal] = {}
         for row in rows:
             if start_date <= row.expected_date <= end_date:
-                key = (row.product_id, row.unit)
+                key = _supply_key(row.product_id, row.unit)
                 planned[key] = planned.get(key, ZERO_QTY) + left[row.id]
         return planned

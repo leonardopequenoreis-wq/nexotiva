@@ -413,7 +413,10 @@ class LogisticsService:
                 product_id, unit, occurred_on = row.product_id, row.unit, collected_on(row)
 
         if linked_id is None:
-            origin = self.receiving_service.create_origin(member_id, f"Ponto de coleta: {point_name}")
+            # X-15 (27/12/2026): a origem cabe em 150 letras, e o nome do ponto pode ter 140. Sem o começo ele cabe
+            # inteiro; cortar o nome juntaria dois pontos parecidos na mesma origem.
+            labelled = f"Ponto de coleta: {point_name}"
+            origin = self.receiving_service.create_origin(member_id, labelled if len(labelled) <= 150 else point_name)
             self.receiving_service.submit_proposal(
                 ReceivingProposalDTO(
                     command_id=command_id,

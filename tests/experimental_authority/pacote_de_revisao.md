@@ -25,4 +25,4 @@ A preparação cria uma sessão nova e a saída permanece vazia. A conferência 
 - Após aprovação da execução, começar por P0 em convidado novo, depois das etapas 01, 02 e 06. Manter um caso por sessão. P1 e P2 dependem de erro 1314 no caso anterior e revisão explícita. A retirada para demonstrar minimalidade (P3) ainda não está automatizada. A entrega entre contas, acesso às pastas como conta padrão, aberturas reais por observadores, pai e reversão LSA exigem confirmação física. O pacote de revisão segue sem comando automático de logon.
 - A classificação desta entrega depende de verificações no Host. A criação suspensa, a separação de identidades, a contenção real e a reversão da política exigem a rodada física descrita no plano.
 
-[Plano do ensaio](superpowers/plans/2026-11-21-ensaio-criacao-autoridade-b01r.md).
+[Plano do ensaio](plano_do_ensaio.md).

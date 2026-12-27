@@ -177,6 +177,11 @@ class ProductRepository(BaseRepository):
                 return self._to_domain(m)
         return None
 
+    def get_by_code(self, code: str) -> Product | None:
+        """Produto com este código, como o banco compara; inclui o excluído, que continua ocupando o código."""
+        model = self.session.execute(select(ProductModel).where(ProductModel.code == code)).scalar_one_or_none()
+        return self._to_domain(model) if model else None
+
     def has_operational_history(self, product_id: str, session: Session | None = None) -> bool:
         """Indica se algum registro já usa o produto e, com ele, a unidade.
 

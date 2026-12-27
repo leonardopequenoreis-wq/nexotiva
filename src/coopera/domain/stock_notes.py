@@ -30,7 +30,9 @@ REJECTION_NOTE = "Retorno ao estoque de quantidade recusada na entrega"
 # 25/12/2026: a perda de uma recusa não gera movimento e não chega às outras estações. Por isso cada movimento
 # de entrega, devolução ou recusa termina com o que já se perdeu na venda. É um total que só cresce: chegando
 # fora de ordem, vale o maior. O texto que a pessoa digita fica antes, entre parênteses.
-_LOST = re.compile(r"(?:\)|^[^()]*) · perdido na venda até aqui: (\d+,\d{3}) \S+(?:, e (\d+,\d{3}) \S+ em outra estação)?$")
+# X-12 (27/12/2026): a unidade é a do próprio movimento. Pode ter espaço, como "saca 50 kg"; aceitar qualquer texto no
+# lugar dela deixaria o documento digitado passar por perda.
+_LOST = r"(?:\)|^[^()]*) · perdido na venda até aqui: (\d+,\d{{3}}){unit}(?:, e (\d+,\d{{3}}){unit} em outra estação)?\s*\Z"
 
 
 def release_note(document: str, owner: str, owner_id: str) -> str:
@@ -63,8 +65,9 @@ def lost_note(here: Decimal, elsewhere: Decimal, unit: str) -> str:
     return f" · perdido na venda até aqui: {here:.3f} {unit}".replace(".", ",") + there.replace(".", ",")
 
 
-def lost_in(notes: str) -> tuple[Decimal, Decimal]:
-    """O que ``lost_note`` escreveu; zero quando não há nada."""
-    found = _LOST.search(notes)
+def lost_in(notes: str, unit: str | None) -> tuple[Decimal, Decimal]:
+    """O que ``lost_note`` escreveu na unidade ``unit``, a do movimento; zero quando não há nada."""
+    written = re.escape((unit or "").strip().replace(".", ","))
+    found = re.search(_LOST.format(unit=rf"\s*{written}"), notes, re.IGNORECASE)
     here, elsewhere = found.groups() if found else (None, None)
     return Decimal((here or "0,000").replace(",", ".")), Decimal((elsewhere or "0,000").replace(",", "."))

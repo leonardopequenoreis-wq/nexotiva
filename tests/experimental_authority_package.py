@@ -16,8 +16,8 @@ from tests.synthetic_appcontainer_controller import stage_host_confined_bootstra
 
 CONFIG = "b01r_sandbox.wsb"
 MANIFEST = "authority-review-manifest.json"
-PLAN = "docs/superpowers/plans/2026-11-21-ensaio-criacao-autoridade-b01r.md"
-GUIDE = "docs/pacote_revisao_autoridade_b01r.md"
+PLAN = "tests/experimental_authority/plano_do_ensaio.md"
+GUIDE = "tests/experimental_authority/pacote_de_revisao.md"
 MODE = "review_only"
 
 

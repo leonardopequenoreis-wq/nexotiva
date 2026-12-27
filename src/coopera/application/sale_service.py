@@ -246,6 +246,8 @@ class SaleService:
 
         if dto.payment_status == PaymentStatus.PARTIALLY_PAID:
             raise ValidationError("Crie a venda aguardando pagamento e registre o valor da primeira parcela.")
+        if dto.payment_status not in (PaymentStatus.PENDING, PaymentStatus.PAID):
+            raise ValidationError("Uma venda nova só pode estar aguardando pagamento ou paga integralmente.")
         if not dto.items or len(dto.items) == 0:
             raise ValidationError("A venda deve conter pelo menos um item.")
 

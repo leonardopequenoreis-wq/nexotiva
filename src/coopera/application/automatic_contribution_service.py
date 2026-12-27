@@ -104,6 +104,11 @@ SOLD_AT_ONCE = (
     "com \"Entregar depois, em partes\" marcado."
 )
 
+NO_PRICE = (
+    "Este item foi vendido por R$ 0,00, e a contribuição é um percentual do preço. Se foi doação, entregue sem informar "
+    "a origem. Se faltou o preço, cancele a venda e registre de novo com o valor certo."
+)
+
 
 def _q3(value) -> Decimal:
     return Decimal(str(value)).quantize(Decimal("0.001"))
@@ -343,7 +348,8 @@ def assess_sale_delivery_acceptance(
             operation_id=delivery_id,
             member_id=origin.member_id,
             operation_date=delivery_date,
-            base_amount=_base(share, unit_price),
+            # Preço zero numa venda é o preço dela, e não um preço por confirmar: a contribuição é de R$ 0,00.
+            base_amount=_base(share, unit_price) or ZERO,
             notes=f"Entrega aceita: {_kilos(share)} {origin.unit} com origem identificada.",
         )
 
@@ -452,6 +458,9 @@ class AutomaticContributionService:
                 sale = s.get(SaleModel, item.sale_id)
                 if sale is None or sale.deleted_at is not None or sale.status == SaleStatus.CANCELLED.value:
                     raise ValidationError("Não é possível registrar origem em venda cancelada.")
+                if item.unit_price <= ZERO:
+                    # X-18 (27/12/2026): a contribuição ficava "Pendente de preço", e a venda não tem como receber outro.
+                    raise ValidationError(NO_PRICE)
                 member = s.get(MemberModel, member_id)
                 if member is None or member.deleted_at is not None:
                     raise EntityNotFoundError("Cooperado não encontrado.")
@@ -720,7 +729,7 @@ class AutomaticContributionService:
             if state != ContributionPolicyState.CONFIGURED_RATE or policy is None:
                 return None
             auth = CustodyAuthorizationModel
-            wanted = {item.product_id for item in dto.items}
+            wanted = {item.product_id for item in dto.items if parse_decimal(item.unit_price) > ZERO}
             owners = s.execute(select(auth.product_id, auth.member_id).distinct().where(
                 auth.product_id.in_(wanted), auth.status == CustodyAuthorizationStatus.ACTIVE.value,
                 auth.deleted_at.is_(None), auth.authorization_date <= sold_on,
@@ -743,6 +752,8 @@ class AutomaticContributionService:
                 return None
             state, policy = resolve_policy_in_session(s, CommercialModality.COOP_LED, delivery_date)
             ordered = _q3(item.quantity)
+            if item.unit_price <= ZERO:  # sobre R$ 0,00 não há contribuição a perder
+                return None
             missing = ordered - sum((_q3(o.quantity) for o in _origins(s, item.id)), ZERO_QTY)
             if state != ContributionPolicyState.CONFIGURED_RATE or policy is None or missing <= ZERO_QTY:
                 return None

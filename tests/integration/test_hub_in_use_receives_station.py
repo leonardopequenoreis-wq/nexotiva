@@ -435,12 +435,12 @@ def test_the_form_asks_the_manager_why(network, monkeypatch):
 @pytest.mark.parametrize("text", ["Entrega em partes da venda 1234abcd (NF 1)", "Retorno da recusa 1234abcd"])
 def test_the_written_loss_goes_and_comes_back(text, here, elsewhere):
     here, elsewhere = Decimal(here), Decimal(elsewhere)
-    assert lost_in(text + lost_note(here, elsewhere, "kg")) == (here, elsewhere)
+    assert lost_in(text + lost_note(here, elsewhere, "kg"), "kg") == (here, elsewhere)
 
 
 @pytest.mark.parametrize("typed", ["", " · perdido na venda até aqui: 9,000 kg", "NF · perdido na venda até aqui: 9,000 kg"])
 def test_what_a_person_types_is_not_a_written_loss(typed):
-    assert lost_in(f"Entrega em partes da venda 1234abcd ({typed})") == (0, 0)
+    assert lost_in(f"Entrega em partes da venda 1234abcd ({typed})", "kg") == (0, 0)
 
 
 def test_a_return_made_there_is_not_made_again(network):

@@ -584,6 +584,12 @@ class BooksCheckService:
             ):
                 problems.append(f"{name}: consta como paga, mas o título dela não foi baixado.")
             if row.status == ContributionAssessmentStatus.PENDING_PRICE.value:
+                if row.operation_type == "SaleDelivery":  # X-18: gravada por versão anterior
+                    problems.append(
+                        f"{name}: está pendente de preço, mas a venda foi de R$ 0,00 e não recebe outro. Em Vendas → "
+                        "Entregas, use Desfazer Aceite, do mais recente para o mais antigo. Se foi doação, registre o "
+                        "aceite de novo. Se faltou o preço, cancele a venda e registre outra com o valor certo."
+                    )
                 continue
             delivery, direct = deliveries.get(row.operation_id), mediated.get(row.operation_id)
             if row.operation_type == "SaleDelivery" and delivery is not None:

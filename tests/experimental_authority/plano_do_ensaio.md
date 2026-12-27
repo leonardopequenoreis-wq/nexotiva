@@ -2,7 +2,7 @@
 
 **Objetivo.** Medir se uma conta descartável e distinta do lançador consegue criar o filho AppContainer suspenso, preservar os handles no controlador e conter o filho até o término. O ensaio termina com o filho suspenso encerrado. A entrada operacional permanece bloqueada.
 
-**Base.** A etapa 07 retornou erro 2 com AppContainer e o controle sem AppContainer retornou 1314. A consulta ao perfil variou conforme a identidade da thread. A causa do erro 2 e o conjunto mínimo de direitos continuam hipóteses. [Diagnóstico consolidado](../../diagnostico_criacao_controlador_b01r.md).
+**Base.** A etapa 07 retornou erro 2 com AppContainer e o controle sem AppContainer retornou 1314. A consulta ao perfil variou conforme a identidade da thread. A causa do erro 2 e o conjunto mínimo de direitos continuam hipóteses.
 
 ## Ambiente e identidades
 

@@ -668,11 +668,13 @@ def test_codex_fsr12_fsr13_fsr14_pdf_internal_path_pseudonym_salt_and_doc_hygien
     assert p1.get_anonymous_member_id("member-1") == p1.get_anonymous_member_id("member-1")
     assert p1.get_anonymous_member_id("member-1") != p2.get_anonymous_member_id("member-1")
 
-    # FSR-14: documentação pública sem referência residual a documentos acadêmicos ou seed_pilot
-    repo_root = Path(__file__).resolve().parents[2]
-    doc_text = (repo_root / "docs" / "plano_provisionamento_controlador_b01r.md").read_text(encoding="utf-8")
-    assert "documentos acadêmicos" not in doc_text
-    assert "seed_pilot.py" not in doc_text
+    # FSR-14: documentação pública sem referência residual a documentos acadêmicos ou seed_pilot. Desde 27/12/2026
+    # (X-19) vale para todos os documentos; o plano que motivou esta conferência saiu do repositório.
+    docs = sorted((Path(__file__).resolve().parents[2] / "docs").rglob("*.md"))
+    assert docs
+    for doc in docs:
+        text = doc.read_text(encoding="utf-8")
+        assert "documentos acadêmicos" not in text and "seed_pilot.py" not in text, doc.name
 
 
 # ---------------------------------------------------------------------------

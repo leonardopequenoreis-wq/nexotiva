@@ -63,7 +63,7 @@ def moved_elsewhere(session: Session) -> dict[tuple[str, str], MovedElsewhere]:
         select(
             InventoryMovementModel.reference_type, InventoryMovementModel.reference_id,
             InventoryMovementModel.product_id, InventoryMovementModel.quantity, InventoryMovementModel.notes,
-            InventoryMovementModel.device_id,
+            InventoryMovementModel.device_id, InventoryMovementModel.unit,
         ).where(
             InventoryMovementModel.deleted_at.is_(None),
             InventoryMovementModel.reference_type.in_(("SALE_DELIVERY", "SALE_RETURN", "SALE_REJECTION")),
@@ -77,7 +77,7 @@ def moved_elsewhere(session: Session) -> dict[tuple[str, str], MovedElsewhere]:
 
     def add(found: MovedElsewhere, row, quantity: Decimal) -> None:
         found.moved += quantity
-        lost, informed = lost_in(row.notes or "")
+        lost, informed = lost_in(row.notes or "", row.unit)
         found.stations[row.device_id] = max(found.stations.get(row.device_id, ZERO_QTY), lost)
         if informed:
             found.informed[row.device_id] = max(found.informed.get(row.device_id, ZERO_QTY), informed)
@@ -115,8 +115,11 @@ def _add_what_was_written_here(session: Session, out: dict[tuple[str, str], Move
         lost[sale[:8], product] += quantity
     for key, found in out.items():
         found.lost_here = lost[key]
-    for sale, product, notes in session.execute(
-        select(SaleDeliveryModel.sale_id, SaleDeliveryModel.product_id, InventoryMovementModel.notes)
+    for sale, product, notes, unit in session.execute(
+        select(
+            SaleDeliveryModel.sale_id, SaleDeliveryModel.product_id, InventoryMovementModel.notes,
+            InventoryMovementModel.unit,
+        )
         .join(SaleDeliveryModel, SaleDeliveryModel.id == InventoryMovementModel.reference_id)
         .where(
             InventoryMovementModel.reference_type == "SALE_DELIVERY", InventoryMovementModel.deleted_at.is_(None),
@@ -125,7 +128,7 @@ def _add_what_was_written_here(session: Session, out: dict[tuple[str, str], Move
     ):
         found = out.get((sale[:8], product))
         if found is not None:
-            found.informed_here = max(found.informed_here, lost_in(notes)[1])
+            found.informed_here = max(found.informed_here, lost_in(notes, unit)[1])
 
 
 def moved_by_other_stations(session: Session, sale_id: str) -> dict[str, MovedElsewhere]:

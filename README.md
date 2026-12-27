@@ -47,7 +47,7 @@ Quando houver conexão, a ideia é que o cooperado possa enviar um arquivo cript
 - **Sistema Operacional:** Windows 10 ou Windows 11 (64-bit) *(núcleo de aplicação compatível com Python 3.11+ multiplataforma)*
 - **Python:** 3.11 ou superior (64-bit)
 - **Memória RAM:** 2 GB mínimo (4 GB recomendado)
-- **Armazenamento:** 150 MB livres para aplicação e base local
+- **Armazenamento:** 500 MB livres. O programa do Windows ocupa cerca de 85 MB; o restante é para a base, os relatórios e as cópias de segurança
 
 ---
 
