@@ -25,9 +25,9 @@ from coopera.application.dtos import (
     BankStatementEntryDTO,
     BankStatementImportResultDTO,
 )
+from coopera.application.private_cash import hidden_private_title_ids, private_cash_labels
 from coopera.application.session_context import SessionContext
 from coopera.application.sync.local_mutation_coordinator import LocalSyncMutationCoordinator
-from coopera.application.title_service import hidden_private_title_ids, private_cash_labels
 
 # R5-07: a interpretação do texto do extrato está no domínio (só biblioteca padrão), para o
 # alvo de fuzzing rodar sem o resto da aplicação. Os nomes continuam disponíveis aqui.

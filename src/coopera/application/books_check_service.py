@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 from coopera.application.deliveries_elsewhere import moved_elsewhere
 from coopera.application.fixation_rules import released_and_priced
 from coopera.application.numeric_integrity import scan_inexact_numeric_values
+from coopera.application.private_cash import private_title_ids
 from coopera.application.receiving_service import ReceivingService
 from coopera.application.session_context import SessionContext
 from coopera.domain.receiving import ReceivingStatus
@@ -215,6 +216,7 @@ class BooksCheckService:
     def _title_cash(self, session: Session) -> BooksCheckItemDTO:
         titles = {title.id: title for title in session.execute(select(FinancialTitleModel)).scalars()}
         kinds = {key: title.title_type for key, title in titles.items()}
+        private = private_title_ids(session)
         owners = {tx.id: tx.member_id for tx in _alive(session, FinancialTransactionModel)}
         rows, swapped = [], []
         for row in _alive(session, FinancialTitleSettlementModel):
@@ -225,7 +227,15 @@ class BooksCheckService:
             rows.append((name, row.financial_transaction_id, row.amount, kind.value))
             title, cash = titles.get(row.title_id), row.financial_transaction_id
             # Título sem cooperado (frete, por exemplo) pode ter o lançamento ligado a alguém à mão.
-            if title is not None and title.member_id and cash in owners and owners[cash] != title.member_id:
+            if title is None or not title.member_id or cash not in owners or owners[cash] == title.member_id:
+                continue
+            if row.title_id in private:  # X-05: o caixa da venda particular não leva o cooperado
+                if owners[cash]:
+                    swapped.append(
+                        f"{name}: {format_currency(row.amount)} de uma venda particular está no caixa em nome de "
+                        "outro cooperado. Tire o nome em Vincular Cooperado, no Financeiro."
+                    )
+            else:
                 whose = "em nome de outro cooperado" if owners[cash] else "sem cooperado"
                 swapped.append(
                     f"{name}: {format_currency(row.amount)} no caixa {whose}, e o título \"{title.description}\" tem "

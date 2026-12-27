@@ -30,14 +30,11 @@ from coopera.application.dtos import (
     MemberOpenMattersDTO,
 )
 from coopera.application.price_fixation_service import PriceFixationService
+from coopera.application.private_cash import hidden_private_title_ids, private_title_ids
 from coopera.application.receiving_service import ReceivingService
 from coopera.application.session_context import SessionContext
 from coopera.application.sync.principal_station import principal_station_name
-from coopera.application.title_service import (
-    TitleService,
-    hidden_private_title_ids,
-    private_title_ids,
-)
+from coopera.application.title_service import TitleService
 from coopera.domain.entities import ensure_utc
 from coopera.domain.exceptions import EntityNotFoundError
 from coopera.domain.receiving import ReceivingStatus

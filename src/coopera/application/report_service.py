@@ -22,10 +22,10 @@ from coopera.application.export_service import ExportService, validate_safe_expo
 from coopera.application.member_account_service import MemberAccountService
 from coopera.application.member_privacy import one_cpf_check, visible_cpf
 from coopera.application.ports.pdf_renderer import KEEP_TOGETHER_HTML, PdfRendererProtocol
+from coopera.application.private_cash import contributions_in_doubt, show_private_cash
 from coopera.application.pseudonymization_service import PseudonymizationService, community_key
 from coopera.application.receiving_service import ReceivingService
 from coopera.application.session_context import SessionContext
-from coopera.application.title_service import mask_private_cash
 from coopera.config import config
 from coopera.domain.calculations import _cents_to_decimal, validate_exact_cent_amount
 from coopera.domain.exceptions import ValidationError
@@ -312,7 +312,7 @@ class ReportService:
     ) -> Path:
         """Gera relatório de prestação de contas financeiras com entradas, saídas e saldo."""
         SessionContext.require_permission(Permission.REPORT_VIEW)
-        transactions = mask_private_cash(  # C-03 (Inc 180)
+        transactions = show_private_cash(  # C-03 (Inc 180)
             self._finance_repo.session,
             self._finance_repo.list_transactions(start_date=start_date, end_date=end_date),
         )
@@ -904,13 +904,15 @@ class ReportService:
 
         # C-03 (Inc 180): o extrato sai sem particulares (como as seções de títulos, C-01); o caixa das
         # baixas particulares fica sem cooperado e sai da lista dele para todos os perfis.
-        all_txs = mask_private_cash(
+        all_txs = show_private_cash(
             self._finance_repo.session,
             self._finance_repo.list_transactions(start_date=start_date, end_date=end_date),
             hide_all=True,
         )
         member_txs = [t for t in all_txs if t.member_id == member.id]
-        unlinked_count = sum(1 for t in all_txs if t.member_id is None)
+        in_doubt = contributions_in_doubt(self._finance_repo.session)
+        doubt_count = sum(1 for t in all_txs if t.id in in_doubt)
+        unlinked_count = sum(1 for t in all_txs if t.member_id is None) - doubt_count
         member_cash = self._finance_repo.summarize(member_txs)
         total_outflows, total_inflows = member_cash.expenses, member_cash.income
         refund_ids = self._finance_repo.reversal_ids()
@@ -1045,6 +1047,14 @@ class ReportService:
             unlinked_note_html = f"""
             <div style="margin-top: 10px; padding: 8px 10px; background-color: #F8FAFC; border-left: 3px solid #64748B; font-family: sans-serif; font-size: 8.5pt; color: #334155;">
                 <b>Nota sobre lançamentos sem vínculo:</b> {verb} {format_count(unlinked_count)} {tx_noun} no período sem cooperado vinculado (movimentos próprios da cooperativa ou lançamentos sem vínculo). Caso algum repasse ou entrada deste cooperado não conste acima, vincule-o na tela Financeiro e emita o extrato novamente.
+            </div>
+            """
+
+        if doubt_count:
+            # X-05: a conta é de todos os cooperados; dizer que é deste revelaria uma venda particular.
+            unlinked_note_html += f"""
+            <div style="margin-top: 10px; padding: 8px 10px; background-color: #FEF3C7; border-left: 3px solid #B45309; font-family: sans-serif; font-size: 8.5pt; color: #334155;">
+                <b>Contribuições de outra estação fora deste extrato:</b> no período, {format_count(doubt_count)} {plural(doubt_count, "lançamento", "lançamentos")}, somando todos os cooperados. {plural(doubt_count, "Veio", "Vieram")} de uma versão anterior do programa, que não dizia se a venda era particular. Atualize a outra estação, importe um pacote dela e emita o extrato novamente.
             </div>
             """
 
@@ -1333,7 +1343,7 @@ class ReportService:
         SessionContext.require_permission(Permission.FINANCE_READ)
         path = self._validate_safe_output_path(output_path)
 
-        txs = mask_private_cash(  # C-03 (Inc 180)
+        txs = show_private_cash(  # C-03 (Inc 180)
             self._finance_repo.session,
             self._finance_repo.list_transactions(start_date=start_date, end_date=end_date),
         )

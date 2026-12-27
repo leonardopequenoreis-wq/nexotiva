@@ -31,6 +31,7 @@ from coopera.application.dtos import (
     FinancialTitleCreateDTO,
     FinancialTitleSettlementCreateDTO,
 )
+from coopera.application.private_cash import CONTRIBUTION_TITLE_PREFIX
 from coopera.application.session_context import SessionContext
 from coopera.application.sync.local_mutation_coordinator import LocalSyncMutationCoordinator
 from coopera.application.title_service import RETENTION_REASON_PREFIX, TitleService
@@ -545,7 +546,7 @@ class ContributionService:
                             origin_type=TitleOriginType.CONTRIBUTION,
                             origin_id=row.id,
                             member_id=row.member_id,
-                            description=f"Contribuição operacional ({rate_label}) — {row.policy_name or 'Política'}",
+                            description=f"{CONTRIBUTION_TITLE_PREFIX}{rate_label}) — {row.policy_name or 'Política'}",
                             notes=row.reference_document,
                         ),
                         session=s,

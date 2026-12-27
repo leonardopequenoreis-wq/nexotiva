@@ -12,8 +12,8 @@ from pathlib import Path
 from coopera.application.dtos import cash_type_label
 from coopera.application.export_service import ExportService
 from coopera.application.management_types import ManagementReport, MonthPoint, RankedValue
+from coopera.application.private_cash import private_cash_labels
 from coopera.application.session_context import SessionContext
-from coopera.application.title_service import private_cash_labels
 from coopera.domain.calculations import summarize_cash
 from coopera.domain.exceptions import ValidationError
 from coopera.domain.value_objects import Permission
@@ -62,7 +62,7 @@ class ManagementService:
             repository = ManagementRepository(session=session)
             repository.begin_snapshot()
             ledger = repository.ledger(previous_start, end)
-            labels = private_cash_labels(session)  # C-03 (Inc 180)
+            labels = private_cash_labels(session, listed=[r.description for r in ledger])  # C-03 (Inc 180)
             refund_ids = reversal_transaction_ids(session)
             ledger = [
                 replace(r, description=labels.get(r.id, r.description), is_refund=r.id in refund_ids) for r in ledger

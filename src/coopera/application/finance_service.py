@@ -22,13 +22,18 @@ from coopera.application.dtos import (
     TransactionDTO,
 )
 from coopera.application.member_privacy import one_cpf_check, visible_cpf
+from coopera.application.private_cash import private_cash_details, show_private_cash
 from coopera.application.session_context import SessionContext
-from coopera.application.title_service import mask_private_cash, private_cash_labels
 from coopera.application.writing_turn import refuse_if_changed, writing_turn
 from coopera.domain.entities import FinancialCategory, FinancialTransaction
 from coopera.domain.exceptions import EntityNotFoundError, ValidationError
 from coopera.domain.money_dates import check_money_date
-from coopera.domain.value_objects import AuditAction, Permission, TransactionType
+from coopera.domain.value_objects import (
+    AuditAction,
+    CommercialModality,
+    Permission,
+    TransactionType,
+)
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
 from coopera.infrastructure.repositories.finance_repo import FinanceRepository
 from coopera.infrastructure.repositories.member_repo import MemberRepository
@@ -317,14 +322,20 @@ class FinanceService:
             refuse_if_changed(expected_version, tx.version if tx else None)
             if not tx:
                 raise EntityNotFoundError(f"Lançamento financeiro com ID {tx_id} não encontrado.")
-            if tx.id in private_cash_labels(self.finance_repo.session):
-                # C-03 (Inc 180): o cooperado deste lançamento é reservado para este perfil.
-                raise ValidationError(
-                    "O detalhe deste lançamento é reservado. Só quem pode ver as vendas particulares "
-                    "altera o cooperado vinculado a ele."
-                )
-
             normalized_member_id = (member_id or "").strip() or None
+            private = tx.id in private_cash_details(session)
+            if private:
+                if not SessionContext.has_permission(Permission.PRIVATE_MEMBER_READ):
+                    # C-03 (Inc 180): o cooperado deste lançamento é reservado para este perfil.
+                    raise ValidationError(
+                        "O detalhe deste lançamento é reservado. Só quem pode ver as vendas particulares "
+                        "altera o cooperado vinculado a ele."
+                    )
+                if normalized_member_id is not None:  # X-05: o lançamento vai para as outras estações
+                    raise ValidationError(
+                        "Este lançamento é de uma venda particular. O cooperado fica só no título, nesta estação, e "
+                        "não é gravado no caixa, que vai para os outros computadores."
+                    )
             if normalized_member_id == tx.member_id:
                 return self._to_dto(tx)
             known, title_member_id = self.finance_repo.title_member_of_transaction(tx.id)
@@ -334,7 +345,7 @@ class FinanceService:
                     "Pela descrição, este lançamento veio da baixa de um título que não está nesta estação. Corrija na "
                     "estação que fez a baixa."
                 )
-            if title_member_id is not None and not restoring:
+            if title_member_id is not None and not restoring and not private:
                 # R22 (23/12/2026): o pagamento passava para outra pessoa, e o título continuava no nome certo.
                 raise ValidationError(
                     "Este lançamento veio da baixa de um título, e o cooperado é o do título. Se o título saiu no nome "
@@ -364,6 +375,7 @@ class FinanceService:
                     "previous_member_id": previous_member_id,
                     "new_member_id": saved.member_id,
                     "description": saved.description,
+                    **({"modality": CommercialModality.PRIVATE_MEMBER.value} if private else {}),
                 },
                 session=session,
             )
@@ -389,13 +401,13 @@ class FinanceService:
             tx_type=tx_type,
             category_id=category_id,
         )
-        return self._to_dtos_batch(mask_private_cash(self.finance_repo.session, txs))
+        return self._to_dtos_batch(show_private_cash(self.finance_repo.session, txs))
 
     def list_recent_transactions(self, limit: int = 5) -> list[TransactionDTO]:
         """Lista apenas as transações mais recentes via LIMIT no SQL."""
         SessionContext.require_permission(Permission.FINANCE_READ)
         txs = self.finance_repo.get_recent_transactions(limit=limit)
-        return self._to_dtos_batch(mask_private_cash(self.finance_repo.session, txs))
+        return self._to_dtos_batch(show_private_cash(self.finance_repo.session, txs))
 
     def get_period_summary(self, start_date: date, end_date: date) -> PeriodSummaryDTO:
         """Receitas, despesas, estornos e saldo líquido do período (fórmula em ``CashTotals``)."""
