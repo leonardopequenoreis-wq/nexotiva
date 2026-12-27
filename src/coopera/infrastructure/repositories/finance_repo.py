@@ -81,7 +81,12 @@ def reversal_transaction_ids(session: Session) -> frozenset[str]:
 
 
 SETTLEMENT_PREFIX, SETTLEMENT_REVERSAL_PREFIX = "Baixa de título: ", "Estorno de baixa: "
-TITLE_ENTRY_PREFIXES = (SETTLEMENT_PREFIX, SETTLEMENT_REVERSAL_PREFIX)
+# X-05 (27/12/2026): a baixa de título de venda particular é gravada assim, sem nada do título.
+PRIVATE_CASH_SETTLEMENT_LABEL = "Baixa de título (detalhe reservado)"
+PRIVATE_CASH_REVERSAL_LABEL = "Estorno de baixa (detalhe reservado)"
+TITLE_ENTRY_PREFIXES = (
+    SETTLEMENT_PREFIX, SETTLEMENT_REVERSAL_PREFIX, PRIVATE_CASH_SETTLEMENT_LABEL, PRIVATE_CASH_REVERSAL_LABEL
+)
 _SALE_IN_NOTES = re.compile(r"\bvenda #?[0-9a-f]{8}", re.IGNORECASE)
 
 

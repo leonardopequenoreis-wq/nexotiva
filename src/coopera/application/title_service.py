@@ -5,8 +5,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
-from dataclasses import replace
+from collections.abc import Callable
 from datetime import date, timedelta
 from decimal import Decimal
 from uuid import uuid4
@@ -26,6 +25,11 @@ from coopera.application.dtos import (
     SaleReceivableDTO,
 )
 from coopera.application.origin_rules import refuse_if_price_was_sold
+from coopera.application.private_cash import (
+    cash_detail_to_store,
+    hidden_private_title_ids,
+    is_private_title,
+)
 from coopera.application.session_context import SessionContext
 from coopera.application.sync.local_mutation_coordinator import LocalSyncMutationCoordinator
 from coopera.domain.entities import FinancialCategory, FinancialTransaction, utc_now
@@ -59,8 +63,6 @@ from coopera.infrastructure.database.models import (
 )
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
 from coopera.infrastructure.repositories.finance_repo import (
-    SETTLEMENT_PREFIX,
-    SETTLEMENT_REVERSAL_PREFIX,
     FinanceRepository,
     settlement_reversal_transaction_id,
 )
@@ -100,90 +102,9 @@ def _split_installments_cent_exact(total_amount: Decimal, installments: int) -> 
     ]
 
 
-# Inc 167: o título nascido de apuração de venda particular é dado privado do cooperado, como a
-# própria apuração (S01, Inc 152). Sem PRIVATE_MEMBER_READ ele fica fora das listas, da consulta
-# por id e do extrato; seus registros na trilha levam a modalidade, para serem mascarados.
-def hidden_private_title_ids(s: Session) -> frozenset[str]:
-    """Ids dos títulos de venda particular que o operador atual não pode ver (vazio com a permissão)."""
-    if SessionContext.has_permission(Permission.PRIVATE_MEMBER_READ):
-        return frozenset()
-    return private_title_ids(s)
-
-
-def private_title_ids(s: Session) -> frozenset[str]:
-    """Ids de todos os títulos nascidos de apuração de venda particular, sem olhar a permissão.
-
-    C-01 (Inc 179): o extrato pedido sem particulares usa esta lista também para quem tem a
-    permissão; antes o filtro só olhava a permissão e o título particular entrava no PDF.
-    """
-    return frozenset(
-        s.execute(
-            select(FinancialTitleModel.id)
-            .join(
-                ContributionAssessmentModel,
-                ContributionAssessmentModel.id == FinancialTitleModel.origin_id,
-            )
-            .where(
-                FinancialTitleModel.origin_type == TitleOriginType.CONTRIBUTION.value,
-                ContributionAssessmentModel.modality == CommercialModality.PRIVATE_MEMBER.value,
-            )
-        ).scalars()
-    )
-
-
-# C-03 (Inc 180; decisão do responsável pelo produto em 13/12/2026, "Esconder detalhe"): o lançamento
-# de caixa da baixa (ou do estorno) de um título de venda particular mantém valor, tipo e categoria,
-# para o caixa fechar, mas perde a descrição do título, o cooperado e as observações.
-PRIVATE_CASH_SETTLEMENT_LABEL = "Baixa de título (detalhe reservado)"
-PRIVATE_CASH_REVERSAL_LABEL = "Estorno de baixa (detalhe reservado)"
-
-
-def private_cash_labels(s: Session, *, hide_all: bool = False) -> dict[str, str]:
-    """Lançamentos de caixa de baixas e estornos de títulos particulares → descrição genérica.
-
-    Sem ``hide_all``, só os títulos que o operador atual não pode ver (vazio com PRIVATE_MEMBER_READ);
-    com ``hide_all``, todos os títulos particulares, como no extrato do cooperado sem particulares.
-    """
-    hidden = private_title_ids(s) if hide_all else hidden_private_title_ids(s)
-    if not hidden:
-        return {}
-    rows = s.execute(
-        select(
-            FinancialTitleSettlementModel.financial_transaction_id,
-            FinancialTitleSettlementModel.is_reversal,
-        ).where(
-            FinancialTitleSettlementModel.title_id.in_(hidden),
-            FinancialTitleSettlementModel.financial_transaction_id.is_not(None),
-        )
-    ).all()
-    return {
-        tx_id: PRIVATE_CASH_REVERSAL_LABEL if is_reversal else PRIVATE_CASH_SETTLEMENT_LABEL
-        for tx_id, is_reversal in rows
-    }
-
-
-def mask_private_cash(
-    s: Session, transactions: Iterable[FinancialTransaction], *, hide_all: bool = False
-) -> list[FinancialTransaction]:
-    """Devolve os lançamentos com o detalhe das baixas particulares escondido (C-03, Inc 180)."""
-    items = list(transactions)
-    labels = private_cash_labels(s, hide_all=hide_all) if items else {}
-    if not labels:
-        return items
-    return [
-        replace(t, description=labels[t.id], member_id=None, notes=None) if t.id in labels else t
-        for t in items
-    ]
-
-
 def _private_origin_marker(s: Session, origin_type: object, origin_id: str | None) -> dict[str, str]:
     """Modalidade para a trilha de um título de venda particular; vazio para os demais títulos."""
-    if getattr(origin_type, "value", origin_type) != TitleOriginType.CONTRIBUTION.value or not origin_id:
-        return {}
-    assessment = s.get(ContributionAssessmentModel, origin_id)
-    if assessment is not None and assessment.modality == CommercialModality.PRIVATE_MEMBER.value:
-        return {"modality": CommercialModality.PRIVATE_MEMBER.value}
-    return {}
+    return {"modality": CommercialModality.PRIVATE_MEMBER.value} if is_private_title(s, origin_type, origin_id) else {}
 
 
 class TitleService:
@@ -640,15 +561,17 @@ class TitleService:
                 if dto.category_id:
                     self._check_category(s, dto.category_id, tx_type)
                 cat_id = dto.category_id or self._default_category_id(s, tx_type, title.origin_type)
+                # X-05: o caixa vai para as outras estações; o detalhe particular fica no título
+                shown = cash_detail_to_store(s, title, dto.reason)
                 fin_tx = FinancialTransaction(
                     transaction_date=dto.settlement_date,
-                    description=f"{SETTLEMENT_PREFIX}{title.description}",
+                    description=shown.description,
                     amount=amount,
                     transaction_type=tx_type,
                     category_id=cat_id,
-                    member_id=title.member_id,
+                    member_id=shown.member_id,
                     payment_method=dto.payment_method,
-                    notes=dto.reason.strip() if dto.reason else f"Título {title.id[:8]}",
+                    notes=shown.notes,
                     responsible_user=operator_name,
                 )
                 fin_tx.validate()
@@ -797,16 +720,17 @@ class TitleService:
                 )
                 cat_id = self._default_category_id(s, comp_type)
                 comp_id = settlement_reversal_transaction_id(original.financial_transaction_id)
+                shown = cash_detail_to_store(s, title, clean_reason, reversal_of=original.id)  # X-05
                 comp_tx = FinancialTransaction(
                     id=comp_id,
                     transaction_date=rev_date,
-                    description=f"{SETTLEMENT_REVERSAL_PREFIX}{title.description}",
+                    description=shown.description,
                     amount=rev_amount,
                     transaction_type=comp_type,
                     category_id=cat_id,
-                    member_id=title.member_id,
+                    member_id=shown.member_id,
                     payment_method=PaymentMethod(original.payment_method),
-                    notes=f"Estorno da baixa {original.id[:8]} — {clean_reason}",
+                    notes=shown.notes,
                     responsible_user=operator_name,
                 )
                 comp_tx.validate()

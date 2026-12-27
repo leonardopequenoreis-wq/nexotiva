@@ -2,6 +2,18 @@
 
 Este arquivo resume, para quem usa o Nexotiva, o que muda em cada versão e o que fazer ao atualizar. A numeração segue o [Versionamento Semântico](https://semver.org/lang/pt-BR/): `MAJOR.MINOR.PATCH`. O histórico das versões 0.1 a 0.9 está no [roadmap](docs/roadmap.md).
 
+## Próxima versão
+
+Correção pedida pela auditoria independente feita sobre a 0.10.1. O banco e o formato dos pacotes não mudam.
+
+### Correções
+
+- **Privacidade da venda particular entre computadores:** a baixa da contribuição de uma venda particular levava para as outras estações a política, a taxa, o nome do cooperado e o motivo. Lá, o **Financeiro**, a **Consulta** e o extrato em PDF mostravam esses dados a quem não podia vê-los. Agora esse detalhe não é mais gravado no caixa: fica só no título, na estação que fez a baixa. Valor, data, tipo e categoria continuam iguais em todas as estações.
+- **Lançamentos antigos:** ao exportar o próximo pacote, o programa retira o detalhe do caixa desta estação e corrige as que já o receberam. O histórico interno de sincronização não é reescrito: nele o texto antigo continua, e ainda viaja se não tinha sido enviado. O pacote é cifrado, e nenhuma tela mostra esse histórico ao **Financeiro** ou à **Consulta**.
+- **As outras contribuições** passam a dizer o tipo da venda no caixa, como "Contribuição operacional sobre venda mediada". As que outra estação enviou com o texto antigo ficam como "detalhe reservado" para o **Financeiro** e a **Consulta**, e fora do extrato em PDF do cooperado, que avisa. Voltam a aparecer quando a outra estação, já atualizada, mandar um pacote.
+
+**Atualize todas as estações** e troque um pacote com cada uma antes de preparar a adesão de uma estação nova. A que ficar na versão anterior continua enviando o detalhe.
+
 ## [0.10.1] — dezembro de 2026
 
 Versão de testes. Corrige os oito achados da auditoria completa feita sobre a 0.10.0. Nenhum deles alterava valores gravados. O banco continua na revisão `024_sale_ledger_sync_metadata`, e os pacotes de sincronização são os mesmos da 0.10.0.

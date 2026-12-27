@@ -22,11 +22,11 @@ import pytest
 from openpyxl import load_workbook
 
 from coopera.application.dtos import FinancialTitleSettlementCreateDTO
-from coopera.application.report_service import ReportService
-from coopera.application.title_service import (
+from coopera.application.private_cash import (
     PRIVATE_CASH_REVERSAL_LABEL,
     PRIVATE_CASH_SETTLEMENT_LABEL,
 )
+from coopera.application.report_service import ReportService
 from coopera.domain.exceptions import EntityNotFoundError, ValidationError
 from coopera.domain.value_objects import UserRole
 from tests.integration.test_private_titles_and_documents_inc167 import WITH, WITHOUT, _as, _seed
@@ -79,9 +79,14 @@ def _settled(reverse: bool = False):
 
 
 def _full_text(d) -> str:
-    """Descrição completa do lançamento de baixa (os dois títulos do _seed têm a mesma descrição)."""
+    """Descrição completa da baixa particular (os dois títulos do _seed têm a mesma descrição)."""
     assert d["private_description"] == d["mediated_description"]
     return f"Baixa de título: {d['private_description']}"
+
+
+def _mediated_text(d) -> str:
+    """X-05 (27/12/2026): o caixa da mediada diz o tipo da venda, para não se confundir com a particular."""
+    return _full_text(d).replace("operacional (", "operacional sobre venda mediada (")
 
 
 def _by_amount(txs, amount: Decimal):
@@ -107,7 +112,7 @@ def test_cash_list_hides_detail_of_private_settlement(db_session, role):
         assert private.transaction_type == full_private.transaction_type
         assert private.category_id == full_private.category_id
         (mediated,) = _by_amount(txs, MEDIATED_AMOUNT)
-        assert d["mediated_description"] in mediated.description
+        assert mediated.description == _mediated_text(d)
         assert mediated.member_id == d["member"].id
     assert sum(t.amount for t in finance.list_transactions()) == sum(t.amount for t in d["full"])
     summary = finance.get_period_summary(date(2026, 12, 1), date(2026, 12, 31))
@@ -166,8 +171,8 @@ def test_financial_statement_pdf_hides_detail_but_keeps_totals(db_session, role,
     ReportService(pdf_renderer=masked).generate_financial_statement_pdf(
         None, None, tmp_path / "b.pdf"
     )
-    assert full.html.count(_full_text(d)) == 2 and "Estorno de baixa: " in full.html
-    assert masked.html.count(_full_text(d)) == 1 and "Estorno de baixa: " not in masked.html
+    assert full.html.count(_full_text(d)) == full.html.count(_mediated_text(d)) == 1 and "Estorno de baixa: " in full.html
+    assert masked.html.count(_mediated_text(d)) == 1 and _full_text(d) not in masked.html and "Estorno de baixa: " not in masked.html
     assert PRIVATE_CASH_SETTLEMENT_LABEL in masked.html
     assert PRIVATE_CASH_REVERSAL_LABEL in masked.html
     assert _cards(masked.html) == _cards(full.html)
@@ -181,7 +186,8 @@ def test_financial_xlsx_hides_detail_and_member(db_session, role, tmp_path):
     cells = [
         list(row) for row in load_workbook(path, read_only=True).active.iter_rows(values_only=True)
     ]
-    assert sum(1 for r in cells if _full_text(d) in r) == 1
+    assert sum(1 for r in cells if _mediated_text(d) in r) == 1
+    assert not any(_full_text(d) in r for r in cells)
     (private_row,) = [r for r in cells if PRIVATE_CASH_SETTLEMENT_LABEL in r]
     assert not private_row[4]  # coluna Cooperado vazia
 
@@ -194,7 +200,8 @@ def test_member_statement_pdf_leaves_out_private_cash_for_everyone(db_session, r
     ReportService(pdf_renderer=capture).generate_member_statement_pdf(
         d["member"].id, None, None, tmp_path / "m.pdf"
     )
-    assert capture.html.count(_full_text(d)) == 1  # só a baixa do título mediado
+    assert _full_text(d) not in capture.html
+    assert capture.html.count(_mediated_text(d)) == 1  # só a baixa do título mediado
     assert PRIVATE_CASH_SETTLEMENT_LABEL not in capture.html
     assert "R$ 2,00" not in capture.html and "R$ 3,00" in capture.html
 
@@ -206,7 +213,7 @@ def test_management_ledger_hides_detail(db_session, role):
     report = d["svcs"].management_service.analyze(date(2026, 12, 1), date(2026, 12, 31))
     descriptions = [r.description for r in report.entries]
     assert PRIVATE_CASH_SETTLEMENT_LABEL in descriptions
-    assert descriptions.count(_full_text(d)) == 1
+    assert descriptions.count(_mediated_text(d)) == 1 and _full_text(d) not in descriptions
     assert report.income >= PRIVATE_AMOUNT + MEDIATED_AMOUNT
 
 

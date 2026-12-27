@@ -23,6 +23,7 @@ from coopera.application.export_service import (
     validate_safe_export_path,
 )
 from coopera.application.member_privacy import one_cpf_check, visible_text
+from coopera.application.private_cash import CONTRIBUTION_CASH_PREFIXES
 from coopera.application.session_context import SessionContext
 from coopera.config import config
 from coopera.domain.entities import AuditLog
@@ -37,8 +38,9 @@ MAX_AUDIT_EXPORT_ROWS = 10_000
 # A04b (Inc 119): vendas particulares do cooperado só aparecem para quem tem PRIVATE_MEMBER_READ.
 # O evento continua na trilha; só o conteúdo (modalidade, cooperado, valores) fica oculto.
 # Inc 167: títulos e documentos de venda particular entram na mesma regra.
+# X-05 (27/12/2026): e o que se corrigiu no lançamento de caixa de uma contribuição, que citava a descrição dela.
 _PRIVATE_CAPABLE_ENTITIES = frozenset(
-    {"CommercialOperation", "ContributionAssessment", "FinancialTitle", "OperationalDocument"}
+    {"CommercialOperation", "ContributionAssessment", "FinancialTitle", "FinancialTransaction", "OperationalDocument"}
 )
 PRIVATE_DETAILS_MASK = json.dumps(
     {"detalhes": "Ocultos: registro particular do cooperado. Exige permissão de vendas particulares."},
@@ -54,7 +56,11 @@ def _hides_private_member_data(entity_name: str, details_json: str | None) -> bo
         data = json.loads(details_json)
     except ValueError:
         return True
-    return not isinstance(data, dict) or data.get("modality") == "PRIVATE_MEMBER"
+    if not isinstance(data, dict) or data.get("modality") == "PRIVATE_MEMBER":
+        return True
+    return entity_name == "FinancialTransaction" and str(data.get("description") or "").startswith(
+        CONTRIBUTION_CASH_PREFIXES
+    )
 
 
 def sanitize_for_formula_injection(value: Any) -> str:

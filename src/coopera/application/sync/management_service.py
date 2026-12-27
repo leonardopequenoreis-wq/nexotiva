@@ -23,6 +23,7 @@ from sqlalchemy import String, func, literal, select, union_all
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
+from coopera.application.private_cash import correct_contribution_cash, count_outdated_cash
 from coopera.application.receiving_stock import align_receiving_stock
 from coopera.application.session_context import SessionContext
 from coopera.application.sync.activation_service import SyncActivationService
@@ -2078,6 +2079,7 @@ class SyncManagementService:
                 user=SessionContext.get_current_username(),
                 user_id=SessionContext.get_current_user_id(),
             )
+            correct_contribution_cash(session)  # X-05: o retrato da base vai no pacote
             result = exporter.issue(
                 hub_device_id=config.sync.device_id, hub_device_name=hub_device_name,
                 spoke_device_id=spoke_device_id, spoke_device_name=spoke_device_name,
@@ -2349,7 +2351,7 @@ class SyncManagementService:
                     f"Nenhum emparelhamento ACTIVE encontrado para peer '{peer_id}' na geração '{gen_id}'.",
                     peer_id=peer_id,
                 )
-            return count
+            return count + count_outdated_cash(session)  # X-05: a exportação corrige e envia
         finally:
             if should_close:
                 session.close()
@@ -2364,6 +2366,8 @@ class SyncManagementService:
         SessionContext.require_permission(Permission.SYNC_EXECUTE)
         session, should_close = self._get_session()
         try:
+            LocalSyncMutationCoordinator(session).acquire_begin_immediate()
+            correct_contribution_cash(session)  # X-05: a correção vai neste pacote
             # S-17 (24/12/2026): só conta como enviado depois que o arquivo existe.
             relay, remaining = SyncBatchExportService(session).export_relay_for_peer(
                 peer_id=peer_id,
