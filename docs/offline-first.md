@@ -110,8 +110,8 @@ código** percebe que há dados, avisa (padrão "Não") e pede a pasta do backup
    de dados e que a principal é um dispositivo conhecido e não revogado aqui;
 2. faz **backup completo** (`.coopera-backup`) e confere o arquivo;
 3. com a base travada, recusa se algo mudou desde o backup; grava a **planilha** (CSV, separador `;`)
-   com cada lançamento que a principal não tem (`NAO_CHEGOU_A_PRINCIPAL`) ou tem em outra versão
-   (`PRINCIPAL_TEM_OUTRA_VERSAO`); apaga os cadastros e lançamentos de negócio desta estação e adota
+   com cada lançamento que a principal não tem (`NAO_CHEGOU_A_PRINCIPAL`), tem em outra versão
+   (`PRINCIPAL_TEM_OUTRA_VERSAO`) ou recebeu e não vale lá (`NAO_VALE_NA_PRINCIPAL`); apaga os cadastros e lançamentos de negócio desta estação e adota
    os da principal, numa única transação. O histórico de sincronização e a auditoria da geração antiga
    ficam guardados. A auditoria registra os SHA-256 do backup e da planilha, sem os conteúdos.
 
@@ -129,8 +129,14 @@ aceitar e de enviar pacotes para ele, os pareamentos ficam revogados, as chaves 
 e a revogação fica na auditoria. O aparelho só volta reinstalado, com identidade nova, por adesão.
 Durante a recuperação de uma base restaurada, a revogação auditada dispensa o dispositivo da
 confirmação exigida para liberar; a tela avisa que lançamentos que só ele tinha ficam perdidos.
+O que ele já devolveu e ainda não foi aplicado deixa de se abrir, porque a chave é apagada (27/12/2026, X-03).
+Se alguma dessas cópias traz um lançamento que nenhum outro dispositivo devolveu, ou outra versão de um lançamento
+daqui, a revogação é recusada, com a quantidade, até usar **Aplicar eventos guardados** ou escolher onde salvar uma
+planilha com eles; as posições ficam na auditoria (`discarded_quarantine`). Depois da revogação, essas cópias não
+contam mais como quarentena a aplicar. Uma cópia danificada também deixa de contar quando o mesmo dispositivo devolve
+de novo o que havia nela, ou quando tudo já tinha entrado.
 
-Readesão com a mesma identidade só é permitida para dispositivo de geração encerrada pelo recomeço (nunca na mesma geração, nunca para revogado). Decisão do responsável pelo produto em 11/12/2026 ("C3-a"): o pareamento grava o método realmente usado, `JOIN_CODE` (código de adesão), aceito pelo banco desde a migração 020; os pareamentos antigos gravados como `QR_PLUS_SAS` cujo histórico registra a adesão por código foram corrigidos pela própria migração, com registro na auditoria.
+Readesão com a mesma identidade só é permitida para dispositivo de geração encerrada pelo recomeço (nunca na mesma geração, nunca para revogado); nos outros casos, o posto cria uma identidade nova. Decisão do responsável pelo produto em 11/12/2026 ("C3-a"): o pareamento grava o método realmente usado, `JOIN_CODE` (código de adesão), aceito pelo banco desde a migração 020; os pareamentos antigos gravados como `QR_PLUS_SAS` cujo histórico registra a adesão por código foram corrigidos pela própria migração, com registro na auditoria.
 
 ## 4. Estratégia de Backup e Restauração
 
@@ -289,6 +295,7 @@ a numeração do zero. Dentro de uma geração nenhum número se repete.
    nome de um arquivo novo para o relatório). Só funciona com a base em recuperação, com pelo menos
    uma divergência e sem nenhum outro impedimento além das divergências e da quarentena cujos
    números divergentes foram deixados de fora. A numeração deste computador precisa estar coerente.
+   Os dois outros casos em que ele é a saída estão na seção seguinte.
 3. Numa única transação: a geração antiga é fechada (`DIVERGENCE_ROTATION`), a nova é aberta com
    linha de base no estado atual, contador e fronteira em 0, e os pareamentos ativos da geração
    antiga passam a `SUPERSEDED`. O relatório CSV (separador `;`) lista cada versão descartada com
@@ -300,3 +307,68 @@ a numeração do zero. Dentro de uma geração nenhum número se repete.
    tinham e troca dos dados. Esses lançamentos e as versões do relatório devem ser relançados à mão.
 
 O recomeço não pode ser desfeito pela tela.
+
+#### Computador novo e lançamentos que ninguém devolve (27/12/2026, X-01 e X-03)
+
+O mesmo recomeço resolve dois casos em que nenhuma confirmação dos pares destravaria a base:
+
+- **A cópia foi restaurada em outro computador** (`COMPUTADOR_NOVO`). A numeração e as chaves do canal eram do
+  antigo, e a identidade daqui não tem contador na geração da cópia. A identidade antiga não é reaproveitada: dois
+  computadores ligados repetiriam números. O recomeço fecha a geração com o motivo `RESTARTED_ON_NEW_COMPUTER`, a
+  identidade nova e as antigas, e a numeração começa do zero. Os pacotes do computador antigo são de uma geração
+  encerrada, e ninguém os aceita. Os postos aderem de novo; como a linhagem vai autenticada no pacote de adesão, o
+  posto reconhece a estação principal no computador novo e revoga a identidade antiga dela
+  (`COMPUTADOR_SUBSTITUIDO`). Os pares não têm como confirmar antes, então o que um posto tem a mais sai na planilha
+  da readesão dele.
+- **Faltam lançamentos próprios, todas as estações exigidas já confirmaram e nenhuma os tem.** Os números deles
+  podem estar em uso em algum lugar, e só uma numeração nova garante que não se repitam. A auditoria guarda as
+  posições (`lost_own_ranges`), e a planilha é dispensada quando nada ficou de fora.
+
+**Um posto num computador novo não recomeça:** viraria outra estação principal. Ele faz a readesão com troca dos
+dados, com um pacote preparado para a identidade nova. É a única readesão aceita na mesma geração, e só com uma
+identidade que não tenha participado dela. O computador antigo do posto continua aceito até ser revogado na estação
+principal.
+
+**O que a estação principal tem.** Todo pacote de adesão leva `held_events`: por geração e origem, a sequência, o
+identificador e a situação de cada lançamento que ela guarda (0 não vale lá, 1 aplicado ou decidido, 2 à espera de
+decisão). Fronteira e comprovante não bastam: a estação principal pode ter voltado a uma cópia mais antiga e usado o
+mesmo número em outro lançamento. A planilha lista o que falta nela, o que tem outro conteúdo com o mesmo número, o
+que não está valendo lá e o que ainda espera decisão (este, para não ser lançado de novo). Saem ainda os recebidos
+que não chegaram a valer aqui e que ela não tem mais, e os registros que o retrato dela não tem (vieram num retrato
+ou numa geração anterior, sem lançamento na atual). Um posto que toma o lugar da estação principal perdida tem os
+registros, recebidos num retrato, e não os lançamentos anteriores: por isso cada adesão guarda, na auditoria, a
+lista que a estação principal informou (`hub_knowledge`, compactada e fora da tela), e ela vale para tudo o que
+houve até ali. **Limites conhecidos:** (1) se a adesão foi feita na 0.10.1 ou antes, não há lista, e o pacote
+informa só até que número o retrato ia (`snapshot_frontiers`): uma mudança recusada, ou perdida e com o número
+reaproveitado, pode não sair, e um registro de geração anterior pode sair à toa; (2) uma mudança que o posto só
+recebeu num retrato, perdida numa segunda troca com cópia mais velha, não aparece se o mesmo registro já foi mudado
+mais vezes na estação principal. Nos dois casos, a versão perdida está no backup conferido. Sem a lista (pacote de
+versão anterior), só a readesão da geração encerrada continua possível.
+
+**Na mesma geração, o que não está na estação principal sai do histórico do posto** (`_clear_generation_state`), com a
+mesma justificativa da troca dos dados: já está no backup conferido e na planilha. Se ficasse, seria devolvido na
+próxima recuperação dela, em dobro com o que foi relançado à mão, e um número reaproveitado pareceria adulteração
+(`EQUIVOCATION_DETECTED`).
+
+**Quem autoriza a troca da estação principal** é o pacote autenticado pelo código, do mesmo conjunto de dados, de uma
+geração que o posto ainda não conhece e com um ancestral em comum. Com isso valem: a estação principal num computador
+novo; a volta ao computador de antes (o que a revogou no posto foi só a troca, `COMPUTADOR_SUBSTITUIDO`); a segunda
+restauração da mesma cópia, quando ela nem conhece a geração do posto; e o posto que tomou o lugar da principal
+perdida. A prévia avisa que a estação principal mudou, e as outras identidades dela são revogadas. A que foi revogada
+por uma pessoa continua recusada, e um pacote de geração que o posto já deixou também.
+
+**Identidade nova** (`renew_rejoin_identity`). Só na base restaurada de um posto, sem numeração desta identidade. O
+arquivo `device_id` anterior fica guardado ao lado, e a troca vai para a auditoria (`IDENTITY_RENEWED_FOR_REJOIN`).
+
+#### Lançamento recusado na recuperação (27/12/2026, X-02)
+
+Um lançamento de outra estação que viola uma regra desta base (CPF repetido, por exemplo) é recusado sozinho, com o
+mesmo registro da troca comum: fica nos recebidos como `REJECTED`, com o motivo, e a fila da origem anda. A recusa só
+acontece quando nada mais avança. O que depende dele espera uma decisão nas pendências. Um lançamento próprio que não
+entra continua parando tudo.
+
+A ordem é a da data, mas a data não diz qual de dois cadastros repetidos valia aqui: valia o que chegou primeiro. Os
+lançamentos próprios dizem, porque entraram, com tudo em que se apoiam (`supports_of`). Se um desses não entra, o
+programa espera os outros, que podem abrir caminho; se nada mais anda, procura o lançamento que passou na frente e
+impede (uma criação ou uma mudança), e refaz tudo com ele por último. Sem lançamento próprio por cima, não há como
+saber, e fica o mais antigo: o outro aparece como recusado.

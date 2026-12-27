@@ -73,11 +73,15 @@ READINESS_TEXT: dict[str, str] = {
     "PAR_TEM_EVENTOS_DE_OUTROS_QUE_FALTAM": "{peer}: tem {count} [lançamento|lançamentos] de outros dispositivos "
         "que [falta|faltam] aqui e não [está|estão] em quarentena. Peça a devolução de eventos a esse dispositivo.",
     "LACUNAS_SEM_COPIA": "{count} [lançamento|lançamentos] deste computador sem cópia em nenhum dispositivo "
-        "consultado.",
+        "consultado. Peça a devolução a quem ainda não respondeu. Se ninguém tem mais como devolver, use “Recomeçar "
+        "em nova geração” e lance de novo à mão o que faltou.",
+    "COMPUTADOR_NOVO": "Esta cópia veio de outro computador, e a numeração e as chaves da sincronização eram dele. "
+        "O caminho está em “Próximo passo”: a estação principal recomeça em nova geração, e o posto adere de novo a "
+        "ela.",
     "DIVERGENCIAS_NA_DEVOLUCAO": "{count} [lançamento|lançamentos] [devolvido|devolvidos] com numeração já usada "
         "por outro lançamento. Exige decisão da equipe. " + _DIVERGENCE_PATH,
     "QUARENTENA_DANIFICADA": "{count} [cópia|cópias] em quarentena [ausente|ausentes] ou [alterada|alteradas]. "
-        "Guarde novamente o arquivo original.",
+        "Guarde novamente o arquivo original ou peça outra devolução à mesma estação.",
     "REGISTROS_ILEGIVEIS": "{count} [registro|registros] de recuperação [ilegível|ilegíveis] ou "
         "[alterado|alterados].",
     "QUARENTENA_AINDA_NAO_APLICADA": "{count} [lançamento|lançamentos] em quarentena ainda não "

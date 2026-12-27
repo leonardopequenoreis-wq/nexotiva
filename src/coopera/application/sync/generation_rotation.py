@@ -49,6 +49,9 @@ from coopera.infrastructure.database.models import (
 )
 
 ROTATION_CLOSURE_REASON = "DIVERGENCE_ROTATION"
+# Motivo no fechamento da geração quando a base passou para outro computador (X-01). Vai na linhagem do pacote de
+# adesão, com a identidade antiga e a nova: é por ele que o posto reconhece a Sede no computador novo.
+RESTARTED_ON_NEW_COMPUTER = "RESTARTED_ON_NEW_COMPUTER"
 
 
 @dataclass(frozen=True)
@@ -67,8 +70,10 @@ class GenerationRotationResultDTO:
     discarded_slots: tuple[tuple[str, int], ...]
     peer_divergences: tuple[tuple[str, int], ...]
     peers_to_rejoin: tuple[str, ...]
-    report_path: str
+    report_path: str | None  # ``None`` quando nada ficou de fora
     entities_in_baseline: int
+    new_computer: bool = False
+    lost_sequences: tuple[int, ...] = ()  # próprios que ninguém tinha mais para devolver
 
 
 def rotate_generation(

@@ -69,6 +69,7 @@ PEER = challenge_tests.PEER
 DAY = scenario.DAY
 NAMES = {"p": "Posto Rio", "q": "Posto Serra"}
 _peer, _coverage, _evaluate = readiness_tests._peer, readiness_tests._coverage, readiness_tests._evaluate
+CONFIRMED = _peer().confirmation
 ALONE = _peer("nunca", ever_established=False, has_active_pairing=False, confirmation=None)
 
 
@@ -138,17 +139,19 @@ def _become(role: UserRole) -> d.UserDTO:
     [
         ((_peer(confirmation=None),), {}, (), guidance.BTN_REQUEST, None, False),
         ((_peer(confirmation=None),), {}, ("p",), guidance.BTN_ANSWER, "«Posto Rio»", False),
-        ((_peer(),), {"missing_sequences": (4, 5)}, (), guidance.BTN_SEND_EVENTS, "«Posto Rio»", False),
+        ((_peer(confirmation=replace(CONFIRMED, only_remote_own_count=2)),), {"missing_sequences": (4, 5)}, (),
+         guidance.BTN_SEND_EVENTS, "«Posto Rio»", False),
+        ((_peer(),), {"missing_sequences": (4, 5)}, (), guidance.BTN_ROTATE, None, True),
         ((_peer(),), {"quarantined_sequences": (4,)}, (), guidance.BTN_APPLY, None, True),
         ((_peer(),), {"damaged_quarantine_packages": 1}, (), guidance.BTN_KEEP_EVENTS, None, False),
         ((_peer(),), {"divergent_sequences": (4,)}, (), guidance.BTN_ROTATE, None, True),
         ((_peer(has_active_pairing=False, confirmation=None),), {}, (), guidance.BTN_REVOKE, None, True),
         ((_peer(),), {}, (), guidance.BTN_RELEASE, None, True),
         ((ALONE,), {}, (), guidance.BTN_RELEASE, None, True),
-        ((ALONE,), {"missing_sequences": (4,)}, (), guidance.BTN_READINESS, None, False),
+        ((ALONE,), {"missing_sequences": (4,)}, (), guidance.BTN_ROTATE, None, True),
         ((_peer(), _peer("q", confirmation=None)), {}, (), guidance.BTN_REQUEST, None, False),
     ],
-    ids=["pedir", "esperando", "faltam", "guardados", "danificada", "divergência", "sem pareamento", "pronta",
+    ids=["pedir", "esperando", "faltam", "faltam e ninguém tem", "guardados", "danificada", "divergência", "sem pareamento", "pronta",
          "sem estação", "sem estação e com falta", "duas estações"],
 )
 def test_next_step_names_the_button_and_the_station(peers, coverage, waiting, button, station, admin):
@@ -573,10 +576,12 @@ def test_names_used_in_the_guidance_are_the_buttons_on_the_screen(restored):
             guidance.BTN_KEEP_EVENTS: view.btn_quarantine_events, guidance.BTN_APPLY: view.btn_apply_quarantine,
             guidance.BTN_READINESS: view.btn_release_readiness, guidance.BTN_RELEASE: view.btn_release_generation,
             guidance.BTN_ROTATE: view.btn_rotate_generation, guidance.BTN_REVOKE: view.btn_revoke_peer,
+            guidance.BTN_REJOIN: view.btn_rejoin, guidance.BTN_PREPARE_JOIN: view.btn_prepare_join,
         }.items() == {(b.text(), b) for b in (
             view.btn_request_evidence, view.btn_answer_request, view.btn_compare_evidence, view.btn_send_events,
             view.btn_quarantine_events, view.btn_apply_quarantine, view.btn_release_readiness,
             view.btn_release_generation, view.btn_rotate_generation, view.btn_revoke_peer,
+            view.btn_rejoin, view.btn_prepare_join,
         )}
     finally:
         window.close()

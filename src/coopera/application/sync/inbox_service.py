@@ -37,6 +37,7 @@ from coopera.infrastructure.database.models import (
     SyncOriginStateModel,
     SyncPeerModel,
     SyncPeerStreamCheckpointModel,
+    SyncSequenceCounterModel,
 )
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
 from coopera.infrastructure.sync.generation_guard import require_operational_generation
@@ -364,11 +365,21 @@ class SyncInboxService:
                 # Repasse: depois de restaurar a Sede, o posto pode já ter mais do que ela enviou de novo.
                 # O que passar do enviado vai outra vez e é reconhecido como repetido.
                 acknowledged = min(acknowledged, cp.last_sent_sequence)
-            if acknowledged > cp.last_sent_sequence:
-                raise SyncCausalError(
-                    f"ACK inválido: acknowledged_custody_sequence ({acknowledged}) "
-                    f"excede last_sent_sequence ({cp.last_sent_sequence})."
-                )
+            elif acknowledged > cp.last_sent_sequence:
+                # X-04 (27/12/2026): a marca do que foi enviado volta no tempo com a cópia restaurada, e um pacote
+                # leva no máximo 2.000 lançamentos. O posto que já tinha todos confirma além do enviado, e recusar
+                # parava a troca para sempre. O limite é o que esta estação lançou de fato: acima dele, o par conhece
+                # números que esta base não tem (cópia antiga trazida à mão), e o comprovante continua recusado.
+                recorded = self.session.scalar(select(SyncSequenceCounterModel.last_sequence).where(
+                    SyncSequenceCounterModel.sync_generation_id == active_gen,
+                    SyncSequenceCounterModel.origin_device_id == ack.origin_device_id,
+                )) or 0
+                if acknowledged > recorded:
+                    raise SyncCausalError(
+                        f"ACK inválido: acknowledged_custody_sequence ({acknowledged}) excede o último número "
+                        f"lançado nesta estação ({recorded})."
+                    )
+                cp.last_sent_sequence = acknowledged
 
             previous_ack = cp.last_acknowledged_custody_sequence
             cp.last_acknowledged_custody_sequence = max(

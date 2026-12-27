@@ -43,6 +43,11 @@ from coopera.utils import formatting
 SITUATION_LABELS = {
     "NAO_CHEGOU_A_PRINCIPAL": "Não chegou à estação principal",
     "PRINCIPAL_TEM_OUTRA_VERSAO": "A estação principal tem outra versão deste registro",
+    "NAO_VALE_NA_PRINCIPAL": "A estação principal recebeu, mas não está valendo lá (por exemplo, cadastro repetido)",
+    "ESPERA_DECISAO_NA_PRINCIPAL": "Já está na estação principal, à espera de uma decisão: não lance de novo",
+    "ESPERAVA_DECISAO_AQUI": "Recebido aqui e à espera de uma decisão; a estação principal não tem mais",
+    "NAO_VALIA_AQUI": "Recebido aqui e não valia (recusado ou substituído); a estação principal também não tem",
+    "REGISTRO_NAO_ESTA_NA_PRINCIPAL": "Registro como está nesta estação; a estação principal não o tem assim",
 }
 OPERATION_LABELS = {"CREATE": "Criação", "UPDATE": "Alteração", "DELETE": "Exclusão"}
 
@@ -291,7 +296,7 @@ def rejoin_rows(names: NameBook, items: Iterable[Any]) -> list[list[str]]:
         _text(SITUATION_LABELS.get(item.situation, item.situation)),
         *_common(names, entity_type=item.entity_type, operation=item.operation, created_at=item.created_at_utc,
                  payload=item.payload_json, origin=item.origin_device_id),
-        _text(item.origin_device_id), str(item.sequence), _text(item.entity_id),
+        _text(item.origin_device_id), str(item.sequence or ""), _text(item.entity_id),
     ] for item in items]
 
 

@@ -25,7 +25,11 @@ from coopera.application.session_context import SessionContext
 from coopera.application.sync.management_service import SyncManagementService
 from coopera.application.sync.readable_report import SITUATION_LABELS
 from coopera.application.sync.reconciliation_service import _coerce_column_value
-from coopera.application.sync.spoke_join import LOCAL_ONLY_MISSING, LOCAL_ONLY_OTHER_VERSION
+from coopera.application.sync.spoke_join import (
+    LOCAL_ONLY_MISSING,
+    LOCAL_ONLY_OTHER_VERSION,
+    LOCAL_ONLY_REFUSED,
+)
 from coopera.domain.exceptions import PermissionDeniedError, SyncCausalError, ValidationError
 from coopera.domain.value_objects import UserRole
 from coopera.infrastructure.backup.archive import BackupArchive
@@ -37,6 +41,7 @@ from coopera.infrastructure.database.models import (
     SyncGenerationModel,
     SyncPairingModel,
     SyncPeerModel,
+    SyncSequenceCounterModel,
 )
 from tests.integration import test_generation_rotation as rotation_tests
 from tests.integration import test_recovery_apply as apply_tests
@@ -191,7 +196,7 @@ def test_station_with_data_rejoins_after_backup_and_report_and_sync_resumes(
 def test_event_the_main_station_did_not_apply_is_still_listed(
     db_session, stations, quarantine_dir, tmp_path, monkeypatch
 ):
-    """R recebeu "Só em P" mas não aplicou: para a troca, R não tem esse lançamento."""
+    """R recebeu "Só em P" mas não aplicou: na geração encerrada não aplicará mais, e a planilha diz isso."""
     st = stations
     _rotated(db_session, st, monkeypatch, tmp_path)
     event = st["p_only_event"]
@@ -199,7 +204,7 @@ def test_event_the_main_station_did_not_apply_is_still_listed(
     result = _rejoin(st, monkeypatch, _issue(st, tmp_path), tmp_path)
     with open(result.report_path, encoding="utf-8-sig", newline="") as handle:
         rows = list(csv.DictReader(handle, delimiter=";"))
-    assert (PEER, "1", SITUATION_LABELS[LOCAL_ONLY_MISSING]) in {
+    assert (PEER, "1", SITUATION_LABELS[LOCAL_ONLY_REFUSED]) in {
         (r["Identidade da estação de origem (suporte)"], r["Sequência (suporte)"], r["Situação"]) for r in rows}
 
 
@@ -231,23 +236,38 @@ def test_refusals_before_backup_change_nothing(db_session, stations, quarantine_
     assert _p_state(st) == before and not (tmp_path / "backups").exists()
 
 
-def test_package_without_previous_generation_cannot_replace(
+def test_a_station_the_main_one_does_not_know_joins_again_after_the_restart(
     db_session, stations, quarantine_dir, tmp_path, monkeypatch
 ):
-    """Pacote para identidade que R não conhecia numa geração anterior: não serve para troca."""
+    """R voltou a uma cópia de antes de conhecer esta estação, que já numerou na geração encerrada.
+
+    27/12/2026: era recusada, porque R não sabia dizer o que tinha dela. Agora o pacote diz o que R guarda, de
+    qualquer estação, e a planilha sai certa. Só a mesma geração continua fechada: ali o número se repetiria.
+    """
     st = stations
     _rotated(db_session, st, monkeypatch, tmp_path)
     issued = st["r"].export_join_package(spoke_device_id="outra-estacao", spoke_device_name="Outra",
                                          output_path=tmp_path / "outra.coopera-join")
-    before = _p_state(st)
     from coopera.application.sync.spoke_join import SpokeJoinImporter, read_join_package
 
     manifest, payload = read_join_package(tmp_path / "outra.coopera-join")
     _keys, payload = SpokeJoinImporter.open_package(manifest, payload, issued.join_code, "outra-estacao")
-    assert json.loads(payload)["previous_generation"] is None
-    with _identity(monkeypatch, "outra-estacao"), pytest.raises(SyncCausalError, match="não reconhece a geração"):
-        SpokeJoinImporter(st["p_session"], st["p_keys"]).plan_rejoin(
-            manifest=manifest, payload=payload, local_device_id="outra-estacao")
+    data = json.loads(payload)
+    assert data["previous_generation"] is None and st["generation"] in data["held_events"]
+    st["p_session"].add(SyncSequenceCounterModel(
+        sync_generation_id=st["generation"], origin_device_id="outra-estacao", last_sequence=3,
+        updated_at_utc=datetime.now(UTC)))
+    st["p_session"].commit()
+    before = _p_state(st)
+    importer = SpokeJoinImporter(st["p_session"], st["p_keys"])
+    with _identity(monkeypatch, "outra-estacao"):
+        plan = importer.plan_rejoin(manifest=manifest, payload=payload, local_device_id="outra-estacao")
+        assert not plan.new_computer and [
+            item for item in plan.local_only if item.event_id == st["p_only_event"].event_id]
+        st["p_session"].get(SyncDatasetMetadataModel, 1).current_generation_id = None
+        with pytest.raises(SyncCausalError, match="não participa de nenhuma"):
+            importer.plan_rejoin(manifest=manifest, payload=payload, local_device_id="outra-estacao")
+        st["p_session"].rollback()
     assert _p_state(st) == before
 
 

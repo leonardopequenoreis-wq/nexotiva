@@ -113,11 +113,12 @@ def test_screens_title_the_notice_as_already_done(monkeypatch):
 
     from PySide6.QtWidgets import QApplication, QFileDialog, QInputDialog, QMessageBox
 
-    from tests.integration.test_sync_recovery_refusal_messages import _view
+    from tests.integration.test_sync_recovery_refusal_messages import _view, divergence_readiness
 
     app = QApplication.instance() or QApplication([])
     when = datetime(2026, 12, 4, 19, 47, tzinfo=UTC)
     service = Mock()
+    service.get_recovery_readiness.return_value = divergence_readiness()
     service.rotate_generation_after_divergence.side_effect = SyncOperationAlreadyDoneError(
         "x", operation="rotate", done_at_utc=when, report_path="C:/rel/descartadas.csv")
     service.join_needs_data_replacement.return_value = False

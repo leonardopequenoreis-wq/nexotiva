@@ -25,6 +25,7 @@ e começa cada origem depois da fronteira, para não receber de novo o que já e
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import json
@@ -39,7 +40,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, literal, select, text
 from sqlalchemy.orm import Session
 
 from coopera.application.sync.activation_service import (
@@ -53,6 +54,8 @@ from coopera.application.sync.bootstrap_service import (
     validate_generation_ancestry,
 )
 from coopera.application.sync.contracts import jcs_canonical_bytes
+from coopera.application.sync.hub_view import WAITING_STATUSES
+from coopera.application.sync.inbox_service import SUPERSEDED_AT_HUB
 from coopera.application.sync.keystore import SecureChannelKeyStoreProtocol
 from coopera.application.sync.payload_crypto import (
     ENCRYPTION_FIELD,
@@ -62,6 +65,8 @@ from coopera.application.sync.payload_crypto import (
     seal_payload,
 )
 from coopera.application.sync.reconciliation_service import (
+    ENTITY_MODEL_MAP,
+    SyncReconciliationService,
     _coerce_column_value,
     validate_sale_ledger_snapshot_record,
     validate_sale_payment,
@@ -154,6 +159,8 @@ class RejoinPreviewDTO:
     hub_device_name: str
     local_only_events: int  # lançamentos que só esta estação tem: vão para a planilha
     local_entities: int  # registros desta estação hoje: serão substituídos
+    new_computer: bool = False  # a base veio de outro computador deste posto (X-01)
+    replaced_hub: bool = False  # o pacote diz que a estação principal passou para outro computador (X-01)
 
 
 @dataclass(frozen=True)
@@ -171,6 +178,7 @@ class JoinAcceptedDTO:
     report_path: str | None = None
     local_only_events: int = 0
     removed_records: int = 0
+    new_computer: bool = False
 
 
 def generate_join_code() -> str:
@@ -268,10 +276,11 @@ def _register_paired_peer(
             public_identity_key=f"codigo-adesao:{join_id}", status=SyncPeerStatus.PAIRED.value,
             paired_at_utc=now, created_at_utc=now, updated_at_utc=now,
         ))
-    else:  # par de geração anterior, nunca revogado (o chamador já recusou os revogados)
+    else:  # par de geração anterior; revogado, só a Sede que voltou ao computador de antes (o chamador conferiu)
         peer.device_name, peer.role = device_name, role
         peer.public_identity_key = f"codigo-adesao:{join_id}"
         peer.status, peer.paired_at_utc, peer.updated_at_utc = SyncPeerStatus.PAIRED.value, now, now
+        peer.revoked_at_utc = peer.revocation_reason = None
     session.flush()
     pairing_id = str(uuid.uuid4())
     transcript_json, transcript_hash, signature = transcript
@@ -420,6 +429,130 @@ def _previous_generation_knowledge(
     for origin, sequence, event_id in rows:
         known.setdefault(origin, []).append([int(sequence), event_id])
     return {"generation_id": gen_id, "known_events": {origin: sorted(items) for origin, items in sorted(known.items())}}
+
+
+# Situação, na Sede, de cada lançamento que ela guarda (``_held_events``).
+_HELD_STATES = _HELD_REFUSED, _HELD_DECIDED, _HELD_WAITING = 0, 1, 2
+_HELD_BY_STATUS = {
+    SyncInboxStatus.REJECTED.value: _HELD_REFUSED,
+    SyncInboxStatus.APPLIED.value: _HELD_DECIDED,
+    SyncInboxStatus.SUPERSEDED.value: _HELD_DECIDED,
+}
+
+
+_NEW_IDENTITY = (
+    "Se é um posto que voltou de uma cópia de segurança, use nele “Readesão com troca dos dados” e peça uma "
+    "identidade nova; depois, prepare aqui a adesão com ela."
+)
+
+
+def _held_events(session: Session) -> dict[str, dict[str, list[list[Any]]]]:
+    """Por geração e origem, ``[sequência, id, situação]`` de cada lançamento que esta base teve.
+
+    Vai em todo pacote de adesão (27/12/2026). Fronteira e comprovante não dizem o que a Sede tem: ela pode ter
+    voltado a uma cópia mais antiga e usado o mesmo número em outro lançamento. O identificador diz.
+
+    Um posto pode tomar o lugar da Sede perdida, e ele recebeu os registros num retrato, sem os lançamentos. Por isso
+    a lista que a Sede informou na última adesão dele fica guardada (``HUB_KNOWLEDGE``) e vale para tudo o que houve
+    até ali, no lugar do que o histórico desta base diz: os dados de antes foram trocados pelos dela. Depois da
+    adesão, valem os lançamentos daqui.
+    """
+    known = _last_hub_knowledge(session)
+    held: dict[str, dict[str, dict[str, list[Any]]]] = {}
+    if known:
+        for generation_id, origins in known["held_events"].items():
+            for origin, items in origins.items():
+                held.setdefault(generation_id, {})[origin] = {item[1]: item for item in items}
+    after: dict[str, bool] = {}  # gerações nascidas depois da adesão
+
+    def counts(generation_id: str, origin: str, sequence: int, *, own: bool) -> bool:
+        if not known:
+            return True
+        if generation_id == known["generation_id"]:
+            return origin == known["device_id"] if own else sequence > known["origin_frontiers"].get(origin, 0)
+        if generation_id not in after:
+            after[generation_id] = known["generation_id"] in _lineage(session, generation_id)
+        return after[generation_id]
+
+    journal = select(
+        SyncEventModel.sync_generation_id, SyncEventModel.origin_device_id, SyncEventModel.sequence,
+        SyncEventModel.event_id, literal(SyncInboxStatus.APPLIED.value), literal(None),
+    ).where(SyncEventModel.protocol_version == 1)
+    inbox = select(
+        SyncInboxEventModel.sync_generation_id, SyncInboxEventModel.origin_device_id, SyncInboxEventModel.sequence,
+        SyncInboxEventModel.event_id, SyncInboxEventModel.status, SyncInboxEventModel.rejection_code,
+    )
+    for query in (journal, inbox):
+        for generation_id, origin, sequence, event_id, status, code in session.execute(query):
+            if counts(generation_id, origin, int(sequence), own=query is journal):
+                held.setdefault(generation_id, {}).setdefault(origin, {})[event_id] = [
+                    int(sequence), event_id,
+                    # Substituído na Sede: aqui não entrou porque a versão seguinte, já decidida lá, veio junto.
+                    _HELD_DECIDED if code == SUPERSEDED_AT_HUB else _HELD_BY_STATUS.get(status, _HELD_WAITING)]
+    return {generation_id: {origin: list(items.values()) for origin, items in origins.items()}
+            for generation_id, origins in held.items()}
+
+
+HUB_KNOWLEDGE = "hub_knowledge"  # na auditoria da adesão: compactado, e fora da tela (``AuditService``)
+
+
+def _pack_hub_knowledge(data: dict[str, Any]) -> dict[str, Any]:
+    """O que a Sede informou que tem, para a auditoria da adesão. Pacote de versão anterior não informa."""
+    held = data.get("held_events")
+    if not isinstance(held, dict):
+        return {}
+    for origins in held.values():
+        _read_held(origins)  # confere o formato antes de guardar
+    raw = json.dumps({"held_events": held, "snapshot_frontiers": _read_snapshot_frontiers(
+        data.get("snapshot_frontiers", {}))}, separators=(",", ":")).encode("utf-8")
+    return {HUB_KNOWLEDGE: base64.b64encode(zlib.compress(raw, 9)).decode("ascii")}
+
+
+def _last_hub_knowledge(session: Session) -> dict[str, Any] | None:
+    """O que a Sede informou na última adesão aceita aqui; ``None`` se não houve, ou se foi numa versão anterior.
+
+    A última é pela ordem de gravação, e não pela data: o relógio do posto pode estar atrasado.
+    """
+    for raw in session.scalars(select(AuditLogModel.details_json).where(
+        AuditLogModel.entity_name == SPOKE_JOIN_AUDIT_ENTITY,
+    ).order_by(text("audit_logs.rowid DESC"))):
+        try:
+            details = json.loads(raw or "")
+        except ValueError:
+            continue
+        if not isinstance(details, dict) or details.get("event") != "JOIN_PACKAGE_ACCEPTED":
+            continue
+        if not details.get(HUB_KNOWLEDGE):
+            return None
+        try:
+            return {**json.loads(zlib.decompress(base64.b64decode(details[HUB_KNOWLEDGE], validate=True))),
+                    "generation_id": details["generation_id"], "device_id": details["spoke_device_id"],
+                    "origin_frontiers": details["origin_frontiers"]}
+        except (ValueError, KeyError, TypeError, zlib.error) as exc:
+            raise BootstrapValidationError(
+                "A lista de lançamentos guardada na última adesão deste computador está danificada, e sem ela a "
+                "planilha dos outros postos sairia errada. Nada foi alterado. Confira o banco de dados e, se for o "
+                "caso, restaure o último backup conferido."
+            ) from exc
+    return None
+
+
+def _snapshot_frontiers(session: Session) -> dict[str, dict[str, int]]:
+    """Por geração e origem, até que número esta base recebeu tudo num retrato e não sabe dizer os lançamentos.
+
+    Só acontece se ela aderiu numa versão que não informava a lista. Sem isto, a planilha dos outros postos mandaria
+    lançar de novo o que ela já tem.
+    """
+    known = _last_hub_knowledge(session)
+    if known:
+        return known["snapshot_frontiers"]
+    found: dict[str, dict[str, int]] = {}
+    for generation_id, origin, frontier in session.execute(select(
+        SyncOriginStateModel.sync_generation_id, SyncOriginStateModel.origin_device_id,
+        SyncOriginStateModel.baseline_frontier_sequence,
+    ).where(SyncOriginStateModel.baseline_frontier_sequence > 0)):
+        found.setdefault(generation_id, {})[origin] = int(frontier)
+    return found
 
 
 SPOKE_JOIN_AUDIT_ENTITY = "SyncSpokeJoin"  # o mesmo nome que o serviço de sincronização usa na auditoria
@@ -585,7 +718,7 @@ class SpokeJoinExporter:
         if known is not None and known.status == SyncPeerStatus.REVOKED.value:
             raise SyncCausalError(
                 f"O dispositivo {spoke_id} foi revogado e não pode voltar com a mesma identidade. "
-                "Reinstale o sistema nele (identidade nova) e prepare a adesão de novo."
+                f"{_NEW_IDENTITY} Numa instalação sem dados, reinstale o sistema."
             )
         used = any(session.scalar(select(func.count()).select_from(model).where(
             model.sync_generation_id == gen_id, model.origin_device_id == spoke_id)) for model in (
@@ -606,7 +739,8 @@ class SpokeJoinExporter:
                 raise SyncCausalError(
                     f"A estação «{name}» já está pareada com esta estação e já trocou pacotes, comprovantes "
                     "ou lançamentos com ela. Não é possível preparar outro pacote de adesão para ela. "
-                    "Nada foi alterado. Se ela precisa sair da sincronização, use “Revogar dispositivo”."
+                    f"Nada foi alterado. {_NEW_IDENTITY} Se ela precisa sair da sincronização, use “Revogar "
+                    "dispositivo”."
                 )
             if not replace_unused_join:
                 raise SyncJoinReissueRequiredError(
@@ -620,7 +754,8 @@ class SpokeJoinExporter:
         # Dispositivo de uma geração anterior (recomeço depois de divergência): adere de novo.
         elif used:
             raise SyncCausalError(
-                f"A identidade {spoke_id} já fez lançamentos nesta sincronização e não pode aderir como estação nova."
+                f"A identidade {spoke_id} já fez lançamentos nesta sincronização e não pode aderir como estação nova. "
+                f"{_NEW_IDENTITY}"
             )
         return meta, generation, known, replaced
 
@@ -694,6 +829,8 @@ class SpokeJoinExporter:
             "heads": heads,
             "origin_frontiers": dict(sorted(frontiers.items())),
             "previous_generation": previous,
+            "held_events": _held_events(session),
+            "snapshot_frontiers": _snapshot_frontiers(session),
         }, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
 
         join_id = str(uuid.uuid4())
@@ -871,13 +1008,23 @@ def _parse_join_payload(
     return data, ancestry, frontiers
 
 
+HUB_REPLACED = "COMPUTADOR_SUBSTITUIDO"  # motivo da revogação da Sede que deu lugar a outra na readesão
 LOCAL_ONLY_MISSING = "NAO_CHEGOU_A_PRINCIPAL"
 LOCAL_ONLY_OTHER_VERSION = "PRINCIPAL_TEM_OUTRA_VERSAO"
+LOCAL_ONLY_REFUSED = "NAO_VALE_NA_PRINCIPAL"
+LOCAL_ONLY_WAITING = "ESPERA_DECISAO_NA_PRINCIPAL"
+LOCAL_ONLY_WAITED_HERE = "ESPERAVA_DECISAO_AQUI"
+LOCAL_ONLY_NOT_VALID_HERE = "NAO_VALIA_AQUI"
+LOCAL_ONLY_RECORD = "REGISTRO_NAO_ESTA_NA_PRINCIPAL"
 
 
 @dataclass(frozen=True)
 class LocalOnlyEvent:
-    """Lançamento desta estação que a principal não tem (ou tem em outra versão) na geração antiga."""
+    """O que esta estação tem e não vale na principal; ``situation`` diz por quê.
+
+    Quase sempre é um lançamento. Um registro sem lançamento correspondente (``LOCAL_ONLY_RECORD``) sai com a
+    sequência 0 e sem ``event_id``.
+    """
 
     situation: str
     origin_device_id: str
@@ -896,24 +1043,148 @@ class RejoinPlan:
     local_only: tuple[LocalOnlyEvent, ...]
     fingerprint: str
     local_entities: int
+    new_computer: bool = False
+    replaced_hubs: tuple[str, ...] = ()  # Sedes conhecidas aqui que dão lugar à do pacote
+    held_ids: frozenset[str] = frozenset()  # lançamentos desta geração que a Sede guarda
+
+
+def _lineage(session: Session, generation_id: str) -> set[str]:
+    """A geração e as anteriores a ela, conforme esta base."""
+    found: set[str] = set()
+    current: str | None = generation_id
+    while current and current not in found:
+        found.add(current)
+        row = session.get(SyncGenerationModel, current)
+        current = row.parent_generation_id if row else None
+    return found
+
+
+def _read_held(raw: Any) -> dict[tuple[str, int], tuple[str, int]]:
+    """``{(origem, sequência): (id, situação)}`` de uma geração, do conteúdo autenticado do pacote."""
+    invalid = ValidationError("Lista de lançamentos da estação principal inválida no pacote de adesão.")
+    if not isinstance(raw, dict):
+        raise invalid
+    held: dict[tuple[str, int], tuple[str, int]] = {}
+    for origin, items in raw.items():
+        if not isinstance(items, list):
+            raise invalid
+        for item in items:
+            # Pacote de versão anterior: só [sequência, id], e só dos aplicados.
+            if not isinstance(item, list) or len(item) not in (2, 3) or type(item[0]) is not int or (
+                    not isinstance(item[1], str)) or (len(item) == 3 and item[2] not in _HELD_STATES):
+                raise invalid
+            held[(str(origin), item[0])] = (item[1], item[2] if len(item) == 3 else _HELD_DECIDED)
+    return held
+
+
+def own_identities(session: Session, local_device_id: str) -> set[str]:
+    """Esta identidade e as que esta base já teve em outros computadores: só a estação numera por si mesma."""
+    return {
+        local_device_id, *session.scalars(select(SyncSequenceCounterModel.origin_device_id).distinct()),
+        *session.scalars(select(SyncEventModel.origin_device_id).where(SyncEventModel.protocol_version == 1).distinct()),
+    }
+
+
+def identity_took_part(session: Session, generation_id: str, device_id: str) -> bool:
+    """Se esta base mostra lançamentos ou numeração deste dispositivo na geração."""
+    return any(session.scalar(select(func.count()).select_from(model).where(
+        model.sync_generation_id == generation_id, model.origin_device_id == device_id,
+    )) for model in (SyncOriginStateModel, SyncEventModel, SyncInboxEventModel))
 
 
 def _local_events(session: Session, generation_id: str) -> list[dict[str, Any]]:
-    """Lançamentos com efeito nesta base na geração: histórico próprio e recebidos aplicados."""
+    """Lançamentos desta base na geração: histórico próprio e recebidos, com a situação de cada um (``status``)."""
     events = [{
         "origin_device_id": row.origin_device_id, "sequence": int(row.sequence), "event_id": row.event_id,
         "entity_type": row.entity_type, "entity_id": row.entity_id, "operation": row.operation,
-        "created_at_utc": _iso(row.created_at_utc) or "", "payload_json": row.payload_json,
-    } for row in session.scalars(select(SyncEventModel).where(
-        SyncEventModel.sync_generation_id == generation_id, SyncEventModel.protocol_version == 1))]
-    events += [{
-        "origin_device_id": row.origin_device_id, "sequence": int(row.sequence), "event_id": row.event_id,
-        "entity_type": row.entity_type, "entity_id": row.entity_id, "operation": row.operation,
-        "created_at_utc": _iso(row.event_created_at_utc) or "", "payload_json": row.payload_json,
-    } for row in session.scalars(select(SyncInboxEventModel).where(
-        SyncInboxEventModel.sync_generation_id == generation_id,
-        SyncInboxEventModel.status == SyncInboxStatus.APPLIED.value))]
+        "created_at_utc": _iso(created_at) or "", "payload_json": row.payload_json, "status": status,
+        "state": (row.entity_type, row.entity_id, int(row.new_version), row.new_state_hash),
+    } for row, created_at, status in (
+        *((row, row.created_at_utc, SyncInboxStatus.APPLIED.value) for row in session.scalars(
+            select(SyncEventModel).where(SyncEventModel.sync_generation_id == generation_id,
+                                         SyncEventModel.protocol_version == 1))),
+        *((row, row.event_created_at_utc, row.status) for row in session.scalars(
+            select(SyncInboxEventModel).where(SyncInboxEventModel.sync_generation_id == generation_id))),
+    )]
     return sorted(events, key=lambda item: (item["origin_device_id"], item["sequence"], item["event_id"]))
+
+
+def _read_snapshot_frontiers(raw: Any) -> dict[str, dict[str, int]]:
+    if not isinstance(raw, dict) or any(
+            not isinstance(origins, dict) or any(type(value) is not int or value < 0 for value in origins.values())
+            for origins in raw.values()):
+        raise ValidationError("Lista de lançamentos da estação principal inválida no pacote de adesão.")
+    return raw
+
+
+def _states_the_hub_never_had(
+    session: Session, held: dict[str, dict[tuple[str, int], tuple[str, int]]], frontiers: dict[str, dict[str, int]],
+) -> set[tuple[str, str, int, str | None]]:
+    """Estados (tipo, registro, versão, resumo) que só saíram de lançamentos que a Sede não teve.
+
+    Só conta a geração em que ela esteve: das outras (anteriores à adesão dela), ela não sabe dizer.
+    """
+    known = {event_id for items in held.values() for event_id, state in items.values() if state == _HELD_DECIDED}
+    there: set[tuple[str, str, int, str | None]] = set()
+    missing: set[tuple[str, str, int, str | None]] = set()
+    for query in (
+        select(SyncEventModel).where(SyncEventModel.protocol_version == 1),
+        select(SyncInboxEventModel).where(SyncInboxEventModel.status == SyncInboxStatus.APPLIED.value),
+    ):
+        for row in session.scalars(query):
+            state = (row.entity_type, row.entity_id, int(row.new_version), row.new_state_hash)
+            slot, generation_id = (row.origin_device_id, int(row.sequence)), row.sync_generation_id
+            if generation_id not in held and generation_id not in frontiers:
+                continue
+            in_snapshot = slot not in held.get(generation_id, {}) and (
+                slot[1] <= frontiers.get(generation_id, {}).get(slot[0], 0))
+            (there if row.event_id in known or in_snapshot else missing).add(state)
+    return missing - there
+
+
+def _records_only_here(
+    session: Session, heads: list[dict[str, Any]], listed: set[tuple[str, str, int, str | None]],
+    never_there: set[tuple[str, str, int, str | None]], local_device_id: str,
+) -> list[LocalOnlyEvent]:
+    """Registros desta base que não estão no retrato da Sede e que nenhum lançamento da planilha já traz.
+
+    27/12/2026: o que veio num retrato, ou numa geração anterior, não tem lançamento na geração atual. Se a Sede
+    voltou a uma cópia mais antiga, ele existe só aqui, e a troca o apagaria sem aviso. Uma versão mais nova na Sede é
+    o normal (esta estação está atrasada), a menos que a daqui venha de um lançamento que a Sede nunca teve.
+    """
+    there = {(head["entity_type"], head["entity_id"]): (int(head["entity_version"]), head["state_hash"]) for head in heads}
+    _hash, records = compute_canonical_dataset_state_hash(session)
+    found = []
+    for record in records:
+        kind, entity_id, version = record["entity_type"], record["entity_id"], record["entity_version"]
+        state = (kind, entity_id, version, record["state_hash"])
+        hub_version, hub_hash = there.get((kind, entity_id), (0, None))
+        if state in listed or (version, record["state_hash"]) == (hub_version, hub_hash):
+            continue
+        row = session.get(ENTITY_MODEL_MAP[kind], entity_id)
+        deleted = getattr(row, "deleted_at", None) is not None
+        if state not in never_there and not (version > hub_version) and (
+                version < hub_version or _decided_there(session, state)):
+            continue
+        if not hub_version and deleted:
+            continue  # excluído aqui e desconhecido lá: a troca não perde nada
+        found.append(LocalOnlyEvent(
+            situation=LOCAL_ONLY_RECORD, origin_device_id=getattr(row, "device_id", None) or local_device_id,
+            sequence=0, event_id="", entity_type=kind, entity_id=entity_id,
+            operation="DELETE" if deleted else "UPDATE" if hub_version else "CREATE",
+            created_at_utc=_iso(getattr(row, "updated_at", None)) or "",
+            payload_json=json.dumps(record["projected_payload"], ensure_ascii=False, sort_keys=True),
+        ))
+    return found
+
+
+def _decided_there(session: Session, state: tuple[str, str, int, str | None]) -> bool:
+    """O estado daqui saiu de um lançamento conhecido. Como não está em ``never_there``, a Sede o tem e decidiu."""
+    kind, entity_id, version, state_hash = state
+    return any(session.scalar(select(func.count()).select_from(model).where(
+        model.entity_type == kind, model.entity_id == entity_id, model.new_version == version,
+        model.new_state_hash == state_hash,
+    )) for model in (SyncEventModel, SyncInboxEventModel))
 
 
 def _local_fingerprint(session: Session, events: list[dict[str, Any]]) -> str:
@@ -1020,6 +1291,19 @@ class SpokeJoinImporter:
         Exige: esta base participa da mesma sincronização (mesmo conjunto de dados); a geração atual
         dela é exatamente a geração anterior informada pela principal, e no pacote essa geração está
         encerrada; a estação principal é um dispositivo conhecido aqui e não revogado.
+
+        X-01 (27/12/2026), computador trocado. Uma cópia restaurada muda quem é a Sede, quem é o posto ou de onde a
+        linhagem segue; o que autoriza a troca é o pacote autenticado pelo código, da mesma sincronização e de uma
+        linhagem que se encontra com a desta base:
+
+        * o posto sem numeração própria na geração da cópia está num computador novo. É o único que adere de novo na
+          mesma geração, e só com identidade ainda não usada nela: o número não pode se repetir;
+        * a geração da Sede é nova para esta base: ela recomeçou. Pode ter outra identidade (computador novo, ou um
+          posto que tomou o lugar dela), e pode ter voltado a uma cópia que nem conhece a geração desta estação;
+        * a Sede que voltou ao computador de antes é aceita: o que a revogou aqui foi só a troca.
+
+        O que vai para a planilha sai de ``held_events``: o que a Sede não guarda com este identificador, ou guarda
+        sem que valha lá. Vão também os registros daqui que o retrato não tem (``_records_only_here``).
         """
         session = self.session
         meta = session.get(SyncDatasetMetadataModel, 1)
@@ -1030,49 +1314,120 @@ class SpokeJoinImporter:
         data, ancestry, _frontiers = _parse_join_payload(manifest, payload, local_device_id)
         if meta.dataset_id != manifest["dataset_id"]:
             raise SyncCausalError("Este pacote é de outra sincronização (outro conjunto de dados). Nada foi gravado.")
+        local_gen, hub_gen, hub_id = meta.current_generation_id, manifest["sync_generation_id"], manifest["hub_device_id"]
         previous = data.get("previous_generation")
-        local_gen = meta.current_generation_id
-        if not isinstance(previous, dict) or previous.get("generation_id") != local_gen:
+        known_there = isinstance(previous, dict) and previous.get("generation_id") == local_gen
+        new_computer = not known_there and not session.scalar(select(func.count()).select_from(SyncSequenceCounterModel).where(
+            SyncSequenceCounterModel.sync_generation_id == local_gen,
+            SyncSequenceCounterModel.origin_device_id == local_device_id,
+        ))
+        same_generation = hub_gen == local_gen
+        restarted = session.get(SyncGenerationModel, hub_gen) is None
+        lineage = {desc.generation_id: desc for desc in ancestry}
+        if not (new_computer if same_generation else restarted) or not lineage.keys() & _lineage(session, local_gen):
             raise SyncCausalError(
                 "A estação principal não reconhece a geração em que esta estação está. A readesão com troca "
                 "dos dados só vale para a estação que ficou na geração encerrada pelo recomeço. Nada foi gravado."
             )
-        closed = next((desc for desc in ancestry if desc.generation_id == local_gen), None)
-        if closed is None or str(closed.status) != SyncGenerationStatus.CLOSED.value:
+        if same_generation and identity_took_part(session, local_gen, local_device_id):
+            raise SyncCausalError(
+                "Este computador já participou desta sincronização com a mesma identidade, e a numeração dos "
+                "lançamentos se repetiria. Use “Readesão com troca dos dados” para criar uma identidade nova e peça "
+                "outro pacote com ela. Nada foi gravado."
+            )
+        closed = lineage.get(local_gen)
+        if not same_generation and closed is not None and str(closed.status) != SyncGenerationStatus.CLOSED.value:
             raise SyncCausalError("No pacote, a geração desta estação não aparece como encerrada. Nada foi gravado.")
-        hub = session.get(SyncPeerModel, manifest["hub_device_id"])
-        if hub is None or hub.status == SyncPeerStatus.REVOKED.value:
+        hub = session.get(SyncPeerModel, hub_id)
+        came_back = hub is not None and hub.status == SyncPeerStatus.REVOKED.value and (
+            restarted and hub.revocation_reason == HUB_REPLACED)
+        if (hub is None and not restarted) or (
+                hub is not None and hub.status == SyncPeerStatus.REVOKED.value and not came_back):
             raise SyncCausalError(
                 "A estação principal deste pacote não é um dispositivo conhecido (ou foi revogada) nesta "
                 "estação. Nada foi gravado."
             )
-        known_raw = previous.get("known_events")
-        if not isinstance(known_raw, dict):
-            raise ValidationError("Lista de lançamentos da geração anterior inválida no pacote de adesão.")
-        known: dict[tuple[str, int], str] = {}
-        for origin, items in known_raw.items():
-            if not isinstance(items, list):
-                raise ValidationError("Lista de lançamentos da geração anterior inválida no pacote de adesão.")
-            for item in items:
-                if (not isinstance(item, list) or len(item) != 2 or type(item[0]) is not int
-                        or not isinstance(item[1], str)):
-                    raise ValidationError("Lista de lançamentos da geração anterior inválida no pacote de adesão.")
-                known[(str(origin), item[0])] = item[1]
+        replaced_hubs = tuple(session.scalars(select(SyncPeerModel.peer_id).where(
+            SyncPeerModel.role == SyncPeerRole.HUB.value, SyncPeerModel.status != SyncPeerStatus.REVOKED.value,
+            SyncPeerModel.peer_id != hub_id,
+        ).order_by(SyncPeerModel.peer_id)))
+        informed, informed_frontiers = data.get("held_events"), data.get("snapshot_frontiers", {})
+        in_snapshot: dict[str, int] = {}
+        if informed is None and known_there:
+            held = _read_held(previous.get("known_events"))
+            never_there = set()  # pacote de versão anterior: das outras gerações ele não diz nada
+        elif isinstance(informed, dict):
+            everything = {generation_id: _read_held(items) for generation_id, items in informed.items()}
+            held = everything.get(local_gen, {})
+            by_generation = _read_snapshot_frontiers(informed_frontiers)
+            in_snapshot = by_generation.get(local_gen, {})
+            never_there = _states_the_hub_never_had(session, everything, by_generation)
+        else:
+            raise SyncCausalError(
+                "Este pacote foi preparado por uma versão anterior do Nexotiva, que não informa quais lançamentos a "
+                "estação principal já tem. Atualize o programa nela e prepare outro pacote. Nada foi gravado."
+            )
         local_only: list[LocalOnlyEvent] = []
+        listed: set[tuple[str, str, int, str | None]] = set()  # estados que a planilha já traz
         local_events = _local_events(session, local_gen)
         for event in local_events:
-            slot = (event["origin_device_id"], event["sequence"])
-            hub_event = known.get(slot)
-            if hub_event == event["event_id"]:
+            hub_event, state = held.get((event["origin_device_id"], event["sequence"]), (None, _HELD_DECIDED))
+            if hub_event is None and event["sequence"] <= in_snapshot.get(event["origin_device_id"], 0):
+                continue  # ela o recebeu num retrato; se o registro não estiver lá, sai logo abaixo
+            fields = {key: value for key, value in event.items() if key not in ("status", "state")}
+            if event["status"] != SyncInboxStatus.APPLIED.value:
+                # Recebido que não chegou a valer aqui: se a Sede também não o tem, esta era a última cópia.
+                if hub_event != event["event_id"]:
+                    local_only.append(LocalOnlyEvent(situation=(
+                        LOCAL_ONLY_WAITED_HERE if event["status"] in WAITING_STATUSES else LOCAL_ONLY_NOT_VALID_HERE
+                    ), **fields))
                 continue
-            local_only.append(LocalOnlyEvent(
-                situation=LOCAL_ONLY_MISSING if hub_event is None else LOCAL_ONLY_OTHER_VERSION, **event,
-            ))
+            if hub_event == event["event_id"] and state == _HELD_DECIDED:
+                continue
+            if hub_event is None:
+                situation = LOCAL_ONLY_MISSING
+            elif hub_event != event["event_id"]:
+                situation = LOCAL_ONLY_OTHER_VERSION
+            else:  # numa geração encerrada, o que esperava já não será decidido
+                situation = LOCAL_ONLY_WAITING if same_generation and state == _HELD_WAITING else LOCAL_ONLY_REFUSED
+            local_only.append(LocalOnlyEvent(situation=situation, **fields))
+            listed.add(event["state"])
+        local_only += _records_only_here(session, data.get("heads") or [], listed, never_there, local_device_id)
         return RejoinPlan(
             previous_generation_id=local_gen, local_only=tuple(local_only),
             fingerprint=_local_fingerprint(session, local_events),
             local_entities=len(compute_canonical_dataset_state_hash(session)[1]),
+            new_computer=new_computer, replaced_hubs=replaced_hubs,
+            held_ids=frozenset(event_id for event_id, _state in held.values()),
         )
+
+    def _clear_generation_state(self, generation_id: str, held_ids: frozenset[str], now: datetime) -> None:
+        """Posto num computador novo que volta à mesma geração: as marcas da cópia dão lugar às do pacote.
+
+        Do histórico e do recebido fica só o que a Sede também guarda. O resto (já na planilha e no backup conferido,
+        a mesma justificativa da troca dos dados) sai: se ficasse, seria devolvido na próxima recuperação da Sede,
+        em dobro com o relançado à mão, e um número que ela voltou a usar pareceria adulteração. O recebido que ainda
+        esperava uma decisão já está decidido no retrato. A numeração antiga também sai: se a base voltar ao
+        computador de antes, aquela identidade não continua de onde parou.
+        """
+        session = self.session
+        reconciler = SyncReconciliationService(session)
+        for row in session.scalars(select(SyncInboxEventModel).where(
+            SyncInboxEventModel.sync_generation_id == generation_id,
+            SyncInboxEventModel.status.in_(WAITING_STATUSES),
+        )):
+            reconciler._close_conflict(row, row.event_id, now)
+            row.status = SyncInboxStatus.REJECTED.value
+            row.rejection_code = "REPLACED_BY_REJOIN"
+            row.rejection_reason = "Os dados desta estação foram trocados pelos da estação principal na readesão."
+        session.flush()
+        for model in (SyncEventModel, SyncInboxEventModel):
+            rows = session.execute(select(model.sequence, model.event_id).where(model.sync_generation_id == generation_id))
+            for event_id in [event_id for _sequence, event_id in rows if event_id not in held_ids]:
+                session.execute(delete(model).where(model.event_id == event_id))
+        for model in (SyncEntityHeadModel, SyncOriginStateModel, SyncPeerStreamCheckpointModel, SyncSequenceCounterModel):
+            session.execute(delete(model).where(model.sync_generation_id == generation_id))
+        session.flush()
 
     def accept_replacing(
         self, *, manifest: dict[str, Any], payload: bytes, keys: JoinKeys, local_device_id: str, plan: RejoinPlan,
@@ -1112,7 +1467,7 @@ class SpokeJoinImporter:
         # qualquer geração. Lido do histórico próprio, que a troca preserva.
         own_created = {(entity_type, str(entity_id)) for entity_type, entity_id in session.execute(
             select(SyncEventModel.entity_type, SyncEventModel.entity_id).where(
-                SyncEventModel.origin_device_id == local_device_id,
+                SyncEventModel.origin_device_id.in_(own_identities(session, local_device_id)),
                 SyncEventModel.operation == SyncOperation.CREATE.value,
                 SyncEventModel.protocol_version == 1,
             ))}
@@ -1130,12 +1485,27 @@ class SpokeJoinImporter:
         )):
             pairing.status = SyncPairingStatus.SUPERSEDED.value
             pairing.closed_at_utc = now
+        for peer_id in plan.replaced_hubs:
+            # Senão haveria duas Sedes aqui, e o computador antigo, ligado de novo, ainda seria aceito.
+            old_hub = session.get(SyncPeerModel, peer_id)
+            old_hub.status = SyncPeerStatus.REVOKED.value
+            old_hub.revoked_at_utc = old_hub.updated_at_utc = now
+            old_hub.revocation_reason = HUB_REPLACED
         session.flush()
+        if plan.previous_generation_id == manifest["sync_generation_id"]:
+            self._clear_generation_state(plan.previous_generation_id, plan.held_ids, now)
+        elif all(desc.generation_id != plan.previous_generation_id for desc in ancestry):
+            # A Sede voltou a uma cópia de antes desta geração: aqui ela se encerra sem continuação.
+            abandoned = session.get(SyncGenerationModel, plan.previous_generation_id)
+            abandoned.status, abandoned.closed_at_utc = SyncGenerationStatus.CLOSED.value, now
+            abandoned.closure_reason = "REPLACED_BY_REJOIN"
+            session.flush()
         result = self._adopt(
             manifest=manifest, data=data, ancestry=ancestry, frontiers=frontiers, keys=keys,
             local_device_id=local_device_id, audit=audit, existing=True, own_created=own_created,
             extra_audit={
                 "replaced_local_data": True, "previous_generation_id": plan.previous_generation_id,
+                "new_computer": plan.new_computer, "replaced_hub_ids": list(plan.replaced_hubs),
                 "removed_records": removed, "local_entities_before": plan.local_entities,
                 "local_only_events": len(plan.local_only),
                 "local_only_slots": [[item.origin_device_id, item.sequence, item.situation] for item in plan.local_only],
@@ -1146,7 +1516,7 @@ class SpokeJoinImporter:
         return replace(
             result, replaced_local_data=True, previous_generation_id=plan.previous_generation_id,
             backup_path=str(backup_path), report_path=str(written),
-            local_only_events=len(plan.local_only), removed_records=removed,
+            local_only_events=len(plan.local_only), removed_records=removed, new_computer=plan.new_computer,
         )
 
     def _adopt(
@@ -1260,7 +1630,8 @@ class SpokeJoinImporter:
             "event": "JOIN_PACKAGE_ACCEPTED", "join_id": manifest["join_id"], "generation_id": gen_id,
             "hub_device_id": hub_id, "hub_device_name": manifest["hub_device_name"],
             "entities_count": len(records), "snapshot_state_hash": recomputed,
-            "origin_frontiers": dict(sorted(frontiers.items())), **extra_audit,
+            "origin_frontiers": dict(sorted(frontiers.items())),
+            "spoke_device_id": local_device_id, **_pack_hub_knowledge(data), **extra_audit,
             **({"own_created_records": own_records} if existing else {}),
         })
         session.flush()
