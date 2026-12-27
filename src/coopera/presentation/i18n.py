@@ -47,9 +47,12 @@ def install_portuguese_translations(app: QCoreApplication) -> bool:
 
     Chamar de novo não instala um segundo tradutor.
     """
+    locale = QLocale(QLocale.Language.Portuguese, QLocale.Country.Brazil)
+    # A6 (26/12/2026): os meses e dias do calendário seguem o idioma padrão, e não a tradução. Num Windows em
+    # inglês, apareciam em inglês.
+    QLocale.setDefault(locale)
     if installed_translator(app) is not None:
         return True
-    locale = QLocale(QLocale.Language.Portuguese, QLocale.Country.Brazil)
     for directory in _candidate_dirs():
         translator = QTranslator(app)
         if translator.load(locale, _CATALOG, "_", str(directory)) and app.installTranslator(translator):
@@ -64,6 +67,7 @@ def install_portuguese_translations(app: QCoreApplication) -> bool:
 
 def remove_portuguese_translations(app: QCoreApplication) -> None:
     """Desfaz :func:`install_portuguese_translations` (usado nos testes)."""
+    QLocale.setDefault(QLocale.system())
     translator = installed_translator(app)
     if translator is not None:
         app.removeTranslator(translator)
