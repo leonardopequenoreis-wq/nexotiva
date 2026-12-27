@@ -47,6 +47,7 @@ from coopera.utils.formatting import (
     member_labels,
     plural,
 )
+from coopera.utils.text import TypedText
 
 
 @dataclass
@@ -87,7 +88,7 @@ class MemberDTO:
 
 
 @dataclass
-class MemberCreateDTO:
+class MemberCreateDTO(TypedText):
     """Dados de entrada para cadastrar novo cooperado."""
     name: str
     internal_code: str | None = None
@@ -100,7 +101,7 @@ class MemberCreateDTO:
 
 
 @dataclass
-class MemberUpdateDTO:
+class MemberUpdateDTO(TypedText):
     """Dados para atualização de cooperado existente."""
     id: str
     name: str
@@ -178,7 +179,7 @@ class TransactionDTO:
 
 
 @dataclass
-class TransactionCreateDTO:
+class TransactionCreateDTO(TypedText):
     """Dados de entrada para novo lançamento financeiro."""
     transaction_date: date
     description: str
@@ -336,7 +337,7 @@ class ProductDTO:
 
 
 @dataclass
-class ProductCreateDTO:
+class ProductCreateDTO(TypedText):
     """Dados para cadastro de novo produto no catálogo."""
     name: str
     code: str | None = None
@@ -346,7 +347,7 @@ class ProductCreateDTO:
 
 
 @dataclass
-class ProductUpdateDTO:
+class ProductUpdateDTO(TypedText):
     """Dados para atualização de produto no catálogo."""
     id: str
     name: str
@@ -395,7 +396,7 @@ class ProductionRecordDTO:
 
 
 @dataclass
-class ProductionRecordCreateDTO:
+class ProductionRecordCreateDTO(TypedText):
     """Dados para registrar uma nova colheita ou entrega de cooperado."""
     production_date: date
     member_id: str
@@ -468,7 +469,7 @@ class BuyerDTO:
 
 
 @dataclass
-class BuyerCreateDTO:
+class BuyerCreateDTO(TypedText):
     """Dados para cadastrar novo comprador."""
     name: str
     buyer_type: BuyerType
@@ -479,12 +480,13 @@ class BuyerCreateDTO:
     notes: str | None = None
 
     def __post_init__(self) -> None:
+        super().__post_init__()
         if not isinstance(self.buyer_type, BuyerType):
             self.buyer_type = BuyerType(self.buyer_type)
 
 
 @dataclass
-class BuyerUpdateDTO:
+class BuyerUpdateDTO(TypedText):
     """Dados para atualizar comprador existente."""
     id: str
     name: str
@@ -497,6 +499,7 @@ class BuyerUpdateDTO:
     notes: str | None = None
 
     def __post_init__(self) -> None:
+        super().__post_init__()
         if not isinstance(self.buyer_type, BuyerType):
             self.buyer_type = BuyerType(self.buyer_type)
 
@@ -524,7 +527,7 @@ class SaleItemDTO:
 
 
 @dataclass
-class SaleItemCreateDTO:
+class SaleItemCreateDTO(TypedText):
     """Dados para criar um item de venda."""
     product_id: str
     quantity: Decimal | str | float
@@ -672,7 +675,7 @@ class SalePaymentLedgerDTO:
 
 
 @dataclass
-class SaleCreateDTO:
+class SaleCreateDTO(TypedText):
     """Dados para registrar nova venda."""
     buyer_id: str
     sale_date: date
@@ -681,6 +684,7 @@ class SaleCreateDTO:
     notes: str | None = None
 
     def __post_init__(self) -> None:
+        super().__post_init__()
         if not isinstance(self.payment_status, PaymentStatus):
             self.payment_status = PaymentStatus(self.payment_status)
 
@@ -751,7 +755,7 @@ class InventoryMovementDTO:
 
 
 @dataclass
-class InventoryMovementCreateDTO:
+class InventoryMovementCreateDTO(TypedText):
     """Dados para lançar movimentação avulsa de estoque."""
     product_id: str
     movement_type: MovementType
@@ -763,6 +767,7 @@ class InventoryMovementCreateDTO:
     batch_or_lot: str | None = None
 
     def __post_init__(self) -> None:
+        super().__post_init__()
         if not isinstance(self.movement_type, MovementType):
             self.movement_type = MovementType(self.movement_type)
 
@@ -883,7 +888,7 @@ class ProductionCostDTO:
 
 
 @dataclass
-class ProductionCostCreateDTO:
+class ProductionCostCreateDTO(TypedText):
     """Dados para criar novo lançamento de custo de produção."""
     category: CostCategory
     allocation_method: AllocationMethod
@@ -896,7 +901,7 @@ class ProductionCostCreateDTO:
 
 
 @dataclass
-class ProductionCostUpdateDTO:
+class ProductionCostUpdateDTO(TypedText):
     """Dados para atualizar lançamento de custo existente."""
     id: str
     category: CostCategory
@@ -1213,7 +1218,7 @@ class UserDTO:
 
 
 @dataclass
-class UserCreateDTO:
+class UserCreateDTO(TypedText):
     """Dados para cadastro de novo operador."""
     username: str
     full_name: str
@@ -1223,6 +1228,7 @@ class UserCreateDTO:
     must_change_password: bool = True
 
     def __post_init__(self):
+        super().__post_init__()
         if not self.initial_password and self.password:
             self.initial_password = self.password
         elif not self.password and self.initial_password:
@@ -1230,7 +1236,7 @@ class UserCreateDTO:
 
 
 @dataclass
-class UserUpdateDTO:
+class UserUpdateDTO(TypedText):
     """Dados para edição de cadastro de operador."""
     id: str
     full_name: str
@@ -1403,7 +1409,7 @@ class AuditLogFilterDTO:
 
 
 @dataclass
-class FinancialTitleCreateDTO:
+class FinancialTitleCreateDTO(TypedText):
     """Dados para emissão de título financeiro único ou parcelado."""
     title_type: TitleType
     issue_date: date
@@ -1463,7 +1469,7 @@ class SaleReceivableDTO:
 
 
 @dataclass
-class FinancialTitleSettlementCreateDTO:
+class FinancialTitleSettlementCreateDTO(TypedText):
     """Dados para baixa parcial ou integral de um título financeiro."""
     title_id: str
     command_id: str
@@ -1510,7 +1516,7 @@ class ProjectedCashFlowDTO:
 
 
 @dataclass
-class ContributionPolicyCreateDTO:
+class ContributionPolicyCreateDTO(TypedText):
     """Configuração de política livre de contribuição operacional (D07)."""
     name: str
     applicable_modality: str
@@ -1558,7 +1564,7 @@ class ContributionAssessmentDTO:
 
 
 @dataclass
-class CommercialOperationCreateDTO:
+class CommercialOperationCreateDTO(TypedText):
     """Registro de operação mediada (entrega direta) ou venda particular declarada."""
     command_id: str
     modality: CommercialModality
@@ -1576,7 +1582,7 @@ class CommercialOperationCreateDTO:
 
 
 @dataclass
-class CommercialOperationDeliveryCreateDTO:
+class CommercialOperationDeliveryCreateDTO(TypedText):
     """Entrega aceita de uma operação mediada (A05, Q2). Sem preço, a apuração fica pendente."""
     command_id: str
     operation_id: str
@@ -1723,7 +1729,7 @@ class MemberAccountStatementDTO:
 
 
 @dataclass
-class CustodyAuthorizationCreateDTO:
+class CustodyAuthorizationCreateDTO(TypedText):
     """Solicitação de liberação explícita de estoque em custódia para comercialização (§5.3)."""
     command_id: str
     member_id: str
@@ -1770,7 +1776,7 @@ class ReleaseElsewhereDTO:
 
 
 @dataclass
-class StockReservationCreateDTO:
+class StockReservationCreateDTO(TypedText):
     """Solicitação de reserva de estoque próprio disponível (F14)."""
     command_id: str
     product_id: str
@@ -1801,7 +1807,7 @@ class StockReservationDTO:
 
 
 @dataclass
-class SaleDeliveryCreateDTO:
+class SaleDeliveryCreateDTO(TypedText):
     """Registro de entrega parcial ou devolução de um item de venda (F24)."""
     command_id: str
     sale_id: str
@@ -1874,7 +1880,7 @@ class PhysicalCountItemDTO:
 
 
 @dataclass
-class PhysicalCountAdjustmentDTO:
+class PhysicalCountAdjustmentDTO(TypedText):
     """Resultado individual de conciliação de um produto na contagem física."""
     product_id: str
     product_name: str
@@ -1913,7 +1919,7 @@ class ActionableAlertDTO:
 
 
 @dataclass
-class OperationalDocumentCreateDTO:
+class OperationalDocumentCreateDTO(TypedText):
     """Entrada para cadastro de documento ou pendência operacional (CND10)."""
     entity_type: str  # MEMBER | SALE | COMMERCIAL_OPERATION | COOPERATIVE
     doc_type: str
@@ -2039,7 +2045,7 @@ class ContributionAccountabilityReportDTO:
 
 
 @dataclass
-class ContractItemCreateDTO:
+class ContractItemCreateDTO(TypedText):
     """Item de meta de volume/preço dentro de um contrato comercial."""
     product_id: str
     committed_quantity: Decimal
@@ -2049,7 +2055,7 @@ class ContractItemCreateDTO:
 
 
 @dataclass
-class CommercialContractCreateDTO:
+class CommercialContractCreateDTO(TypedText):
     """Entrada para criação de proposta ou contrato comercial (F23)."""
     buyer_id: str
     title: str
@@ -2131,7 +2137,7 @@ class CommercialContractDTO:
 
 
 @dataclass
-class MemberSupplyCommitmentCreateDTO:
+class MemberSupplyCommitmentCreateDTO(TypedText):
     """Entrada para registro de oferta prevista por cooperado (F29)."""
     member_id: str
     product_id: str
@@ -2176,7 +2182,7 @@ class ProductSupplyBalanceDTO:
 
 
 @dataclass
-class CollectionPointCreateDTO:
+class CollectionPointCreateDTO(TypedText):
     """Entrada para cadastro de ponto de coleta comunitário (CND09)."""
     name: str
     community: str
@@ -2200,7 +2206,7 @@ class CollectionPointDTO:
 
 
 @dataclass
-class CollectionScheduleCreateDTO:
+class CollectionScheduleCreateDTO(TypedText):
     """Entrada para agendamento de coleta ou expedição (F26)."""
     collection_point_id: str
     scheduled_date: date
@@ -2243,7 +2249,7 @@ class CollectionScheduleDTO:
 
 
 @dataclass
-class PriceFixationCreateDTO:
+class PriceFixationCreateDTO(TypedText):
     """Entrada para fixação posterior de preço total/parcial (F08)."""
     command_id: str
     member_id: str
@@ -2284,7 +2290,7 @@ class PriceFixationDTO:
 
 
 @dataclass
-class QualityInspectionCreateDTO:
+class QualityInspectionCreateDTO(TypedText):
     """Entrada para registro opcional de laudo de qualidade (F13)."""
     product_id: str
     inspection_date: date

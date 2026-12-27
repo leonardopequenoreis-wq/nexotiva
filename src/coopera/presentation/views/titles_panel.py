@@ -78,6 +78,7 @@ from coopera.presentation.components.table_utils import (
     configure_responsive_table,
     finalize_table_display,
 )
+from coopera.presentation.components.text_limit import limit_text
 from coopera.presentation.components.wrapping_bar import WrappingBar
 from coopera.presentation.styles.palette import palette
 from coopera.utils.formatting import format_count, format_currency, id_mark, plural
@@ -148,6 +149,7 @@ class TitleDialog(QDialog):
         self.desc_input = QLineEdit()
         self.desc_input.setAccessibleName("Descrição do título financeiro")
         self.desc_input.setPlaceholderText("Ex.: Acerto de entrega, compra de embalagens, venda a prazo...")
+        limit_text(self.desc_input)
         form.addRow("Descrição*:", self.desc_input)
 
         self.amount_input = QLineEdit()

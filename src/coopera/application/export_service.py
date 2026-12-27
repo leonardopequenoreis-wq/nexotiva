@@ -20,6 +20,7 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 
 from coopera.config import config
 from coopera.utils.atomic_io import replace_export_file, safe_create_temp_file
+from coopera.utils.text import clean_text
 
 FORMULA_TRIGGER_CHARS = ("=", "+", "-", "@")
 LEADING_CONTROL_CHARS = ("\t", "\r", "\n")
@@ -81,10 +82,14 @@ def _atomic_save_workbook(wb: Workbook, target: Path) -> None:
 
 
 def _sanitize_spreadsheet_text(value: Any) -> str:
-    """Neutraliza Formula Injection (CWE-1236), incluindo bypasses por espaços/controles à esquerda."""
+    """Neutraliza Formula Injection (CWE-1236), incluindo bypasses por espaços/controles à esquerda.
+
+    Também tira o caractere invisível (A1): o que já estava gravado, ou veio de outra estação, não impede mais
+    o arquivo de sair.
+    """
     if value is None:
         return ""
-    text = str(value)
+    text = clean_text(str(value))
     if not text:
         return ""
     stripped = text.lstrip()

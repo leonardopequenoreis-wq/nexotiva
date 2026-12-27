@@ -8,7 +8,12 @@ from datetime import UTC, date, datetime
 from decimal import Decimal
 
 from coopera.application.cash_rules import negative_cash_after
-from coopera.application.corrections import changed_fields, required_reason, snapshot
+from coopera.application.corrections import (
+    changed_fields,
+    check_description_length,
+    required_reason,
+    snapshot,
+)
 from coopera.application.dtos import (
     CategoryDTO,
     NegativeCashDTO,
@@ -27,6 +32,7 @@ from coopera.domain.value_objects import AuditAction, Permission, TransactionTyp
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
 from coopera.infrastructure.repositories.finance_repo import FinanceRepository
 from coopera.infrastructure.repositories.member_repo import MemberRepository
+from coopera.utils.text import clean_text
 from coopera.utils.validators import parse_decimal
 
 _CORRECTABLE_LABELS = {
@@ -141,6 +147,8 @@ class FinanceService:
         # Sem ``exact``: outros serviços lançam aqui valores calculados, arredondados ao centavo de propósito
         # (test_monetary_precision). O que a pessoa digita chega como texto e já é recusado com casas a mais.
         dec_amount = parse_decimal(dto.amount)
+        if current is None or dto.description != clean_text(current.description or ""):
+            check_description_length(dto.description or "")
 
         # Se houver cooperado vinculado, verifica existência e situação ativa
         if dto.member_id:
