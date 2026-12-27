@@ -148,6 +148,8 @@ python -m venv .venv-build
 
 Antes de chamar o PyInstaller, o `build_exe.py` confere se cada pacote instalado tem exatamente a versão do `requirements.lock`. Se algum faltar ou divergir, o build para e lista as diferenças. O programa é sempre compilado do zero, sem aproveitar código de uma geração anterior.
 
+O que entra no pacote está numa lista fechada, em `scripts/package_contents.py`. Do Qt vão só os módulos que o programa usa, todos sob LGPLv3; o teclado virtual, que é GPLv3, fica de fora. O build para se faltar um arquivo da lista, se aparecer um que não está nela ou se algum componente estiver sem aviso em `LICENSES/THIRD_PARTY.txt`. O `package_release.py` repete a conferência dos arquivos e dos avisos antes de criar o ZIP. Ao mudar uma dependência, gere os avisos de novo com `scripts/generate_third_party_licenses.py`, no ambiente do build.
+
 Com o mesmo interpretador que gerou o executável, empacote a distribuição em uma pasta nova.
 
 ```powershell

@@ -42,7 +42,7 @@ jobs:
 
       - name: Bandit SAST (src + scripts)
         if: ${{ !cancelled() && steps.install-tools.outcome == 'success' }}
-        run: bandit -r src scripts/build_exe.py scripts/generate_third_party_licenses.py scripts/package_release.py scripts/run_synthetic_tests.py -ll -ii --format txt
+        run: bandit -r src scripts/build_exe.py scripts/generate_third_party_licenses.py scripts/package_contents.py scripts/package_release.py scripts/run_synthetic_tests.py -ll -ii --format txt
 
       - name: Audit locked dependencies (requirements.lock)
         if: ${{ !cancelled() && steps.install-tools.outcome == 'success' }}

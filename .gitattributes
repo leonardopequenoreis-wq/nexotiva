@@ -10,6 +10,7 @@
 LICENSE text eol=lf
 NOTICE text eol=lf
 LICENSES/*.txt text eol=lf
+LICENSES/components/*.txt text eol=lf
 *.ico binary
 *.ttf binary
 *.png binary

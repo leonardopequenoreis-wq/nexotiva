@@ -11,6 +11,7 @@ A13: o SBOM do pacote declara, dentro do próprio arquivo, que descreve o ambien
 from __future__ import annotations
 
 import importlib.util
+import sys
 from pathlib import Path
 
 from coopera.infrastructure.repositories.product_repo import ProductRepository
@@ -31,7 +32,11 @@ def test_product_repository_has_no_default_catalog_seed():
 def _package_release():
     spec = importlib.util.spec_from_file_location("package_release", ROOT / "scripts" / "package_release.py")
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    sys.path.insert(0, str(ROOT / "scripts"))  # os scripts importam uns aos outros pela própria pasta
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.path.remove(str(ROOT / "scripts"))
     return module
 
 

@@ -17,6 +17,7 @@ from importlib.metadata import distributions
 from pathlib import Path
 from urllib.parse import quote
 
+import package_contents
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
@@ -111,6 +112,8 @@ def package_release(source: Path, output: Path) -> None:
     ]
     if any(not path.is_file() or path.stat().st_size == 0 for path in required):
         raise ValueError("Distribuição incompleta: verifique o executável e as licenças obrigatórias.")
+    if found := package_contents.problems(source / "_internal"):
+        raise ValueError("O pacote tem arquivos que não podem ser distribuídos assim:\n  " + "\n  ".join(found))
     entries = sorted(source.rglob("*"))
     if any(
         path.is_symlink()

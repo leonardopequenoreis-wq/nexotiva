@@ -7,7 +7,7 @@
   cobrindo toda dependência declarada no ``pyproject.toml`` com versão compatível. Inc 163 ("Adicionar
   hashes", 12/12/2026): cada pacote leva hashes SHA-256, para instalar com ``--require-hashes``.
 * Decisão 8, "Versionar cópia limpa": ``COOPERA.spec`` versionado, só com caminhos relativos à pasta
-  do próprio arquivo, e espelhando o build de ``scripts/build_exe.py`` (nome, ícone, dados, imports).
+  do próprio arquivo. Desde 27/12/2026 (X-11) é a única receita: ``scripts/build_exe.py`` só a chama.
 """
 
 from __future__ import annotations
@@ -17,7 +17,6 @@ import sys
 import tomllib
 from pathlib import Path
 
-import pytest
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
@@ -146,7 +145,7 @@ def _build_exe_command(monkeypatch) -> list[str]:
     pins = dict(build_exe._PIN.findall((ROOT / build_exe.LOCK_FILE).read_text(encoding="utf-8")))
     monkeypatch.setattr(build_exe, "_installed_version", pins.get)
     monkeypatch.setattr(build_exe, "generate_third_party_licenses", lambda path: Path(path))
-    monkeypatch.setattr(build_exe.shutil, "rmtree", lambda *a, **k: None)
+    monkeypatch.setattr(build_exe.package_contents, "problems", lambda _internal: [])  # não há pasta montada
     commands: list[list[str]] = []
 
     class _Done:
@@ -163,39 +162,33 @@ def test_build_always_compiles_from_scratch(monkeypatch):
     assert "--clean" in _build_exe_command(monkeypatch)
 
 
-def _rel(path: str) -> str:
-    return Path(path).resolve().relative_to(ROOT).as_posix()
+def test_build_runs_the_versioned_recipe_and_nothing_else(monkeypatch):
+    command = _build_exe_command(monkeypatch)
+    assert command[1:] == ["-m", "PyInstaller", "--noconfirm", "--clean", str(SPEC)]
 
 
-def test_spec_mirrors_build_exe(monkeypatch):
-    if not (ROOT / "LICENSES" / "THIRD_PARTY.txt").is_file():
-        pytest.skip("LICENSES/THIRD_PARTY.txt é gerado no build")
-    cmd = _build_exe_command(monkeypatch)
+def test_spec_builds_one_folder_without_console(monkeypatch):
     calls = _run_spec(monkeypatch)
     analysis, exe, collect = calls["Analysis"], calls["EXE"], calls["COLLECT"]
-
-    expected_datas = set()
-    for part in cmd:
-        if part.startswith("--add-data="):
-            source, dest = part.removeprefix("--add-data=").rsplit(";", 1)
-            expected_datas.add((_rel(source), dest))
-    spec_datas = {(_rel(source), dest) for source, dest in analysis["datas"]}
-    assert spec_datas == expected_datas
-
-    expected_hidden = {p.removeprefix("--hidden-import=") for p in cmd if p.startswith("--hidden-import=")}
-    assert set(analysis["hiddenimports"]) == expected_hidden
-
-    entry = cmd[-1]
-    assert [_rel(p) for p in analysis["args"][0]] == [_rel(entry)]
-    paths = [p.removeprefix("--paths=") for p in cmd if p.startswith("--paths=")]
-    assert [_rel(p) for p in analysis["pathex"]] == [_rel(p) for p in paths]
-
-    name = next(p.removeprefix("--name=") for p in cmd if p.startswith("--name="))
-    icon = next(p.removeprefix("--icon=") for p in cmd if p.startswith("--icon="))
-    assert exe["name"] == name == collect["name"]
-    assert _rel(exe["icon"]) == _rel(icon)
-    assert exe["console"] is False and "--windowed" in cmd
-    assert exe["exclude_binaries"] is True and "--onedir" in cmd
+    src = ROOT / "src"
+    assert [Path(p) for p in analysis["args"][0]] == [src / "coopera" / "main.py"]
+    assert [Path(p) for p in analysis["pathex"]] == [src]
+    assert exe["name"] == collect["name"] == "Nexotiva"
+    assert exe["console"] is False and exe["exclude_binaries"] is True
+    assert {Path(source).name for source, dest in analysis["datas"] if dest == "LICENSES"} == {
+        "LGPL-3.0.txt", "GPL-3.0.txt", "OFL-1.1-Montserrat.txt", "THIRD_PARTY.txt",
+    }
+    assert {Path(source).name for source, dest in analysis["datas"] if dest == "."} == {"alembic.ini", "LICENSE", "NOTICE"}
+    folders = {dest: Path(source) for source, dest in analysis["datas"] if dest not in (".", "LICENSES")}
+    assert folders == {
+        "coopera/infrastructure/database/migrations": src / "coopera" / "infrastructure" / "database" / "migrations",
+        "coopera/presentation/assets": src / "coopera" / "presentation" / "assets",
+    }
+    assert set(analysis["hiddenimports"]) == {
+        "PySide6.QtSvg", "rfc8785", "openpyxl", "logging.config", "logging.handlers",
+    }
+    assert Path(exe["icon"]) == src / "coopera" / "presentation" / "assets" / "brand" / "nexotiva_app.ico"
+    assert exe["upx"] is False and collect["upx"] is False  # as DLLs vão como vieram
 
 
 def test_spec_data_sources_exist(monkeypatch):

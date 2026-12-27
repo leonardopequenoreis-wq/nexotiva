@@ -14,9 +14,13 @@ Third-Party Components Notice
 This software uses third-party open-source libraries, each governed by its own
 license terms:
 
-1. PySide6 / shiboken6 (Qt for Python)
+1. PySide6 / shiboken6 (Qt for Python) and the Qt 6 libraries
    License: GNU Lesser General Public License v3.0 (LGPL-3.0-only)
    Source: https://code.qt.io/cgit/pyside/pyside-setup.git/
+           https://download.qt.io/official_releases/qt/
+   The Windows package ships only Qt Core, Gui, Widgets, PrintSupport and Svg,
+   with the plugins they need. Qt modules offered only under the GPL, such as
+   Qt Virtual Keyboard, are not used and are not included.
    Note: When redistributing compiled binary packages (e.g., via PyInstaller),
    preserve dynamic linking (--onedir) and include a copy of the LGPLv3 license
    so recipients may relink or replace the Qt/PySide6 shared libraries.
@@ -28,3 +32,27 @@ license terms:
 6. cryptography — Apache License 2.0 or BSD 3-Clause (https://github.com/pyca/cryptography)
 7. Montserrat Font Family — SIL Open Font License 1.1 (https://github.com/JulietaUla/Montserrat)
    License text included in LICENSES/OFL-1.1-Montserrat.txt.
+
+The Windows package also carries, inside the files above or beside them:
+
+8. CPython — PSF License Version 2 (https://www.python.org/)
+9. OpenSSL — Apache License 2.0 (https://www.openssl.org/)
+   Copyright (c) The OpenSSL Project Authors.
+10. SQLite (public domain), libffi (MIT), bzip2, liblzma (0BSD), Zstandard
+    (BSD 3-Clause) and zlib-ng (zlib License)
+11. FreeType, HarfBuzz, libjpeg-turbo and libpng, inside the Qt libraries
+    Portions of this software are copyright (c) The FreeType Project.
+    This software is based in part on the work of the Independent JPEG Group.
+12. defusedxml — PSF License Version 2
+13. PyInstaller loader — GPL 2.0 or later with an exception that allows
+    distributing the packaged program under any license
+14. Microsoft Visual C++ Runtime, redistributed unmodified
+
+15. PCRE2 and other code incorporated in the Qt libraries
+16. Feather icons — MIT License. Copyright (c) 2013-2023 Cole Bemis.
+    The alert, check and close icons follow Feather drawings.
+
+Versions, copyright notices and license texts are in LICENSES/THIRD_PARTY.txt.
+Two kinds of component are identified there by name, license and the address of
+the official text, without reproducing it: the Microsoft runtime and the smaller
+pieces of code that Qt itself incorporates.

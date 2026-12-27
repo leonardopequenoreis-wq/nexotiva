@@ -27,6 +27,7 @@ def build_module(monkeypatch):
     stub = types.ModuleType("generate_third_party_licenses")
     stub.generate_third_party_licenses = lambda *_a, **_k: None
     monkeypatch.setitem(sys.modules, "generate_third_party_licenses", stub)
+    monkeypatch.syspath_prepend(str(ROOT / "scripts"))
     spec = importlib.util.spec_from_file_location("build_exe_inc170", ROOT / "scripts" / "build_exe.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -59,7 +60,6 @@ def test_build_stops_before_pyinstaller_when_environment_differs(build_module, m
     monkeypatch.setattr(build_module, "_installed_version", lambda _name: "0.0")
     monkeypatch.setattr(build_module.subprocess, "run", lambda *a, **k: calls.append(a))
     monkeypatch.setattr(build_module, "generate_third_party_licenses", lambda *a, **k: calls.append(a))
-    monkeypatch.setattr(build_module.shutil, "rmtree", lambda *a, **k: calls.append(a))
     with pytest.raises(SystemExit) as stop:
         build_module.build()
     assert stop.value.code == 1 and calls == []

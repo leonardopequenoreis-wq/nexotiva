@@ -23,6 +23,7 @@ Correções pedidas pela auditoria independente feita sobre a 0.10.1. O banco n�
 - **Duas correções da mesma entrega:** quando duas estações corrigiam a mesma entrega, o preço podia ser fixado nas duas, e a cooperativa ficava devendo em dobro. Agora a entrega em conciliação não pode ter o preço fixado até ser resolvida.
 - **Venda sem contribuição:** a venda com baixa na hora aceitava a origem do produto e nunca gerava a contribuição, sem avisar. Agora ela recusa a origem e explica o caminho. Antes de gravar uma venda assim, o programa avisa se há produto de cooperado liberado e contribuição em vigor.
 - **Conferir Números** passa a apontar o que a versão anterior possa ter deixado: aceites acima do vendido, estoque negativo hoje, liberação anterior à entrega, correções repetidas e origem que não gerou contribuição. A mensagem diz onde acertar.
+- **Licenças do pacote:** o pacote do Windows levava o teclado virtual do Qt, que o programa não usa e que tem outra licença (GPL), e não citava componentes como o OpenSSL. O teclado e outras partes sem uso saíram, e o pacote ficou cerca de 54 MB menor. O `LICENSES/THIRD_PARTY.txt` traz os avisos e os textos das licenças do que restou. Do runtime da Microsoft e das partes menores embutidas no Qt, ele traz o nome, a licença e o endereço do texto oficial.
 
 **Atualize todas as estações** e troque um pacote com cada uma antes de preparar a adesão de uma estação nova. A que ficar na versão anterior continua enviando o detalhe.
 
