@@ -219,12 +219,6 @@ def calculate_stock_balance(movements: Iterable[HasMovement]) -> Decimal:
     return (entries - exits).quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
 
 
-def calculate_available_stock(product_id: str, movements: Iterable[HasMovement]) -> Decimal:
-    """Calcula o saldo em estoque disponível de um produto específico."""
-    product_movements = [m for m in movements if m.product_id == product_id]
-    return calculate_stock_balance(product_movements)
-
-
 def calculate_stock_summary_by_product(
     movements: Iterable[HasMovement],
 ) -> dict[str, dict[str, Decimal]]:

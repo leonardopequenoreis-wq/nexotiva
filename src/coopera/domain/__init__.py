@@ -4,7 +4,6 @@
 """Pacote de domínio COOPERA."""
 
 from coopera.domain.calculations import (
-    calculate_available_stock,
     calculate_balance,
     calculate_margin,
     calculate_production_value,
@@ -91,7 +90,6 @@ __all__ = [
     "User",
     "UserRole",
     "ValidationError",
-    "calculate_available_stock",
     "calculate_balance",
     "calculate_margin",
     "calculate_production_value",
