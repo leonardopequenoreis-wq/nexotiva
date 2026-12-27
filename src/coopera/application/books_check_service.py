@@ -11,25 +11,31 @@ funções que gravaram os valores, para um erro nelas não esconder o próprio e
 from collections import defaultdict
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from fractions import Fraction
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from coopera.application.contribution_service import resolve_policy_in_session
 from coopera.application.deliveries_elsewhere import moved_elsewhere
 from coopera.application.fixation_rules import released_and_priced
 from coopera.application.numeric_integrity import scan_inexact_numeric_values
 from coopera.application.private_cash import private_title_ids
 from coopera.application.receiving_service import ReceivingService
 from coopera.application.session_context import SessionContext
+from coopera.domain.custody import CustodyKey
+from coopera.domain.entities import sale_calendar_date
+from coopera.domain.money_dates import FUTURE_TOLERANCE_DAYS
 from coopera.domain.receiving import ReceivingStatus
 from coopera.domain.reservations import current_status
 from coopera.domain.value_objects import (
     BankEntryDirection,
     BankReconciliationStatus,
+    CommercialModality,
     ContributionAssessmentStatus,
+    ContributionPolicyState,
     CustodyAuthorizationStatus,
     MovementType,
     Permission,
@@ -69,6 +75,7 @@ from coopera.infrastructure.database.models import (
     SalePaymentReversalModel,
     StockReservationModel,
 )
+from coopera.infrastructure.repositories.receiving_repo import ReceivingRepository
 from coopera.utils.formatting import format_count, format_currency, format_quantity, plural
 
 CENT = Decimal("0.01")
@@ -133,7 +140,7 @@ class BooksCheckService:
             session.connection().exec_driver_sql("BEGIN")  # todas as contas sobre a mesma fotografia
             items = [check(session) for check in checks]
             session.rollback()
-        items.append(self._custody())
+        items.append(self._custody(session))
         return BooksCheckDTO(tuple(items))
 
     def _sales(self, session: Session) -> BooksCheckItemDTO:
@@ -312,6 +319,18 @@ class BooksCheckService:
                 )
             if row.status in (ReceivingStatus.ACCEPTED.value, ReceivingStatus.PARTIALLY_ACCEPTED.value):
                 accepted[row.member_id, row.product_id] += taken
+        by_id = {row.id: row for row in rows}
+        for branch in ReceivingRepository(session=session).correction_branches():
+            # X-09 (27/12/2026): as correções são da mesma mercadoria, e só a maior pode ter chegado.
+            repeated = [by_id[receipt].accepted_quantity or ZERO for receipt in sorted(branch)]
+            row = by_id[min(branch)]
+            accepted[row.member_id, row.product_id] -= sum(repeated, ZERO) - max(repeated)
+            if sum(quantity > ZERO for quantity in repeated) > 1:
+                problems.append(
+                    f"Entrega de {row.member_name} em {row.occurred_on:%d/%m/%Y}, {row.product_name}: há "
+                    f"{format_count(len(repeated))} correções valendo ao mesmo tempo para a mesma mercadoria. Em Recebimentos, "
+                    "estorne a que está errada."
+                )
         fixed: dict[tuple[str, str], Decimal] = defaultdict(lambda: ZERO)
         for row in _alive(session, PriceFixationModel):
             if row.status == PriceFixationStatus.CONFIRMED.value:
@@ -366,6 +385,20 @@ class BooksCheckService:
             for item_id, row in last.items()
             if kept[item_id] < ZERO and (row.sale_id, row.product_id) not in at_once
         ]
+        for item, sale in session.execute(
+            select(SaleItemModel, SaleModel).join(SaleModel, SaleModel.id == SaleItemModel.sale_id).where(
+                SaleItemModel.id.in_([key for key, quantity in kept.items() if quantity > ZERO]),
+                SaleItemModel.deleted_at.is_(None), SaleModel.deleted_at.is_(None),
+                SaleModel.status != SaleStatus.CANCELLED.value,
+            )
+        ):
+            # A baixa na hora já entregou tudo: ali só cabe repor o que foi devolvido.
+            total = kept[item.id] + (item.quantity if (sale.id, item.product_id) in at_once else ZERO)
+            if total > item.quantity:
+                problems.append(
+                    f"Venda {sale.id[:8]}: foram vendidos {format_quantity(item.quantity, item.unit)}, mas as entregas "
+                    f"deixam {format_quantity(total, item.unit)} com o comprador. Confira os aceites em Vendas → Entregas."
+                )
         for row in _alive(session, CommercialOperationDeliveryModel):
             rows.append(row)
             if row.accepted_quantity + row.rejected_quantity != row.delivered_quantity or row.accepted_quantity < ZERO:
@@ -455,6 +488,21 @@ class BooksCheckService:
             for row in origins
             if row.price_fixation_id in void
         ]
+        at_once = self._sold_at_once(session)
+        dates = dict(session.execute(select(SaleModel.id, SaleModel.sale_date)).all())
+        for row in origins:
+            # X-10 (27/12/2026): até aqui a origem era aceita nestas vendas, e a contribuição nunca nascia.
+            item = items[row.sale_item_id]
+            if (item.sale_id, item.product_id) not in at_once:
+                continue
+            day = sale_calendar_date(dates[item.sale_id])
+            state, _policy = resolve_policy_in_session(session, CommercialModality.COOP_LED, day)
+            if state == ContributionPolicyState.CONFIGURED_RATE:
+                problems.append(
+                    f"Venda {item.sale_id[:8]} de {day:%d/%m/%Y}: {format_quantity(row.quantity, row.unit)} têm cooperado de "
+                    "origem, mas a venda saiu do estoque na hora e não gerou contribuição. Se ela é devida, cancele a venda e "
+                    "registre de novo com \"Entregar depois, em partes\"; se não é, retire a origem em Vendas → Entregas."
+                )
         return BooksCheckItemDTO("Origem do produto vendido", len(origins), tuple(problems))
 
     def _expected_shares(self, session: Session, skip: set[str]) -> tuple[dict[tuple[str, str], Decimal], set[str]]:
@@ -576,9 +624,17 @@ class BooksCheckService:
 
     def _own_stock(self, session: Session) -> BooksCheckItemDTO:
         own: dict[str, Decimal] = defaultdict(lambda: ZERO)
+        later: dict[str, Decimal] = defaultdict(lambda: ZERO)  # com data de amanhã em diante
+        far: dict[str, date] = {}  # além da folga de um dia: a data está errada
+        today = date.today()
         for row in _alive(session, InventoryMovementModel):
             if row.custody_regime == "OWN":
-                own[row.product_id] += -row.quantity if MovementType(row.movement_type).is_exit else row.quantity
+                moved = -row.quantity if MovementType(row.movement_type).is_exit else row.quantity
+                own[row.product_id] += moved
+                if row.movement_date is not None and row.movement_date > today:
+                    later[row.product_id] += moved
+                    if row.movement_date > today + timedelta(days=FUTURE_TOLERANCE_DAYS):
+                        far[row.product_id] = max(row.movement_date, far.get(row.product_id, today))
         reserved: dict[str, Decimal] = defaultdict(lambda: ZERO)
         for row in _alive(session, StockReservationModel):
             if current_status(row.status, row.expires_on, date.today()) == StockReservationStatus.ACTIVE:
@@ -586,8 +642,20 @@ class BooksCheckService:
         products, problems = _alive(session, ProductModel), []
         for product in products:
             balance, held = own[product.id], reserved[product.id]
+            if product.id in far:
+                problems.append(
+                    f"{product.name}: há movimentação com a data de {far[product.id]:%d/%m/%Y}, que ainda não chegou. Confira o "
+                    "relógio do computador que a registrou."
+                )
             if balance < ZERO:
                 problems.append(f"{product.name}: estoque próprio negativo ({format_quantity(balance, product.default_unit)}).")
+            elif balance < later[product.id]:
+                # X-07 (27/12/2026): a saída de hoje usava a entrada com data de amanhã.
+                problems.append(
+                    f"{product.name}: estoque próprio negativo em {today:%d/%m/%Y} "
+                    f"({format_quantity(balance - later[product.id], product.default_unit)}). Há saída com data anterior à da "
+                    "entrada."
+                )
             elif held > balance:
                 problems.append(
                     f"{product.name}: reservado {format_quantity(held, product.default_unit)}, "
@@ -784,11 +852,41 @@ class BooksCheckService:
         )
         return BooksCheckItemDTO("Ligações entre registros", checked, problems)
 
-    def _custody(self) -> BooksCheckItemDTO:
+    def _custody(self, session: Session) -> BooksCheckItemDTO:
         problems = tuple(
             f"{row.product_name}: os cooperados somam {format_quantity(row.members_quantity, row.unit)}, "
             f"o estoque em custódia tem {format_quantity(row.stock_quantity, row.unit)}."
             for row in self.receiving_service.custody_differences()
         )
         checked = len({row.product_id for row in self.receiving_service.custody_position()})
-        return BooksCheckItemDTO("Custódia por cooperado", checked, problems)
+        return BooksCheckItemDTO("Custódia por cooperado", checked, problems + self._released_too_early(session))
+
+    def _released_too_early(self, session: Session) -> tuple[str, ...]:
+        """X-08 (27/12/2026): liberação com data em que o cooperado ainda não tinha o produto guardado.
+
+        Fórmula, por cooperado e produto: aceito até o dia - liberado até o dia; aponta o primeiro dia negativo. Sem
+        saldo nem no fim, a falta já aparece na comparação com o estoque.
+        """
+        repo = ReceivingRepository(session=session)
+        moves: dict[CustodyKey, dict[date, Decimal]] = defaultdict(lambda: defaultdict(lambda: ZERO))
+        for lot in repo.accepted_lots():
+            moves[lot.key][lot.occurred_on] += lot.accepted
+        for release in repo.active_releases():
+            if release.released_on is not None:
+                moves[release.key][release.released_on] -= release.quantity
+        members, products = self._names(session)
+        problems = []
+        for (member, product, _unit), by_day in moves.items():
+            balance = ZERO
+            for day in sorted(by_day):
+                balance += by_day[day]
+                if balance < ZERO <= sum(by_day.values(), ZERO) and product in products:
+                    problems.append(
+                        f"{members.get(member)}, {products[product].name}: em {day:%d/%m/%Y} havia "
+                        f"{format_quantity(-balance, products[product].default_unit)} liberados a mais do que o "
+                        "entregue. A liberação tem data anterior à entrega. Para acertar, revogue-a em Estoque → Custódia e "
+                        "libere de novo com a data certa. Se o produto já foi vendido, cancele antes a venda e registre-a de "
+                        "novo no fim."
+                    )
+                    break
+        return tuple(problems)

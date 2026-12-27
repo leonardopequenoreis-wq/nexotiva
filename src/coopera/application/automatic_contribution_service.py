@@ -45,6 +45,8 @@ from coopera.application.dtos import (
     ContributionPreviewDTO,
     MissingOriginDTO,
     OriginProofDTO,
+    SaleAtOnceDTO,
+    SaleCreateDTO,
     SaleItemOriginDTO,
     SaleItemOriginStatusDTO,
 )
@@ -52,11 +54,12 @@ from coopera.application.origin_rules import (
     OriginBalance,
     accepted_shares,
     last_logged_at,
+    left_at_once,
     origin_balance,
 )
 from coopera.application.session_context import SessionContext
 from coopera.application.sync.local_mutation_coordinator import LocalSyncMutationCoordinator
-from coopera.domain.entities import utc_now
+from coopera.domain.entities import sale_calendar_date, utc_now
 from coopera.domain.exceptions import EntityNotFoundError, ValidationError
 from coopera.domain.money_dates import check_money_date
 from coopera.domain.value_objects import (
@@ -81,6 +84,7 @@ from coopera.infrastructure.database.models import (
     FinancialTitleModel,
     MemberModel,
     PriceFixationModel,
+    ProductModel,
     SaleDeliveryModel,
     SaleItemMemberOriginModel,
     SaleItemModel,
@@ -94,6 +98,11 @@ ZERO_QTY = Decimal("0.000")
 ZERO = Decimal("0.00")
 SALE_DELIVERY_OPERATION_TYPE = "SaleDelivery"
 OPERATION_DELIVERY_TYPE = "CommercialOperationDelivery"
+SOLD_AT_ONCE = (
+    "Esta venda já saiu inteira do estoque, sem entrega registrada. A contribuição só é apurada no aceite de uma "
+    "entrega, por isso a origem não pode ser informada. Se o produto é de cooperado, cancele a venda e registre de novo "
+    "com \"Entregar depois, em partes\" marcado."
+)
 
 
 def _q3(value) -> Decimal:
@@ -467,6 +476,9 @@ class AutomaticContributionService:
                         raise ValidationError("A fixação de preço é de outro produto.")
                     if fix.status != PriceFixationStatus.CONFIRMED.value:
                         raise ValidationError("A fixação de preço não está confirmada.")
+                if left_at_once(s, item.sale_id, item.product_id):
+                    # X-10 (27/12/2026): sem entrega não há aceite, e a contribuição nunca nascia, sem aviso.
+                    raise ValidationError(SOLD_AT_ONCE)
                 if _has_delivery(s, item.id):
                     raise ValidationError(
                         "Registre a origem do produto antes da primeira entrega deste item de venda."
@@ -687,6 +699,35 @@ class AutomaticContributionService:
                 identified_quantity=identified,
                 unidentified_quantity=accepted - identified,
             )
+
+    def was_sold_at_once(self, sale_item_id: str) -> bool:
+        """O item já saiu inteiro do estoque com a venda: não há entrega nem aceite que gere contribuição."""
+        SessionContext.require_any_permission(Permission.SALES_READ, Permission.FINANCE_READ)
+        with self._create_session() as s:
+            item = s.get(SaleItemModel, sale_item_id)
+            return item is not None and left_at_once(s, item.sale_id, item.product_id)
+
+    def contribution_skipped_at_once(self, dto: SaleCreateDTO) -> SaleAtOnceDTO | None:
+        """O que a venda com baixa na hora deixará sem contribuição, ou ``None`` se não há o que avisar (X-10).
+
+        Só avisa quando pode haver produto de cooperado: contribuição em vigor na data e liberação que ainda não é
+        origem de outra venda. A venda continua permitida, porque o produto pode ser da própria cooperativa.
+        """
+        SessionContext.require_any_permission(Permission.SALES_READ, Permission.FINANCE_READ)
+        with self._create_session() as s:
+            sold_on = sale_calendar_date(dto.sale_date)
+            state, policy = resolve_policy_in_session(s, CommercialModality.COOP_LED, sold_on)
+            if state != ContributionPolicyState.CONFIGURED_RATE or policy is None:
+                return None
+            auth = CustodyAuthorizationModel
+            wanted = {item.product_id for item in dto.items}
+            owners = s.execute(select(auth.product_id, auth.member_id).distinct().where(
+                auth.product_id.in_(wanted), auth.status == CustodyAuthorizationStatus.ACTIVE.value,
+                auth.deleted_at.is_(None), auth.authorization_date <= sold_on,
+            )).all()
+            found = {row.product_id for row in owners if origin_balance(s, row.member_id, row.product_id).free > ZERO_QTY}
+            names = s.scalars(select(ProductModel.name).where(ProductModel.id.in_(found)).order_by(ProductModel.name)).all()
+            return SaleAtOnceDTO(tuple(names), policy.rate_percent) if names else None
 
     def missing_origin_on_first_delivery(self, sale_item_id: str, delivery_date: date) -> MissingOriginDTO | None:
         """O que ficará sem contribuição se o item for entregue agora, ou ``None`` se não há o que avisar.

@@ -123,6 +123,7 @@ class PriceLimit(Enum):
 
     PRICED_ELSEWHERE = "PRICED_ELSEWHERE"  # outra liberação ou a própria entrega já tem o preço
     NOT_DELIVERED = "NOT_DELIVERED"  # o cooperado não tem entrega aceita aqui que cubra o que foi liberado
+    UNDER_REVIEW = "UNDER_REVIEW"  # o que falta está em entrega com conflito ou com mais de uma correção valendo
     REJECTED_REPORT = "REJECTED_REPORT"  # o laudo de qualidade que vale para o lote é "Reprovado"
 
 
@@ -168,8 +169,12 @@ class PriceBook:
                 self._by_receipt[receipt] = self._by_receipt.get(receipt, zero) + quantity
         self._delivered: dict[tuple[str, str], Decimal] = {}
         self._accepted: dict[str, Decimal] = {}
-        for lot in receiving.accepted_lots():
+        self._under_review: set[tuple[str, str]] = set()
+        for lot in receiving.accepted_lots(suspended=receiving.under_review()):
             pair, accepted = lot.key[:2], Decimal(str(lot.accepted))
+            if lot.suspended:  # X-09 (27/12/2026): duas correções da mesma entrega somavam o dobro
+                self._under_review.add(pair)
+                continue
             self._delivered[pair] = self._delivered.get(pair, zero) + accepted
             self._accepted[lot.id] = accepted
         self._released: dict[tuple[str, str], Decimal] = {}  # em vigor e sem dúvida de quem é
@@ -221,11 +226,17 @@ class PriceBook:
             if own is None and row.owners != {member_id}:
                 released += quantity  # a pessoa acabou de dizer que esta também é dele
             delivered = self._delivered.get(pair, zero)
-            fits = min(released - self._released_priced.get(pair, zero), delivered - self._by_member.get(pair, zero))
+            by_delivery = delivered - self._by_member.get(pair, zero)
+            fits = min(released - self._released_priced.get(pair, zero), by_delivery)
             if receiving_id is not None:
-                fits = min(fits, self._accepted.get(receiving_id, zero) - self._by_receipt.get(receiving_id, zero))
+                by_delivery = min(
+                    by_delivery, self._accepted.get(receiving_id, zero) - self._by_receipt.get(receiving_id, zero)
+                )
+                fits = min(fits, by_delivery)
             if fits < left:
                 left, limit = fits, PriceLimit.NOT_DELIVERED if delivered < released else PriceLimit.PRICED_ELSEWHERE
+                if fits == by_delivery and pair in self._under_review:
+                    limit = PriceLimit.UNDER_REVIEW
             if left > zero and self._rejected(pair, receiving_id):
                 left, limit = zero, PriceLimit.REJECTED_REPORT
         return PriceBalance(quantity, fixed, max(zero, left).quantize(Decimal("0.001")), limit)

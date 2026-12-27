@@ -430,6 +430,15 @@ class InventoryRepository(BaseRepository):
         counts = self._counts(self._get_session(session), product_id)
         return max((day for day, _recorded in counts if day > after), default=None)
 
+    def last_movement_day(self, product_id: str | None, *, custody_regime: str, session: Session | None = None) -> date | None:
+        """O dia da movimentação mais nova do produto, ou de todos; pode ser amanhã (X-07)."""
+        move = InventoryMovementModel
+        day = self._get_session(session).scalar(select(func.max(_shown_day())).where(
+            or_(product_id is None, move.product_id == product_id), move.deleted_at.is_(None),
+            move.custody_regime == custody_regime,
+        ))
+        return None if day is None else _as_date(day)
+
     def _counts(self, sess: Session, product_id: str) -> list[tuple[date, datetime]]:
         """Contagens físicas do produto: o dia contado e quando foi gravada."""
         move, log = InventoryMovementModel, AuditLogModel

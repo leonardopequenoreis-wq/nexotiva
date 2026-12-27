@@ -39,11 +39,15 @@ class CustodyLot:
 
 @dataclass(frozen=True)
 class CustodyRelease:
-    """Liberação ativa. ``lot_id`` só existe quando a autorização cita a entrega."""
+    """Liberação ativa. ``lot_id`` só existe quando a autorização cita a entrega.
+
+    ``released_on`` é o dia da saída da custódia; sem ele, a liberação vale desde sempre.
+    """
 
     key: CustodyKey
     quantity: Decimal
     lot_id: str | None = None
+    released_on: date | None = None
 
 
 @dataclass(frozen=True)
@@ -122,6 +126,55 @@ def releasable(
         return ZERO
     tied = sum((release.quantity for release in releases if release.lot_id == lot_id), ZERO)
     return max(ZERO, min(free, lot.accepted - tied))
+
+
+def _up_to(
+    day: date, lots: Iterable[CustodyLot], releases: Iterable[CustodyRelease]
+) -> tuple[list[CustodyLot], list[CustodyRelease]]:
+    """O que já tinha acontecido no fim do dia."""
+    return (
+        [lot for lot in lots if lot.occurred_on <= day],
+        [release for release in releases if release.released_on is None or release.released_on <= day],
+    )
+
+
+def _days_from(day: date, releases: Iterable[CustodyRelease], key: CustodyKey) -> list[date]:
+    """``day`` e cada dia seguinte em que houve liberação: só nela o saldo do cooperado diminui."""
+    changes = {release.released_on for release in releases if release.released_on is not None and release.key == key}
+    return sorted({day} | {change for change in changes if change > day})
+
+
+def releasable_since(
+    lots: Iterable[CustodyLot],
+    releases: Iterable[CustodyRelease],
+    key: CustodyKey,
+    day: date,
+) -> tuple[Decimal, date]:
+    """Quanto pode sair com a data ``day``, e o primeiro dia que impõe esse limite (X-08, 27/12/2026).
+
+    Uma saída antiga diminui o saldo de todos os dias seguintes. Fórmula: menor ``releasable`` de fim de dia, de
+    ``day`` em diante, contando só o que já tinha sido entregue e liberado em cada dia. O limite da entrega citada
+    não entra: ele não depende do dia, e ``releasable`` já o confere.
+    """
+    lots, releases = list(lots), list(releases)
+    return min(
+        ((releasable(*_up_to(when, lots, releases), key), when) for when in _days_from(day, releases, key)),
+    )
+
+
+def reversal_blocked_since(
+    lots: Iterable[CustodyLot], releases: Iterable[CustodyRelease], lot_id: str
+) -> tuple[Decimal, date] | None:
+    """O primeiro dia em que estornar a entrega deixaria uma liberação do cooperado sem produto, e quanto (X-08)."""
+    lots, releases = list(lots), list(releases)
+    lot = next((item for item in lots if item.id == lot_id), None)
+    if lot is None:
+        return None
+    for when in _days_from(lot.occurred_on, releases, lot.key):
+        blocked = release_blocking_reversal(*_up_to(when, lots, releases), lot_id)
+        if blocked > 0:
+            return blocked, when
+    return None
 
 
 def release_blocking_reversal(

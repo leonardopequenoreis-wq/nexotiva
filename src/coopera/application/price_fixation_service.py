@@ -69,6 +69,10 @@ from coopera.utils.validators import parse_decimal, parse_quantity
 
 ZERO_QTY = Decimal("0.000")
 ZERO_MONEY = Decimal("0.00")
+_REVIEW_FIRST = (
+    "Se há mais de uma correção da mesma entrega, estorne em Recebimentos a que está errada. Se há conflito em "
+    "Sincronização, resolva-o. Depois fixe o preço."
+)
 
 
 @dataclass(frozen=True)
@@ -244,6 +248,8 @@ class PriceFixationService:
                     raise EntityNotFoundError("Produto não encontrado para fixação de preço.")
 
                 unit = (dto.unit or prod.default_unit or "un.").strip()[:30]
+                lots = ReceivingRepository(session=s)
+                lots = lots.accepted_lots(member_id=member.id, product_id=prod.id, suspended=lots.under_review())
                 # R33 (23/12/2026): sem prova de produto entregue, nascia dívida de mercadoria que não existe.
                 if not dto.receiving_id and not dto.custody_authorization_id:
                     raise ValidationError("Informe a liberação de custódia ou a entrega que terá o preço fixado.")
@@ -263,6 +269,11 @@ class PriceFixationService:
                         raise ValidationError(
                             "Esta entrega não está aceita (foi recusada, estornada ou ainda não foi conferida). Só a "
                             "entrega aceita pode ter o preço fixado."
+                        )
+                    if any(lot.suspended for lot in lots if lot.id == rec.id):
+                        # X-09 (27/12/2026): duas correções da mesma entrega viravam duas dívidas.
+                        raise ValidationError(
+                            f"Não é possível fixar o preço desta entrega: ela está em conciliação. {_REVIEW_FIRST}"
                         )
                     unit = rec.unit  # S-22 (24/12/2026): a quantidade é a da entrega; não há conversão
                     self._refuse_date_before(dto.fixation_date, rec.occurred_on, "a entrega")
@@ -309,9 +320,14 @@ class PriceFixationService:
                         )
 
                 # A liberação pode não citar a entrega: só o total do cooperado mostra que é a mesma mercadoria.
-                lots = ReceivingRepository(session=s).accepted_lots(member_id=member.id, product_id=prod.id)
-                delivered = sum((Decimal(str(lot.accepted)) for lot in lots), ZERO_QTY)
+                delivered = sum((Decimal(str(lot.accepted)) for lot in lots if not lot.suspended), ZERO_QTY)
                 without_price = max(ZERO_QTY, delivered - fixed_quantity_of_member(s, member.id, prod.id))
+                if qty > without_price and any(lot.suspended for lot in lots):
+                    raise ValidationError(
+                        f"Não é possível fixar {format_quantity(qty, unit)}: {member.name} tem entrega de {prod.name} em "
+                        f"conciliação, que não conta. Fora ela, faltam {format_quantity(without_price, unit)} sem preço "
+                        f"fixado. {_REVIEW_FIRST}"
+                    )
                 if qty > without_price:
                     raise ValidationError(
                         f"Não é possível fixar {format_quantity(qty, unit)}: {member.name} entregou "

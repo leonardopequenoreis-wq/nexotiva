@@ -101,14 +101,17 @@ class ReceivingRepository(BaseRepository):
         """Liberações de custódia ativas (as revogadas não contam), daqui e das outras estações."""
         auth = CustodyAuthorizationModel
         stmt = select(
-            auth.member_id, auth.product_id, auth.unit, auth.quantity, auth.receiving_id
+            auth.member_id, auth.product_id, auth.unit, auth.quantity, auth.receiving_id, auth.authorization_date
         ).where(auth.deleted_at.is_(None), auth.status == "ACTIVE")
         if member_id is not None:
             stmt = stmt.where(auth.member_id == member_id)
         if product_id is not None:
             stmt = stmt.where(auth.product_id == product_id)
         own = [
-            CustodyRelease(custody_key(row.member_id, row.product_id, row.unit), row.quantity, row.receiving_id)
+            CustodyRelease(
+                custody_key(row.member_id, row.product_id, row.unit), row.quantity, row.receiving_id,
+                row.authorization_date,
+            )
             for row in self.session.execute(stmt)
         ]
         return own + self.releases_from_other_stations(member_id=member_id, product_id=product_id)
@@ -130,10 +133,11 @@ class ReceivingRepository(BaseRepository):
             owners = release.owners
             if in_doubt:
                 if member_id is not None and len(owners) != 1 and (not owners or member_id in owners):
-                    result.append(CustodyRelease(custody_key(member_id, release.product_id, release.unit), release.quantity))
+                    key = custody_key(member_id, release.product_id, release.unit)
+                    result.append(CustodyRelease(key, release.quantity, released_on=release.released_on))
             elif len(owners) == 1 and (member_id is None or member_id in owners):
                 key = custody_key(next(iter(owners)), release.product_id, release.unit)
-                result.append(CustodyRelease(key, release.quantity))
+                result.append(CustodyRelease(key, release.quantity, released_on=release.released_on))
         return result
 
     def releases_elsewhere(self, *, product_id: str | None = None) -> list[ReleaseElsewhere]:
@@ -271,6 +275,14 @@ class ReceivingRepository(BaseRepository):
         """Uma única ramificação viva por entrega original; saldo ambíguo fica suspenso."""
         _, active, invalid = self._lineage_state()
         return {receipt_id for root, ids in active.items() if len(ids) > 1 or root in invalid for receipt_id in ids}
+
+    def under_review(self) -> set[str]:
+        """Entregas com conflito em aberto ou com mais de uma correção valendo: o saldo delas não pode ser usado."""
+        return self.open_conflicts() | self.correction_conflicts()
+
+    def correction_branches(self) -> list[set[str]]:
+        """Entregas repetidas: as correções que valem ao mesmo tempo para a mesma mercadoria."""
+        return [set(ids) for ids in self._lineage_state()[1].values() if len(ids) > 1]
 
     def has_active_lineage(self, receipt_id: str) -> bool:
         roots, active, invalid = self._lineage_state()
