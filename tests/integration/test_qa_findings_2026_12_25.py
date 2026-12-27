@@ -83,6 +83,7 @@ def test_opening_the_program_cleans_before_the_login(monkeypatch):
     calls = []
     monkeypatch.setattr(desktop, "is_first_installation", lambda: False)
     monkeypatch.setattr(desktop, "check_schema_compatibility", lambda: None)
+    monkeypatch.setattr(desktop, "damaged_data_warning", lambda: None)
     monkeypatch.setattr(desktop, "shutdown_database", lambda: None)
     monkeypatch.setattr(desktop, "build_application_services", lambda: SimpleNamespace())
     monkeypatch.setattr(desktop, "remove_interrupted_work", lambda *paths: calls.append(paths))

@@ -30,6 +30,10 @@ class CorruptDatabaseError(BackupError):
     """O banco de dados SQLite falhou no teste de integridade estrutural ou relacional."""
 
 
+class DatabaseNotCheckedError(BackupError):
+    """A conferência não terminou (arquivo preso, disco cheio ou que não respondeu). Não prova dano nenhum."""
+
+
 class DatabaseUnderMaintenanceError(BackupError):
     """Operação rejeitada porque o banco de dados encontra-se em modo de manutenção/restauração."""
 

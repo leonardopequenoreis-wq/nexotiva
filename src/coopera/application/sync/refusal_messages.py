@@ -22,6 +22,7 @@ import re
 from collections.abc import Mapping
 
 from coopera.domain.exceptions import (
+    CooperaDomainError,
     SyncDeviceIdentityError,
     SyncEquivocationError,
     SyncOperationAlreadyDoneError,
@@ -32,6 +33,7 @@ from coopera.domain.exceptions import (
     SyncStaleGenerationError,
 )
 from coopera.utils.formatting import choose_number, format_local_datetime
+from coopera.utils.storage_failure import storage_advice
 
 EQUIVOCATION_REASON = "EQUIVOCATION_DETECTED"
 
@@ -239,8 +241,12 @@ def plain_error_text(
     if explained is not None:
         return explained
     text = str(error).strip()
-    if text and not looks_technical(text):
+    advice = storage_advice(error)
+    # Uma recusa nossa já está escrita; o erro do SQLite ou do Windows vem em inglês e pode parecer texto comum.
+    if text and not looks_technical(text) and (advice is None or isinstance(error, CooperaDomainError)):
         return text
+    if advice:
+        return f"Não foi possível {action}.\n\n{advice}"
     return (
         f"Não foi possível {action}.\n\n"
         "O detalhe técnico ficou no registro do programa. Se acontecer de novo, informe ao suporte "

@@ -239,6 +239,14 @@ class DatabaseSchemaCompatibilityError(CooperaDomainError):
     """A versão do schema do banco de dados não é compatível com a versão esperada."""
 
 
+class DataFileError(CooperaDomainError):
+    """O arquivo de dados existe, mas não pôde ser lido (A2 e A3, 26/12/2026)."""
+
+    def __init__(self, message: str, *, damaged: bool):
+        self.damaged = damaged
+        super().__init__(message)
+
+
 class SyncTransactionModeError(SyncCausalError):
     """Incompatibilidade no modo de transação SQLite (tentativa de executar ou reutilizar transação sem isolamento IMMEDIATE comprovado)."""
 

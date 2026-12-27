@@ -27,7 +27,7 @@ from coopera.domain.value_objects import Permission
 from coopera.presentation.components.cash_chart import CashChart
 from coopera.presentation.components.date_field import DateField, dates_are_valid
 from coopera.presentation.components.export_paths import default_export_path
-from coopera.presentation.components.screen_feedback import reads_screen
+from coopera.presentation.components.screen_feedback import file_reason, reads_screen
 from coopera.presentation.components.table_utils import configure_responsive_table
 from coopera.presentation.components.wrapping_bar import WrappingBar
 from coopera.utils.formatting import format_count, format_currency, format_month, plural
@@ -316,4 +316,4 @@ class ManagementView(QWidget):
                     "Análise completa do período exportada com seus lançamentos de origem."
                 )
             except (CooperaDomainError, ValueError, OSError) as exc:
-                QMessageBox.warning(self, "Exportar análise", str(exc))
+                QMessageBox.warning(self, "Exportar análise", file_reason(exc))

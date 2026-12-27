@@ -47,7 +47,7 @@ from coopera.presentation.components.responsive_layout import (
     keep_rows_visible,
     scrollable_page_layout,
 )
-from coopera.presentation.components.screen_feedback import plain_reason
+from coopera.presentation.components.screen_feedback import file_reason, plain_reason
 from coopera.presentation.components.table_utils import (
     configure_responsive_table,
     finalize_table_display,
@@ -58,6 +58,7 @@ from coopera.presentation.dialogs.confirm_restore_dialog import ConfirmRestoreDi
 from coopera.presentation.dialogs.recovery_phrase_dialog import RecoveryPhraseDialog
 from coopera.presentation.styles.palette import palette
 from coopera.utils.formatting import format_count, format_date, plural
+from coopera.utils.storage_failure import storage_failure
 
 
 def format_backup_success_message(dto: BackupMetadataDTO, *, quick: bool = False) -> str:
@@ -113,11 +114,14 @@ class BackupWorker(QThread):
                     progress_callback=on_progress,
                 )
             self.finished_success.emit(dto)
-        except (CooperaDomainError, PermissionError, OSError) as exc:
-            self.last_error_is_domain = True
-            self.finished_error.emit(str(exc))
         except Exception as exc:
-            self.finished_error.emit(str(exc))
+            # Esperado: recusa nossa, pasta, pendrive ou disco. O resto é falha do programa.
+            self.last_error_is_domain = isinstance(exc, CooperaDomainError | OSError) or storage_failure(exc) is not None
+            self.finished_error.emit(file_reason(
+                exc,
+                "A cópia não foi feita, e os seus dados continuam como estavam. Confira a pasta ou o pendrive e "
+                "tente de novo.",
+            ))
 
 
 class RestoreWorker(QThread):
@@ -554,7 +558,7 @@ class BackupView(QWidget):
         try:
             self.backup_service.encryption.disable()
         except (CooperaDomainError, OSError) as exc:
-            QMessageBox.warning(self, "Proteção Não Alterada", str(exc))
+            QMessageBox.warning(self, "Proteção Não Alterada", file_reason(exc, "A proteção não foi alterada. Tente de novo."))
         self.refresh()
 
     def _confirm_readable_copy(self) -> bool:
@@ -817,7 +821,7 @@ class BackupView(QWidget):
             QMessageBox.warning(
                 self,
                 "Backup Rápido Não Concluído",
-                str(exc),
+                file_reason(exc, "A cópia de segurança não foi feita. Seus dados continuam como estavam. Tente de novo."),
             )
         except Exception as exc:
             QMessageBox.critical(
@@ -893,7 +897,7 @@ class BackupView(QWidget):
             QMessageBox.critical(
                 self,
                 "Falha no Backup",
-                f"Erro inesperado ao criar cópia de segurança:\n{err_msg}",
+                err_msg,
             )
 
     def _select_and_restore_file(self) -> None:
@@ -939,7 +943,7 @@ class BackupView(QWidget):
             QMessageBox.warning(
                 self,
                 "Cópia de Segurança Não Aceita",
-                str(exc),
+                file_reason(exc, "Não foi possível ler o arquivo escolhido. Nada foi restaurado. Escolha outra cópia."),
             )
             return
         except Exception as exc:

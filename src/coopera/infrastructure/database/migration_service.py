@@ -8,6 +8,7 @@ O startup da aplicação realiza uma verificação estritamente READ-ONLY (schem
 falhando de modo seguro (fail-closed) sem efetuar migrações automáticas nem create_all().
 """
 
+import logging
 import sqlite3
 import sys
 from contextlib import closing
@@ -19,7 +20,10 @@ from sqlalchemy import Engine
 from sqlalchemy.engine.url import make_url
 
 from coopera.config import config
-from coopera.domain.exceptions import DatabaseSchemaCompatibilityError
+from coopera.domain.exceptions import DatabaseSchemaCompatibilityError, DataFileError
+from coopera.utils.storage_failure import StorageFailure, rescue_steps, storage_failure
+
+logger = logging.getLogger(__name__)
 
 
 def get_expected_schema_revision() -> str:
@@ -95,6 +99,9 @@ def check_database_schema_compatibility(
     current_rev = get_current_schema_revision(engine=engine, db_url=db_url)
     expected_rev = get_expected_schema_revision()
 
+    if current_rev is None:
+        _refuse_unreadable_file(config.database_path if engine is None and db_url is None else
+                                resolve_sqlite_path_from_url(db_url or str(engine.url)))  # type: ignore[union-attr]
     if current_rev != expected_rev:
         raise DatabaseSchemaCompatibilityError(
             f"Incompatibilidade de esquema do banco de dados detectada.\n"
@@ -106,6 +113,42 @@ def check_database_schema_compatibility(
             f"2. Execute {config.app_name}.exe --migrate para atualizar a estrutura da base de dados.\n"
             f"3. Após a conclusão sem erros, abra o {config.app_name} novamente."
         )
+
+
+def _refuse_unreadable_file(db_file: Path | None) -> None:
+    """Arquivo ilegível não é "versão incompatível": mandar rodar ``--migrate`` ali não resolve (A2)."""
+    if db_file is None or not db_file.exists():
+        return
+    try:
+        with closing(sqlite3.connect(f"{db_file.resolve().as_uri()}?mode=ro", uri=True)) as conn:
+            if conn.execute("SELECT count(*) FROM sqlite_master").fetchone()[0]:
+                conn.execute("SELECT count(*) FROM alembic_version").fetchone()
+                return
+        cause = StorageFailure.DAMAGED  # abriu, mas não tem tabela nenhuma: arquivo vazio
+    except sqlite3.Error as exc:
+        logger.warning("O arquivo de dados não pôde ser lido: %s", exc)
+        found = storage_failure(exc)
+        if found is None:  # tem tabelas, mas não a de versão: é a base antiga, e a orientação é migrar
+            return
+        cause = found
+    if cause is not StorageFailure.DAMAGED:
+        raise DataFileError(cause.value, damaged=False)
+    raise DataFileError(rescue_steps(db_file, config.app_name), damaged=True)
+
+
+def data_file_is_damaged(db_file: Path | None = None) -> bool:
+    """Confere a estrutura do arquivo, só em leitura. Levou 0,2 s numa base de 66 MB."""
+    target = db_file or config.database_path
+    try:
+        with closing(sqlite3.connect(f"{target.resolve().as_uri()}?mode=ro", uri=True)) as conn:
+            row = conn.execute("PRAGMA quick_check(1);").fetchone()
+        if row and row[0] == "ok":
+            return False
+        logger.error("O arquivo de dados está danificado: %s", row)
+        return True
+    except sqlite3.Error as exc:
+        logger.warning("A conferência do arquivo de dados não terminou: %s", exc)
+        return storage_failure(exc) is StorageFailure.DAMAGED
 
 
 def resolve_alembic_paths() -> tuple[Path, Path]:

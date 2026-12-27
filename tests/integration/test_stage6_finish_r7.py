@@ -197,7 +197,7 @@ def test_the_smallest_window_does_not_scroll_the_page_sideways(window, page, tab
 @pytest.mark.parametrize(("error", "kind", "expected"), [
     (PermissionError("Sem permissão para criar arquivo na pasta."), "warning", "Sem permissão para criar"),
     (PermissionError(13, "Access is denied", "C:/x"), "warning", "escolha outra pasta"),
-    (OSError(28, "No space left on device"), "warning", "Confira se há espaço"),
+    (OSError(28, "No space left on device"), "warning", "Falta espaço no disco ou no pendrive"),
     (RuntimeError("boom at 0x7f"), "critical", "Não foi possível gerar o PDF"),
 ])
 def test_a_report_that_cannot_be_saved_says_what_to_do(app, shown, error, kind, expected):

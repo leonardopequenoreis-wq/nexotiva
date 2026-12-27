@@ -47,6 +47,7 @@ from coopera.presentation.components.date_field import DateField, dates_are_vali
 from coopera.presentation.components.export_paths import default_export_path
 from coopera.presentation.components.responsive_layout import make_dialog_scrollable
 from coopera.presentation.components.screen_feedback import (
+    file_reason,
     reads_screen,
     report_failure,
     warn_not_read,
@@ -799,7 +800,7 @@ class ReceivingView(QWidget):
             try:
                 self.service.export_custody_position(path)
             except (OSError, ValueError, CooperaDomainError) as exc:
-                QMessageBox.warning(self, "Posição em custódia", str(exc))
+                QMessageBox.warning(self, "Posição em custódia", file_reason(exc))
 
     def reset_session(self) -> None:
         """Limpa filtros, abas internas, tabelas e avisos de recebimentos ao encerrar ou trocar sessão."""
@@ -1011,4 +1012,4 @@ class ReceivingView(QWidget):
                 try:
                     self.service.export_receipt(row.id, path)
                 except (OSError, ValueError, CooperaDomainError) as exc:
-                    QMessageBox.warning(self, "Comprovante de recebimento", str(exc))
+                    QMessageBox.warning(self, "Comprovante de recebimento", file_reason(exc))

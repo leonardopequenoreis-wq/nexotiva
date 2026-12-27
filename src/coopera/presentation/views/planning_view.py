@@ -23,6 +23,7 @@ from coopera.domain.exceptions import CooperaDomainError
 from coopera.domain.planning import PlanningInput
 from coopera.domain.value_objects import Permission
 from coopera.presentation.components.export_paths import default_export_path
+from coopera.presentation.components.screen_feedback import file_reason
 from coopera.presentation.views.management_view import fill_table, make_table
 from coopera.utils.formatting import format_currency, format_quantity
 from coopera.utils.validators import parse_decimal, parse_percent, parse_quantity
@@ -239,4 +240,4 @@ class PlanningView(QWidget):
                 self.service.export(self.current[1], path, unit=self.current[0])
                 self.status.setText(f"Cenário exportado. Unidade informada {self.current[0]}.")
             except (CooperaDomainError, ValueError, OSError) as exc:
-                QMessageBox.warning(self, "Exportar cenário", str(exc))
+                QMessageBox.warning(self, "Exportar cenário", file_reason(exc))

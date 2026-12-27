@@ -451,7 +451,7 @@ class BackupService:
             quarantine_files, quarantine_meta = collect_quarantine_copies(temp_dir / "quarentena")
 
             # 4. Valida integridade e obtém contagens a partir do snapshot
-            BackupValidator.validate_sqlite_database(temp_db)
+            BackupValidator.validate_sqlite_database(temp_db, just_taken=True)
             counts = self._extract_snapshot_counts(temp_db)
             db_sha256 = BackupValidator.calculate_sha256(temp_db)
             db_size = temp_db.stat().st_size

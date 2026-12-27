@@ -30,6 +30,7 @@ from coopera.presentation.components.password_visibility import (
 from coopera.presentation.components.responsive_layout import make_dialog_scrollable
 from coopera.presentation.dialogs.force_change_password_dialog import ForceChangePasswordDialog
 from coopera.presentation.styles.tokens import ACTIVE_THEME
+from coopera.utils.storage_failure import entry_advice
 
 logger = logging.getLogger(__name__)
 
@@ -234,11 +235,10 @@ class LoginDialog(QDialog):
                 f"{lock_err}\nPor motivos de segurança, aguarde o tempo indicado antes de tentar novamente.",
             )
             self.input_password.setFocus()  # a espera desligou os campos e tirou o foco
-        except Exception:
+        except Exception as exc:
             logger.exception("Falha inesperada no login.")
             SessionContext.clear()
             self.authenticated_user = None
-            QMessageBox.critical(
-                self, "Erro no Acesso", "Não foi possível concluir o login. Tente novamente."
-            )
+            reason = f"Não foi possível concluir o login. {entry_advice(exc) or 'Tente novamente.'}"
+            QMessageBox.critical(self, "Erro no Acesso", reason)
             self.input_password.clear()

@@ -3,6 +3,7 @@
 
 """Inicializador da aplicação gráfica Qt."""
 
+import logging
 import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -15,12 +16,13 @@ from coopera.application.backup_workspace import remove_interrupted_work
 from coopera.application.bootstrap import (
     build_application_services,
     check_schema_compatibility,
+    damaged_data_warning,
     initialize_database_schema,
     is_first_installation,
     shutdown_database,
 )
 from coopera.config import config
-from coopera.domain.exceptions import DatabaseSchemaCompatibilityError
+from coopera.domain.exceptions import DatabaseSchemaCompatibilityError, DataFileError
 from coopera.presentation.components.brand_logo import load_brand_icon
 from coopera.presentation.components.readable_tooltip import install_readable_tooltips
 from coopera.presentation.components.screen_feedback import plain_reason
@@ -32,6 +34,9 @@ from coopera.presentation.qt_log_bridge import install_qt_message_logging
 from coopera.presentation.styles.fonts import load_nexotiva_fonts
 from coopera.presentation.styles.palette import palette
 from coopera.presentation.styles.theme import get_application_stylesheet
+from coopera.utils.storage_failure import entry_advice
+
+logger = logging.getLogger(__name__)
 
 
 def create_app() -> QApplication:
@@ -74,8 +79,8 @@ def run_desktop_app() -> int:
         garbage_collector.uninstall()
 
 
-def _show_opening_notice(app: QApplication) -> QSplashScreen:
-    """Mostra a marca e "Abrindo…" enquanto as telas são montadas, antes do login."""
+def _show_opening_notice(app: QApplication, message: str = f"Abrindo {config.app_name}…") -> QSplashScreen:
+    """Mostra a marca e o que está sendo feito enquanto ainda não há janela, antes do login."""
     canvas = QPixmap(420, 190)
     canvas.fill(QColor(palette.bg_card))
     logo = load_brand_icon("app_icon", size=64)
@@ -84,9 +89,9 @@ def _show_opening_notice(app: QApplication) -> QSplashScreen:
         logo.paint(painter, QRect(178, 32, 64, 64))
         painter.end()
     splash = QSplashScreen(canvas)
-    splash.setAccessibleName(f"Abrindo {config.app_name}")
+    splash.setAccessibleName(message)
     splash.showMessage(
-        f"Abrindo {config.app_name}…\n\n",
+        f"{message}\n\n",
         Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignBottom,
         QColor(palette.text_primary),
     )
@@ -123,9 +128,12 @@ def _run_desktop_app(app: QApplication) -> int:
         )
         if reply != QMessageBox.StandardButton.Yes:
             return 0
+        # A4 (26/12/2026): criar a base leva alguns segundos, e a pessoa ficava sem janela nenhuma.
+        preparing = _show_opening_notice(app, "Preparando a base de dados. Só na primeira vez…")
         try:
             initialize_database_schema()
         except Exception as exc:
+            preparing.close()  # senão o aviso de erro fica atrás dele
             QMessageBox.critical(
                 None,
                 "Falha na Inicialização do Banco de Dados",
@@ -137,10 +145,16 @@ def _run_desktop_app(app: QApplication) -> int:
                 ),
             )
             return 1
+        finally:
+            preparing.close()
 
     # Portão de compatibilidade estrito do schema de produção via Alembic (Read-Only)
     try:
         check_schema_compatibility()
+    except DataFileError as exc:
+        title = "Arquivo de Dados Danificado" if exc.damaged else "Não Foi Possível Abrir os Dados"
+        QMessageBox.critical(None, title, str(exc))
+        return 1
     except DatabaseSchemaCompatibilityError as exc:
         QMessageBox.critical(
             None,
@@ -148,6 +162,10 @@ def _run_desktop_app(app: QApplication) -> int:
             str(exc),
         )
         return 1
+
+    damage = damaged_data_warning()
+    if damage:
+        QMessageBox.warning(None, "Arquivo de Dados Danificado", damage)
 
     # U0 (Inc 222): seja pelo login cancelado ou pelo fechamento da janela, o banco é fechado com
     # checkpoint; antes os dados da sessão ficavam só no arquivo -wal.
@@ -160,8 +178,16 @@ def _run_desktop_app(app: QApplication) -> int:
                 window = MainWindow(services=services)
         finally:
             splash.close()
-        if not window.authenticate_and_initialize():
-            return 0
+        try:
+            if not window.authenticate_and_initialize():
+                return 0
+        except Exception as exc:
+            advice = entry_advice(exc)
+            if advice is None:
+                raise
+            logger.exception("O arquivo de dados não deixou abrir o login.")
+            QMessageBox.critical(None, "Não Foi Possível Abrir os Dados", advice)
+            return 1
         window.confirm_close = True  # U13 (Inc 224): fechar pelo X pergunta antes
         window.show()
         return app.exec()

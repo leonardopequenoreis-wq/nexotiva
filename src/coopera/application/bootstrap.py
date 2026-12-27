@@ -53,6 +53,7 @@ from coopera.application.user_service import UserService
 from coopera.infrastructure.database.connection import DatabaseManager
 from coopera.infrastructure.database.migration_service import (
     check_database_schema_compatibility,
+    data_file_is_damaged,
     database_file_exists,
     run_database_migrations,
 )
@@ -126,6 +127,24 @@ def shutdown_database() -> bool:
 def check_schema_compatibility() -> None:
     """Executa o portão read-only de compatibilidade do esquema SQLite."""
     check_database_schema_compatibility()
+
+
+def damaged_data_warning() -> str | None:
+    """Aviso para antes do login quando o arquivo abre, mas tem uma parte danificada (A2, 26/12/2026).
+
+    Não impede a entrada: é de dentro do programa que o administrador restaura a cópia.
+    """
+    if not data_file_is_damaged():
+        return None
+    return (
+        "O arquivo de dados deste computador está danificado. Alguns registros podem não abrir ou estar errados, e "
+        "nenhuma cópia de segurança nova pode ser feita.\n\n"
+        "Não lance nada novo. Faça assim:\n"
+        "1. Entre com o administrador e abra “Cópias de Segurança”.\n"
+        "2. Restaure a última cópia boa.\n"
+        "3. Lance de novo só o que foi registrado depois dela.\n\n"
+        "Se não houver cópia boa, não apague nada e peça ajuda técnica."
+    )
 
 
 def is_first_installation() -> bool:

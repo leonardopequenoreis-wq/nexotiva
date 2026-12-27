@@ -38,7 +38,7 @@ from coopera.presentation.components.background_task import run_in_background
 from coopera.presentation.components.brand_logo import load_sidebar_icon
 from coopera.presentation.components.date_field import DateField, dates_are_valid
 from coopera.presentation.components.export_paths import default_export_path
-from coopera.presentation.components.screen_feedback import plain_reason, reads_screen
+from coopera.presentation.components.screen_feedback import file_reason, plain_reason, reads_screen
 from coopera.presentation.components.searchable_combo import (
     configure_searchable_combo,
     resolve_combo_data,
@@ -628,14 +628,7 @@ class ReportsView(QWidget):
         elif isinstance(exc, ValueError):
             QMessageBox.warning(self, "Destino ou Dados Inválidos", str(exc))
         elif isinstance(exc, OSError):
-            # R16: pasta sem permissão, disco cheio ou pendrive retirado. Com número de erro, o texto é
-            # o do Windows, técnico; sem número, é o nosso, já em português.
-            reason = plain_reason(
-                exc,
-                "Não foi possível gravar o arquivo nesta pasta. Confira se há espaço e permissão, ou "
-                "escolha outra pasta (ex.: Documentos).",
-            )
-            QMessageBox.warning(self, "Arquivo Não Gravado", str(exc) if exc.errno is None else reason)
+            QMessageBox.warning(self, "Arquivo Não Gravado", file_reason(exc))  # R16
         else:
             QMessageBox.critical(
                 self, fallback_title, plain_reason(exc, f"Não foi possível {action_desc}. Tente de novo.")
