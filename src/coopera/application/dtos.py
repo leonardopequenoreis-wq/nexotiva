@@ -1659,6 +1659,13 @@ class MissingOriginDTO:
     rate_percent: Decimal
 
 
+@dataclass(frozen=True)
+class SaleAtOnceDTO:
+    """Produtos com liberação de cooperado que sairiam do estoque na hora, sem gerar a contribuição em vigor."""
+    products: tuple[str, ...]
+    rate_percent: Decimal
+
+
 @dataclass
 class CommercialOperationDTO:
     """Leitura de uma operação comercial mediada ou particular."""
@@ -2241,6 +2248,8 @@ class CollectionScheduleDTO:
     notes: str | None
     # A05 (Inc 128): recebimento gerado a partir desta coleta, se houver.
     receiving_id: str | None = None
+    # Dia em que o produto foi coletado, que vai no recebimento; só na coleta concluída.
+    collected_on: date | None = None
 
 
 # ---------------------------------------------------------------------------

@@ -28,7 +28,10 @@ from PySide6.QtWidgets import (
 )
 
 from coopera.application import code_labels
-from coopera.application.automatic_contribution_service import AutomaticContributionService
+from coopera.application.automatic_contribution_service import (
+    SOLD_AT_ONCE,
+    AutomaticContributionService,
+)
 from coopera.application.dtos import (
     MissingOriginDTO,
     SaleDeliveryCreateDTO,
@@ -703,10 +706,15 @@ class SaleItemOriginsDialog(QDialog):
     def _update_state(self) -> None:
         can_write = SessionContext.has_permission(Permission.SALES_WRITE)
         delivered = self._item_has_deliveries()
+        item = self._item()
+        at_once = item is not None and self.service.was_sold_at_once(item.id)
         has_proof = self.proof_combo.count() > 0
         if not can_write:
             reason = "Seu perfil de acesso não permite registrar origem de vendas."
             self.hint_label.setText("")
+        elif at_once:
+            reason = "Esta venda saiu inteira do estoque ao ser gravada; a origem só vale em venda entregue depois, em partes."
+            self.hint_label.setText(SOLD_AT_ONCE)
         elif delivered:
             reason = "Este item já tem entrega registrada; a origem só pode ser informada antes da primeira entrega."
             self.hint_label.setText(

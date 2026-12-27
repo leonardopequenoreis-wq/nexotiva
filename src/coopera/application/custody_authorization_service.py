@@ -30,7 +30,7 @@ from coopera.application.origin_rules import origin_balance, sales_using_release
 from coopera.application.session_context import SessionContext
 from coopera.application.stock_on_date import refuse_exit_before_the_goods
 from coopera.application.sync.local_mutation_coordinator import LocalSyncMutationCoordinator
-from coopera.domain.custody import custody_key, releasable
+from coopera.domain.custody import custody_key, releasable, releasable_since
 from coopera.domain.entities import InventoryMovement, utc_now
 from coopera.domain.exceptions import EntityNotFoundError, ValidationError
 from coopera.domain.money_dates import check_money_date
@@ -133,19 +133,22 @@ class CustodyAuthorizationService:
 
     @staticmethod
     def _ensure_member_balance(
-        s: Session, member: MemberModel, product: ProductModel, unit: str, qty: Decimal, receiving_id: str | None
+        s: Session, member: MemberModel, product: ProductModel, unit: str, qty: Decimal, receiving_id: str | None,
+        day: date,
     ) -> None:
-        """C1 (22/12/2026): só sai da custódia o que está guardado em nome do próprio cooperado."""
+        """C1 (22/12/2026): só sai da custódia o que está guardado em nome do próprio cooperado.
+
+        X-08 (27/12/2026): e o que já estava lá na data da liberação. O saldo do produto naquele dia não basta: ele
+        inclui o que é dos outros cooperados.
+        """
         repo = ReceivingRepository(session=s)
         scope = {"member_id": member.id, "product_id": product.id}
         # S-01 (24/12/2026): a liberação de outra estação que pode ser deste cooperado conta contra ele.
         in_doubt = repo.releases_from_other_stations(**scope, in_doubt=True)
-        free = releasable(
-            repo.accepted_lots(suspended=repo.open_conflicts() | repo.correction_conflicts(), **scope),
-            [*repo.active_releases(**scope), *in_doubt],
-            custody_key(member.id, product.id, unit),
-            receiving_id,
-        )
+        lots = repo.accepted_lots(suspended=repo.under_review(), **scope)
+        releases = [*repo.active_releases(**scope), *in_doubt]
+        key = custody_key(member.id, product.id, unit)
+        free = releasable(lots, releases, key, receiving_id)
         if qty > free:
             where = " nesta entrega" if receiving_id is not None else ""
             raise ValidationError(
@@ -156,6 +159,13 @@ class CustodyAuthorizationService:
                     "Libere na estação que registrou essa liberação."
                     if in_doubt else ""
                 )
+            )
+        at_the_time, when = releasable_since(lots, releases, key, day)
+        if qty > at_the_time:
+            raise ValidationError(
+                f"Não é possível liberar {format_quantity(qty, unit)} com a data de {format_date(day)}: em "
+                f"{format_date(when)} {member.name} tinha {format_quantity(at_the_time, unit)} de {product.name} em "
+                "custódia. O produto de outro cooperado não conta. Confira a data: a liberação só vale a partir da entrega."
             )
 
     def authorize_release(self, dto: CustodyAuthorizationCreateDTO) -> CustodyAuthorizationDTO:
@@ -213,18 +223,18 @@ class CustodyAuthorizationService:
                     rec = s.get(ReceivingModel, dto.receiving_id)
                     if rec is None or rec.deleted_at is not None or rec.member_id != member.id or rec.product_id != product.id:
                         raise ValidationError("Recebimento informado não pertence ao cooperado/produto da autorização.")
-                    # A entrega pode vir datada de amanhã (folga de relógio entre estações); a
-                    # liberação de hoje continua valendo para ela.
+                    # A entrega pode vir datada de amanhã (folga de relógio entre estações); a liberação dela
+                    # leva a mesma data (X-07, 27/12/2026), senão a custódia fica negativa hoje.
                     check_money_date(
                         dto.authorization_date, date.today(), what="da liberação",
-                        not_before=min(rec.occurred_on, date.today()), not_before_label="da entrega",
+                        not_before=rec.occurred_on, not_before_label="da entrega",
                     )
 
                 self.ensure_lot_quality_not_rejected(
                     s, member_id=member.id, product_id=product.id, receiving_id=dto.receiving_id
                 )
 
-                self._ensure_member_balance(s, member, product, unit, qty, dto.receiving_id)
+                self._ensure_member_balance(s, member, product, unit, qty, dto.receiving_id, dto.authorization_date)
 
                 # Segunda trava: liberação feita em outra estação só aparece aqui nos movimentos.
                 custody_bal = self.inventory_repo.get_balance_by_product(
@@ -331,7 +341,8 @@ class CustodyAuthorizationService:
         clean_reason = (reason or "").strip()
         if not clean_reason:
             raise ValidationError("Informe o motivo da revogação da autorização de custódia.")
-        rev_date = check_money_date(revocation_date or date.today(), date.today(), what="da revogação")
+        if revocation_date is not None:
+            check_money_date(revocation_date, date.today(), what="da revogação")
         operator_name = SessionContext.get_current_username()
         operator_id = SessionContext.get_current_user_id()
 
@@ -350,6 +361,8 @@ class CustodyAuthorizationService:
                     raise EntityNotFoundError("Autorização comercial de custódia não encontrada.")
                 if row.status != CustodyAuthorizationStatus.ACTIVE.value:
                     raise ValidationError("Esta autorização comercial de custódia já foi revogada.")
+                # Sem data informada, a liberação com data de amanhã é revogada nessa mesma data.
+                rev_date = revocation_date or max(date.today(), row.authorization_date)
                 if rev_date < row.authorization_date:
                     raise ValidationError(
                         f"A revogação não pode ser anterior à liberação, que é de {format_date(row.authorization_date)}."

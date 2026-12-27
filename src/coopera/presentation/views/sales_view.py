@@ -34,7 +34,7 @@ from coopera.application.commercial_operation_service import CommercialOperation
 from coopera.application.contract_fulfillment_service import ContractFulfillmentService
 from coopera.application.contract_supply_service import ContractSupplyService
 from coopera.application.contribution_service import ContributionService
-from coopera.application.dtos import SaleDTO
+from coopera.application.dtos import SaleAtOnceDTO, SaleDTO
 from coopera.application.member_service import MemberService
 from coopera.application.product_service import ProductService
 from coopera.application.sale_delivery_service import SaleDeliveryService
@@ -893,7 +893,7 @@ class SalesView(QWidget):
             return
         dialog = SaleDialog(buyers=buyers, products=products, parent=self)
         while dialog.exec() == QDialog.DialogCode.Accepted:
-            if not self._accepts_promise(dialog):
+            if not self._accepts_promise(dialog) or not self._accepts_no_contribution(dialog):
                 continue
             if try_save(
                 self,
@@ -915,6 +915,33 @@ class SalesView(QWidget):
                     self.period_combo.choose_silently(all_history=True)
                 refresh_after_save(self, self.refresh)
                 break
+
+    def _accepts_no_contribution(self, dialog) -> bool:
+        """X-10: a venda com baixa na hora não gera contribuição. Quem vende decide, porque o produto pode ser próprio."""
+        if self.automatic_contribution_service is None or dialog.in_parts_check.isChecked():
+            return True
+        found: list[SaleAtOnceDTO | None] = []
+        if not try_save(
+            self,
+            lambda: found.append(
+                self.automatic_contribution_service.contribution_skipped_at_once(dialog.get_create_dto())
+            ),
+            refused="Não foi possível registrar a venda",
+        ):
+            return False
+        skipped = found[0]
+        if skipped is None:
+            return True
+        rate = f"{skipped.rate_percent:.2f}".replace(".", ",")
+        return QMessageBox.question(
+            self,
+            "Venda sem contribuição",
+            f"Há produto de cooperado liberado para venda em {', '.join(skipped.products)}, e uma contribuição de {rate}% "
+            "em vigor.\n\nNesta venda, o estoque baixa na hora: ela não gera contribuição de nenhum cooperado, e a origem "
+            "não pode ser informada depois.\n\nSe o produto é de cooperado, volte e marque \"Entregar depois, em partes\". "
+            "Se é da própria cooperativa, pode continuar.\n\nRegistrar assim mesmo?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No,
+        ) == QMessageBox.StandardButton.Yes
 
     def _accepts_promise(self, dialog) -> bool:
         """Avisa quando a cooperativa promete mais do que tem. Quem vende decide: a colheita pode estar chegando."""

@@ -103,6 +103,29 @@ def test_completed_collection_becomes_one_prefilled_pending_receiving(db_session
     assert _receivings(db_session)[0].status == ReceivingStatus.ACCEPTED.value
 
 
+@pytest.mark.parametrize("ahead", [1, 2])
+def test_a_collection_done_before_the_planned_day_enters_today(db_session, ahead):
+    """X-07 (27/12/2026): com a data de amanhã, o produto que já chegou não poderia sair hoje."""
+    svcs, member, _other, _product, sched = _setup(days_ago=-ahead)
+    svcs.logistics_service.complete_schedule(sched.id, Q("150.000"))
+    svcs.logistics_service.create_receiving_from_collection(sched.id, member_id=member.id)
+    (row,) = _receivings(db_session)
+    assert (row.occurred_on, row.accepted_quantity) == (date.today(), None)
+
+
+def test_the_receipt_keeps_the_day_the_collection_was_completed(db_session):
+    """Achado do juiz: gerar o recebimento dias depois da conclusão não muda o dia em que o produto chegou."""
+    svcs, member, _other, _product, sched = _setup(days_ago=0)
+    done = svcs.logistics_service.complete_schedule(sched.id, Q("150.000"))
+    assert done.collected_on == date.today()
+    row = db_session.get(CollectionScheduleModel, sched.id)
+    row.updated_at -= timedelta(days=3)
+    db_session.commit()
+    svcs.logistics_service.create_receiving_from_collection(sched.id, member_id=member.id, notes="Barco atrasou")
+    (receipt,) = _receivings(db_session)
+    assert receipt.occurred_on == date.today() - timedelta(days=3)
+
+
 def test_other_member_cannot_take_the_same_collection(db_session):
     svcs, member, other, _product, sched = _setup()
     svcs.logistics_service.complete_schedule(sched.id, Q("150.000"))

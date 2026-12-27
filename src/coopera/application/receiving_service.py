@@ -39,7 +39,11 @@ from coopera.application.receiving_stock import (
 )
 from coopera.application.session_context import SessionContext
 from coopera.application.sync.contracts import jcs_canonical_bytes
-from coopera.domain.custody import allocate_releases, release_blocking_reversal
+from coopera.domain.custody import (
+    allocate_releases,
+    release_blocking_reversal,
+    reversal_blocked_since,
+)
 from coopera.domain.entities import InventoryMovement
 from coopera.domain.exceptions import EntityNotFoundError, ValidationError
 from coopera.domain.receiving import (
@@ -529,9 +533,8 @@ class ReceivingService:
         # ela é, vale o pior caso: pode ser deste cooperado.
         elsewhere = repo.releases_from_other_stations(**scope)
         in_doubt = repo.releases_from_other_stations(**scope, in_doubt=True)
-        blocked = release_blocking_reversal(
-            repo.accepted_lots(**scope), [*repo.active_releases(**scope), *in_doubt], row.id
-        )
+        lots, releases = repo.accepted_lots(**scope), [*repo.active_releases(**scope), *in_doubt]
+        blocked = release_blocking_reversal(lots, releases, row.id)
         if blocked > 0:
             where = (
                 "Uma das liberações só está registrada em outra estação: revogue a liberação na estação que a "
@@ -545,6 +548,17 @@ class ReceivingService:
             raise ValidationError(
                 f"Esta entrega não pode ser estornada: {format_quantity(blocked, row.unit)} já liberados para "
                 f"venda {may} dela.{doubt} {where}"
+            )
+        # X-08 (27/12/2026): outra entrega dele, mais nova, pode cobrir a liberação hoje, mas não no dia em que ela
+        # foi feita. O saldo do produto não mostra isso, porque inclui o que é dos outros cooperados.
+        earlier = reversal_blocked_since(lots, releases, row.id)
+        if earlier is not None:
+            short, when = earlier
+            raise ValidationError(
+                f"Esta entrega não pode ser estornada: em {format_date(when)}, {format_quantity(short, row.unit)} já "
+                "liberados para venda dependiam dela. Revogue a liberação em Estoque → Custódia, estorne a entrega e "
+                "libere de novo com a data certa. Se esse produto já foi vendido, cancele antes a venda e registre-a de "
+                "novo no fim."
             )
         # Segunda trava: a custódia do produto nunca fica negativa, seja qual for o motivo.
         in_stock = InventoryRepository(session=repo.session).get_balance_by_product(

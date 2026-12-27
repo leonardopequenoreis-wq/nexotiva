@@ -14,6 +14,7 @@ import itertools
 import os
 import re
 import threading
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
@@ -159,7 +160,8 @@ def test_enter_in_the_physical_count_goes_to_the_next_product(app):
                         reserved_quantity=D(0), balance=D("10"), available_balance=D("10"), custody_balance=D(0))
         for i in range(3)
     ]
-    dialog = PhysicalCountDialog(MagicMock(), [_Record(**vars(p)) for p in positions])
+    service = MagicMock(last_count_day=date.today)
+    dialog = PhysicalCountDialog(service, [_Record(**vars(p)) for p in positions])
     dialog.show()
     dialog.activateWindow()
     QApplication.processEvents()

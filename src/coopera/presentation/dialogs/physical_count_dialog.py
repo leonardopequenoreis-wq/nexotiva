@@ -103,7 +103,8 @@ class PhysicalCountDialog(QDialog):
 
         self.date_edit = DateField(QDate.currentDate())
         self.date_edit.setAccessibleName("Data da contagem física")
-        self.date_edit.setMaximumDate(QDate.currentDate())
+        last = self.inventory_service.last_count_day()
+        self.date_edit.setMaximumDate(max(QDate.currentDate(), QDate(last.year, last.month, last.day)))
         self.date_edit.setToolTip("O saldo mostrado é o do fim do dia escolhido.")
         self.date_edit.dateChanged.connect(self._load_balances_of_date)
         lbl_date.setBuddy(self.date_edit)
@@ -164,6 +165,8 @@ class PhysicalCountDialog(QDialog):
             self.table.setCellWidget(row, 3, inp)
             self.table.setItem(row, 4, var_it)
 
+        if self.date_edit.maximumDate() > self.date_edit.date():
+            self._load_balances_of_date()  # o saldo de hoje não inclui o que tem data de amanhã (X-07)
         finalize_table_display(self.table)
         layout.addWidget(self.table, 1)
 

@@ -37,6 +37,7 @@ from coopera.application.dtos import (
     SaleDeliveryDTO,
     SaleItemDeliverySummaryDTO,
 )
+from coopera.application.origin_rules import left_at_once
 from coopera.application.session_context import SessionContext
 from coopera.application.stock_on_date import refuse_exit_before_the_goods
 from coopera.application.sync.local_mutation_coordinator import LocalSyncMutationCoordinator
@@ -64,7 +65,6 @@ from coopera.infrastructure.database.connection import get_session_factory
 from coopera.infrastructure.database.models import (
     BuyerModel,
     DeliveryRejectionDestinationModel,
-    InventoryMovementModel,
     ProductModel,
     SaleDeliveryModel,
     SaleItemModel,
@@ -133,21 +133,6 @@ class SaleDeliveryService:
             raise ValidationError("A quantidade aceita não pode ser negativa.")
         return accepted
 
-    def _sale_had_immediate_exit(self, session: Session, sale_id: str, product_id: str) -> bool:
-        """Detecta se a venda já baixou estoque imediatamente em create_sale(defer_stock_exit=False)."""
-        existing = session.execute(
-            select(InventoryMovementModel.id)
-            .where(
-                InventoryMovementModel.reference_type == "SALE",
-                InventoryMovementModel.reference_id == sale_id,
-                InventoryMovementModel.product_id == product_id,
-                InventoryMovementModel.movement_type == MovementType.EXIT_SALE.value,
-                InventoryMovementModel.deleted_at.is_(None),
-            )
-            .limit(1)
-        ).scalar_one_or_none()
-        return existing is not None
-
     def _compute_item_summary(
         self, session: Session, sale_item: SaleItemModel
     ) -> SaleItemDeliverySummaryDTO:
@@ -181,7 +166,7 @@ class SaleDeliveryService:
             ZERO_QTY,
         ).quantize(Decimal("0.001"))
 
-        if self._sale_had_immediate_exit(session, sale_item.sale_id, sale_item.product_id):
+        if left_at_once(session, sale_item.sale_id, sale_item.product_id):
             delivered = (delivered + ordered).quantize(Decimal("0.001"))
 
         net_delivered = (delivered - returned).quantize(Decimal("0.001"))
@@ -581,6 +566,7 @@ class SaleDeliveryService:
                         f"Desta entrega, {format_quantity(destined, row.unit)} recusados já voltaram ao estoque ou se "
                         f"perderam. O aceite pode ser de até {format_quantity(qty - destined, row.unit)}."
                     )
+                self._refuse_more_than_sold(s, row, accepted)
                 returned_later = s.execute(
                     select(SaleDeliveryModel.id).where(
                         SaleDeliveryModel.sale_item_id == row.sale_item_id,
@@ -644,6 +630,27 @@ class SaleDeliveryService:
             except Exception:
                 s.rollback()
                 raise
+
+    def _refuse_more_than_sold(self, session: Session, row: SaleDeliveryModel, accepted: Decimal) -> None:
+        """X-06 (27/12/2026): com um aceite desfeito depois da reposição, o comprador aceitava mais do que comprou.
+
+        Máximo = vendido no item - (o que ficou com o comprador nas outras entregas - devoluções). Entrega ainda
+        sem aceite conta inteira: por isso o aceite zero passa sempre, e as entregas se acertam em qualquer ordem.
+        """
+        item = session.get(SaleItemModel, row.sale_item_id)
+        if item is None:
+            return
+        summary = self._compute_item_summary(session, item)
+        others = summary.net_delivered_quantity - left_with_buyer(session, row)
+        limit = max(summary.ordered_quantity - others, ZERO_QTY)
+        if accepted <= limit:
+            return
+        raise ValidationError(
+            f"Este item vendeu {format_quantity(summary.ordered_quantity, item.unit)}, e as outras entregas dele já somam "
+            f"{format_quantity(others, item.unit)} com o comprador. O aceite desta pode ser de até "
+            f"{format_quantity(limit, item.unit)}. Se foi outra entrega que o comprador recusou, acerte primeiro o aceite "
+            "dela. Se ele ficou mesmo com mais do que comprou, registre a diferença como outra venda."
+        )
 
     def undo_acceptance(self, delivery_id: str, *, reason: str) -> SaleDeliveryDTO:
         """Desfaz o aceite de uma entrega: o contrato volta atrás e a contribuição ainda não cobrada é cancelada.

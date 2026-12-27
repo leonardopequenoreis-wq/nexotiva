@@ -27,7 +27,7 @@ from coopera.application.dtos import (
 from coopera.application.receiving_contracts import ReceivingProposalDTO
 from coopera.application.session_context import SessionContext
 from coopera.application.sync.local_mutation_coordinator import LocalSyncMutationCoordinator
-from coopera.domain.entities import utc_now
+from coopera.domain.entities import ensure_utc, utc_now
 from coopera.domain.exceptions import EntityNotFoundError, ValidationError
 from coopera.domain.value_objects import (
     AuditAction,
@@ -48,6 +48,16 @@ from coopera.infrastructure.repositories.audit_repo import AuditRepository
 from coopera.utils.validators import parse_quantity
 
 ZERO_QTY = Decimal("0.000")
+
+
+def collected_on(row: CollectionScheduleModel) -> date:
+    """O dia de uma coleta concluída e ainda sem recebimento: o agendado, ou o da conclusão, se veio antes.
+
+    ``updated_at`` é o momento da conclusão: depois dela, só a ligação com o recebimento altera a linha.
+
+    Com a data de amanhã, o produto que já está no galpão não poderia ser liberado nem sair hoje (X-07, 27/12/2026).
+    """
+    return min(row.scheduled_date, ensure_utc(row.updated_at).astimezone().date())
 
 
 class LogisticsService:
@@ -106,6 +116,7 @@ class LogisticsService:
             product_name=prod.name if prod else None,
             contract_id=row.contract_id,
             scheduled_date=row.scheduled_date,
+            collected_on=collected_on(row) if row.status == LogisticsScheduleStatus.COMPLETED.value else None,
             direction=row.direction,
             planned_quantity=Decimal(str(row.planned_quantity)).quantize(Decimal("0.001")),
             actual_quantity=(
@@ -399,7 +410,7 @@ class LogisticsService:
                     raise ValidationError("A coleta concluída não tem quantidade efetiva para receber.")
                 point = s.get(CollectionPointModel, row.collection_point_id)
                 point_name = point.name if point else row.collection_point_id[:8]
-                product_id, unit, occurred_on = row.product_id, row.unit, row.scheduled_date
+                product_id, unit, occurred_on = row.product_id, row.unit, collected_on(row)
 
         if linked_id is None:
             origin = self.receiving_service.create_origin(member_id, f"Ponto de coleta: {point_name}")

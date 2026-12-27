@@ -83,6 +83,9 @@ _LIMIT_REASONS = {  # por que não cabe fixar mais nesta liberação
     PriceLimit.NOT_DELIVERED:
         "Este cooperado não tem entrega aceita deste produto, nesta estação, que cubra o que foi liberado. Confira se é "
         "ele mesmo e se os dados da outra estação já foram recebidos aqui.",
+    PriceLimit.UNDER_REVIEW:
+        "Este cooperado tem entrega deste produto em conciliação, e ela não conta até ser resolvida. Se há mais de uma "
+        "correção da mesma entrega, estorne a errada em Recebimentos. Se há conflito em Sincronização, resolva-o.",
     PriceLimit.REJECTED_REPORT:
         "O laudo de qualidade deste produto está Reprovado. Se ele foi aprovado depois, mude o veredito em "
         "Recebimentos, na aba Qualidade.",

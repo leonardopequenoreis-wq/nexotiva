@@ -4,7 +4,7 @@
 import hashlib
 import json
 from collections.abc import Callable, Sequence
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from uuid import uuid4
 
@@ -24,7 +24,7 @@ from coopera.application.stock_on_date import refuse_exit_before_the_goods
 from coopera.application.sync.local_mutation_coordinator import LocalSyncMutationCoordinator
 from coopera.domain.entities import InventoryMovement, Product
 from coopera.domain.exceptions import EntityNotFoundError, ValidationError
-from coopera.domain.money_dates import check_money_date
+from coopera.domain.money_dates import FUTURE_TOLERANCE_DAYS, check_money_date
 from coopera.domain.value_objects import AuditAction, MovementType, Permission
 from coopera.infrastructure.database.connection import get_session_factory
 from coopera.infrastructure.database.models import AuditLogModel, InventoryMovementModel
@@ -461,6 +461,12 @@ class InventoryService:
             p.id: balances.get(p.id, Decimal("0.000")) for p in self.product_repo.list_all(include_inactive=False)
         }
 
+    def last_count_day(self) -> date:
+        """A data mais nova que uma contagem pode ter: hoje, ou a da movimentação própria com data de amanhã (X-07)."""
+        SessionContext.require_permission(Permission.INVENTORY_READ)
+        last = self.inventory_repo.last_movement_day(None, custody_regime="OWN")
+        return min(max(last or date.today(), date.today()), date.today() + timedelta(days=FUTURE_TOLERANCE_DAYS))
+
     @staticmethod
     def _count_digest(day: date, reason: str, items: list[PhysicalCountItemDTO]) -> str:
         """Resumo do que foi pedido numa contagem, para reconhecer o mesmo envio (a ordem não importa)."""
@@ -509,6 +515,21 @@ class InventoryService:
 
     def _refuse_outdated_count(self, s: Session, product: Product, expected: Decimal, day: date) -> None:
         """A contagem antiga que mudaria um saldo já conferido, ou que cobriria um furo de datas, não entra."""
+        last = self.inventory_repo.last_movement_day(product.id, custody_regime="OWN", session=s)
+        if last is not None and last > date.today() and last > day:
+            # X-07 (27/12/2026): o produto contado hoje pode ser o que tem entrada com data de amanhã.
+            if last > self.last_count_day():
+                raise ValidationError(
+                    f"'{product.name}' tem movimentação com a data de {format_date(last)}, que ainda está longe. A data deve "
+                    "estar errada, talvez pelo relógio do computador. Deixe este produto com o saldo do livro na contagem e "
+                    "acerte a diferença com uma movimentação de ajuste."
+                )
+            raise ValidationError(
+                f"'{product.name}' tem movimentação com a data de {format_date(last)}, depois desta contagem. Acertar o "
+                "estoque antes dela somaria ou descontaria o mesmo produto duas vezes. Se ela já aconteceu e está no que "
+                f"foi contado, lance a contagem com a data de {format_date(last)}. Se ainda vai acontecer, conte este produto "
+                "de novo nesse dia. Para gravar já os outros produtos, deixe este com o saldo do livro."
+            )
         later = self.inventory_repo.later_count(product.id, day, session=s)
         if later is not None:
             raise ValidationError(

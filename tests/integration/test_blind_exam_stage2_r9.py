@@ -237,7 +237,7 @@ def test_delivery_that_backed_an_old_release_is_not_reversed(coop):
     def reverse():
         return service.reverse(first.id, str(uuid4()), first.version, "Engano")
 
-    with pytest.raises(ValidationError, match="só havia"):
+    with pytest.raises(ValidationError, match="já liberados para venda dependiam dela"):
         reverse()
     coop.svcs.custody_authorization_service.revoke_authorization(release.id, reason="Engano")
     reverse()

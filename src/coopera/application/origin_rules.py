@@ -24,11 +24,17 @@ from sqlalchemy.orm import Session
 from coopera.application.contract_fulfillment_service import left_with_buyer
 from coopera.domain.entities import sale_calendar_date
 from coopera.domain.exceptions import ValidationError
-from coopera.domain.value_objects import CustodyAuthorizationStatus, SaleDeliveryType, SaleStatus
+from coopera.domain.value_objects import (
+    CustodyAuthorizationStatus,
+    MovementType,
+    SaleDeliveryType,
+    SaleStatus,
+)
 from coopera.infrastructure.database.models import (
     AuditLogModel,
     BuyerModel,
     CustodyAuthorizationModel,
+    InventoryMovementModel,
     PriceFixationModel,
     SaleDeliveryModel,
     SaleItemMemberOriginModel,
@@ -181,6 +187,17 @@ def refuse_if_price_was_sold(session: Session, fixations: Iterable[PriceFixation
         f"{subject}: o preço fixado já foi usado como origem em {format_count(len(sales))} "
         f"{plural(len(sales), 'venda', 'vendas')} ({shown}{more}). {way_out}"
     )
+
+
+def left_at_once(session: Session, sale_id: str, product_id: str) -> bool:
+    """A venda saiu inteira do estoque ao ser gravada, sem entrega nem aceite registrados."""
+    move = InventoryMovementModel
+    return session.scalar(
+        select(move.id).where(
+            move.reference_type == "SALE", move.reference_id == sale_id, move.product_id == product_id,
+            move.movement_type == MovementType.EXIT_SALE.value, move.deleted_at.is_(None),
+        ).limit(1)
+    ) is not None
 
 
 def sales_using_release(session: Session, authorization_id: str) -> list[tuple[date, str]]:

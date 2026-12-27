@@ -13,7 +13,9 @@ from coopera.domain.custody import (
     allocate_releases,
     custody_key,
     releasable,
+    releasable_since,
     release_blocking_reversal,
+    reversal_blocked_since,
 )
 
 ANA = custody_key("ana", "castanha", "kg")
@@ -105,3 +107,62 @@ def test_no_sequence_of_allowed_operations_makes_custody_negative():
                 assert releasable(lots, releases, owner) == accepted - sum(
                     item.quantity for item in releases if item.key == owner
                 )
+
+
+def test_the_day_of_the_release_counts_only_what_had_happened_by_then():
+    lots = [lot("a", "10", day=2), lot("b", "90", BETO), lot("c", "5", day=6)]
+    made = [CustodyRelease(ANA, Decimal(4), None, DAY + timedelta(days=4))]
+
+    def since(day, releases=made):
+        quantity, when = releasable_since(lots, releases, ANA, DAY + timedelta(days=day))
+        return quantity, (when - DAY).days
+
+    assert since(1) == (0, 1)  # o produto de Beto não conta
+    assert since(2) == (6, 4)  # a liberação do dia 4 já precisa de 4 dos 10
+    assert since(4) == (6, 4)
+    assert since(6) == (11, 6)
+    assert since(2, [release("4")]) == (6, 2)  # sem data, vale desde sempre
+
+
+def test_reversal_looks_at_every_day_after_the_delivery():
+    made = [CustodyRelease(ANA, Decimal(6), None, DAY + timedelta(days=3))]
+    lots = [lot("a", "10"), lot("b", "10", day=5), lot("c", "10", day=1)]
+    assert reversal_blocked_since(lots[:2], made, "a") == (6, DAY + timedelta(days=3))
+    assert reversal_blocked_since(lots, made, "a") is None
+    assert reversal_blocked_since(lots[:2], made, "b") is None
+    assert reversal_blocked_since(lots, made, "ausente") is None
+
+
+def test_random_histories_never_leave_a_member_negative_on_any_day():
+    """Força bruta: soma o saldo de cada cooperado, dia a dia, e compara com as duas regras."""
+    rng = random.Random(27)  # noqa: S311 - ensaio repetível, não é segredo
+    days = range(12)
+
+    def balance(lots, releases, key, day):
+        when = DAY + timedelta(days=day)
+        return sum((x.accepted for x in lots if x.key == key and x.occurred_on <= when), Decimal(0)) - sum(
+            (x.quantity for x in releases if x.key == key and x.released_on <= when), Decimal(0))
+
+    checked = 0
+    for _ in range(150):
+        lots, releases = [], []
+        for step in range(12):
+            key, day, quantity = rng.choice((ANA, BETO)), rng.choice(days), Decimal(rng.randint(1, 9))
+            action = rng.random()
+            if action < 0.45:
+                lots.append(lot(f"l{step}", quantity, key, day))
+            elif action < 0.8:
+                fits, _when = releasable_since(lots, releases, key, DAY + timedelta(days=day))
+                assert fits == max(0, min(balance(lots, releases, key, d) for d in days if d >= day))
+                if quantity <= fits:
+                    releases.append(CustodyRelease(key, quantity, None, DAY + timedelta(days=day)))
+            elif lots:
+                target = rng.choice(lots)
+                without = [x for x in lots if x is not target]
+                possible = all(balance(without, releases, target.key, d) >= 0 for d in days)
+                assert (reversal_blocked_since(lots, releases, target.id) is None) is possible
+                checked += 1
+                if possible:
+                    lots = without
+            assert all(balance(lots, releases, k, d) >= 0 for k in (ANA, BETO) for d in days)
+    assert checked > 100

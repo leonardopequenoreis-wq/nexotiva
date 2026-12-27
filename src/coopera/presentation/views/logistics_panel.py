@@ -110,7 +110,7 @@ class GenerateReceivingDialog(QDialog):
         layout.setContentsMargins(16, 16, 16, 16)
         qty = format_quantity(schedule.actual_quantity, schedule.unit) if schedule.actual_quantity else "—"
         self.summary_label = QLabel(
-            f"{schedule.product_name or 'Produto'}: {qty} coletados em {format_date(schedule.scheduled_date)} "
+            f"{schedule.product_name or 'Produto'}: {qty} coletados em {format_date(schedule.collected_on or schedule.scheduled_date)} "
             f"no ponto {schedule.collection_point_name}.\n"
             "O recebimento fica pendente de conferência, como os demais."
         )
