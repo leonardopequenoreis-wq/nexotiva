@@ -5,10 +5,10 @@
 # Especificação PyInstaller do Nexotiva, versionada (Inc 162, decisão de 12/12/2026).
 #
 # Todos os caminhos são relativos à pasta deste arquivo (SPECPATH): nada de caminho da máquina.
-# Espelha o comando de scripts/build_exe.py; tests/unit/test_build_spec_and_lock_inc162.py confere.
-# Antes de usar, gere LICENSES/THIRD_PARTY.txt (scripts/generate_third_party_licenses.py). Como o
-# build_exe.py, este arquivo recusa ambiente fora do requirements.lock e apaga os __pycache__ de
-# migrations (A-N13, Inc 187). Uso:
+# É a única receita do pacote: scripts/build_exe.py chama este arquivo e confere a pasta que saiu (X-11,
+# 27/12/2026). O que entra do Qt e dos pacotes Python está em scripts/package_contents.py. Antes de usar
+# direto, gere LICENSES/THIRD_PARTY.txt (scripts/generate_third_party_licenses.py). Este arquivo recusa
+# ambiente fora do requirements.lock e apaga os __pycache__ de migrations (A-N13, Inc 187). Uso:
 #     python -m PyInstaller --noconfirm --clean COOPERA.spec
 # O --clean faz compilar do zero. Ele age antes de este arquivo rodar, por isso precisa vir no comando.
 import importlib.util
@@ -24,8 +24,8 @@ LICENSES = os.path.join(ROOT, "LICENSES")
 
 
 # A-N13 (Inc 187): rodar este arquivo direto passa pelas mesmas travas do scripts/build_exe.py.
-def _locked_environment_problems():
-    """Diferenças entre o ambiente e o requirements.lock, conferidas pelo próprio build_exe.py."""
+def _load_build_exe():
+    """As conferências do build ficam em scripts/build_exe.py; aqui elas são só usadas."""
     scripts = os.path.join(ROOT, "scripts")
     sys.path.insert(0, scripts)
     try:
@@ -34,11 +34,13 @@ def _locked_environment_problems():
         loader.loader.exec_module(build_exe)
     finally:
         sys.path.remove(scripts)
-    with open(os.path.join(ROOT, build_exe.LOCK_FILE), encoding="utf-8") as handle:
-        return build_exe.locked_environment_problems(handle.read())
+    return build_exe
 
 
-_problems = _locked_environment_problems()
+_build_exe = _load_build_exe()
+_contents = _build_exe.package_contents
+with open(os.path.join(ROOT, _build_exe.LOCK_FILE), encoding="utf-8") as _handle:
+    _problems = _build_exe.locked_environment_problems(_handle.read())
 if _problems:
     raise SystemExit(
         "O ambiente de build não é o do requirements.lock. Crie um ambiente novo e instale pelo lock\n"
@@ -67,7 +69,6 @@ a = Analysis(  # noqa: F821
     ],
     hiddenimports=[
         "PySide6.QtSvg",
-        "PySide6.QtSvgWidgets",
         "rfc8785",
         "openpyxl",
         "logging.config",
@@ -76,10 +77,16 @@ a = Analysis(  # noqa: F821
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=[],
+    excludes=list(_contents.UNUSED_MODULES),
     noarchive=False,
     optimize=0,
 )
+# Os plugins do Qt trazem bibliotecas que o programa não usa, entre elas o teclado virtual, que é só GPL.
+a.binaries = [entry for entry in a.binaries if _contents.belongs(entry[0])]
+a.datas = [entry for entry in a.datas if _contents.belongs(entry[0])]
+_unlisted = _contents.unlisted_packages(entry[0] for entry in a.pure)
+if _unlisted:
+    raise SystemExit("Pacotes sem aviso de licença em scripts/package_contents.py: " + ", ".join(_unlisted))
 pyz = PYZ(a.pure)  # noqa: F821
 
 exe = EXE(  # noqa: F821
@@ -89,10 +96,11 @@ exe = EXE(  # noqa: F821
     exclude_binaries=True,
     name="Nexotiva",
     icon=os.path.join(ASSETS, "brand", "nexotiva_app.ico"),
+    version=str(_build_exe.write_version_file(_build_exe.Path(ROOT))),
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
-    upx=True,
+    upx=False,  # as DLLs vão como vieram: a LGPL e os termos da Microsoft contam com isso
     console=False,
     disable_windowed_traceback=False,
     argv_emulation=False,
@@ -105,7 +113,6 @@ coll = COLLECT(  # noqa: F821
     a.binaries,
     a.datas,
     strip=False,
-    upx=True,
-    upx_exclude=[],
+    upx=False,
     name="Nexotiva",
 )

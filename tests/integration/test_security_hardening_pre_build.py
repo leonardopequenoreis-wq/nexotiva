@@ -409,16 +409,16 @@ def test_migration_service_resolves_meipass_when_frozen(tmp_path, monkeypatch):
         migration_service.resolve_alembic_paths()
 
 
-def test_build_exe_script_includes_license_notice_and_v09_dependencies():
+def test_build_recipe_includes_license_notice_and_v09_dependencies():
     repo_root = Path(__file__).resolve().parents[2]
-    build_script = (repo_root / "scripts" / "build_exe.py").read_text(encoding="utf-8")
+    build_script = (repo_root / "COOPERA.spec").read_text(encoding="utf-8")
     assert "LICENSE" in build_script
     assert "NOTICE" in build_script
     assert "alembic.ini" in build_script
     assert "migrations" in build_script
     assert "rfc8785" in build_script
     assert "openpyxl" in build_script
-    assert "--onedir" in build_script
+    assert "exclude_binaries=True" in build_script and "COLLECT(" in build_script  # uma pasta, não um arquivo só
 
 
 # ---------------------------------------------------------------------------
@@ -553,9 +553,10 @@ def test_fsr_db_schema01_money01_auth02_keystore01_and_lic01(tmp_path):
     assert gpl_file.is_file()
     assert "GNU LESSER GENERAL PUBLIC LICENSE" in lgpl_file.read_text(encoding="utf-8")
     assert "GNU GENERAL PUBLIC LICENSE" in gpl_file.read_text(encoding="utf-8")
-    build_text = (repo_root / "scripts" / "build_exe.py").read_text(encoding="utf-8")
-    assert "LGPL-3.0.txt" in build_text
-    assert "GPL-3.0.txt" in build_text
+    for recipe in ("scripts/build_exe.py", "COOPERA.spec"):
+        build_text = (repo_root / recipe).read_text(encoding="utf-8")
+        assert '"LGPL-3.0.txt"' in build_text
+        assert '"GPL-3.0.txt"' in build_text
 
 
 # ---------------------------------------------------------------------------

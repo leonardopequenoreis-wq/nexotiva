@@ -247,8 +247,9 @@ def test_executable_carries_the_version_in_the_windows_properties(monkeypatch):
     fields = dict(entry.args for entry in table.args[1])
     assert fields["FileVersion"] == fields["ProductVersion"] == "0.10.0"
     assert fields["ProductName"] == "Nexotiva" and fields["FileDescription"].endswith("Gestão Cooperativa Inteligente")
-    source = (ROOT / "scripts" / "build_exe.py").read_text(encoding="utf-8")
-    assert 'f"--version-file={version_file}"' in source and 'version_resource(project["version"])' in source
+    written = build_exe.write_version_file(ROOT).read_text(encoding="utf-8")
+    assert written == build_exe.version_resource(config.version)
+    assert "version=str(_build_exe.write_version_file(" in (ROOT / "COOPERA.spec").read_text(encoding="utf-8")
 
 
 # --- Q9: contagens e coluna Categoria ----------------------------------------------------------------

@@ -131,3 +131,9 @@ O comando produzirá:
 * Diretório: `dist/Nexotiva/`
 * Arquivo executável: `dist/Nexotiva/Nexotiva.exe`
 * Recursos incluídos: `alembic.ini` e diretório de migrações embutido.
+
+A receita é uma só: o `build_exe.py` chama o PyInstaller com o `COOPERA.spec`. O que pode ir no pacote está em `scripts/package_contents.py`:
+
+* `QT_FILES`: os arquivos do Qt que o programa usa. Se o código passar a importar outro módulo do Qt, acrescente-o aqui depois de conferir a licença dele.
+* `PYTHON_PACKAGES` e `BINARY_COMPONENTS`: de onde vem cada pacote e cada DLL. Um arquivo sem componente, ou um componente sem aviso em `LICENSES/THIRD_PARTY.txt`, para o build.
+* `LICENSES/components/`: os textos de licença do que vem embutido em DLLs, como OpenSSL, SQLite e FreeType. Ao mudar a versão do Python ou do Qt, confira se ainda são os mesmos.
