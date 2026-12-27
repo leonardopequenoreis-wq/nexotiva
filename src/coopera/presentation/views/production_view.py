@@ -35,6 +35,7 @@ from coopera.presentation.components.correction import ask_annul_reason
 from coopera.presentation.components.period_combo import include_years_since
 from coopera.presentation.components.readable_tooltip import as_wrapped_tooltip
 from coopera.presentation.components.responsive_layout import (
+    install_responsive_dialog_fit,
     keep_rows_visible,
     scrollable_page_layout,
 )
@@ -501,7 +502,8 @@ class ProductionView(QWidget):
     def open_products_catalog_modal(self) -> None:
         modal = QDialog(self)
         modal.setWindowTitle("Catálogo de Produtos da Sociobiodiversidade")
-        modal.resize(800, 500)
+        # A5 (26/12/2026): em tela pequena com zoom, a última linha ficava atrás da barra de tarefas.
+        install_responsive_dialog_fit(modal, preferred_width=800, preferred_height=500)
         m_layout = QVBoxLayout(modal)
         m_layout.setContentsMargins(0, 0, 0, 0)
 
