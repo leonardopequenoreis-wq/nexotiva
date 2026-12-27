@@ -2,6 +2,25 @@
 
 Este arquivo resume, para quem usa o Nexotiva, o que muda em cada versão e o que fazer ao atualizar. A numeração segue o [Versionamento Semântico](https://semver.org/lang/pt-BR/): `MAJOR.MINOR.PATCH`. O histórico das versões 0.1 a 0.9 está no [roadmap](docs/roadmap.md).
 
+## [0.10.1] — dezembro de 2026
+
+Versão de testes. Corrige os oito achados da auditoria completa feita sobre a 0.10.0. Nenhum deles alterava valores gravados. O banco continua na revisão `024_sale_ledger_sync_metadata`, e os pacotes de sincronização são os mesmos da 0.10.0.
+
+### Correções
+
+- **Restaurar sobre uma base danificada:** o programa recusava a cópia boa e dizia que ela estava corrompida, quando o dano era da base em uso. Agora a cópia entra no lugar, e o arquivo danificado fica guardado inteiro na pasta `recovery`. A troca só acontece com o dano comprovado: arquivo preso, disco cheio ou disco que não respondeu cancelam a restauração e deixam a base como estava.
+- **Arquivo de dados danificado:** o programa confere o arquivo ao abrir e avisa antes do login. Quando não consegue abri-lo, ou quando o dano está no cadastro de usuários e impede o login, mostra os passos para recuperar os dados, em vez de "Incompatibilidade de Esquema" e do comando `--migrate`, que ali não resolvia. Se uma cópia de segurança for pedida nessa situação, o aviso fala do arquivo de dados, e não da cópia.
+- **Disco cheio, arquivo preso por outro programa ou sem permissão:** o login, as gravações, as telas, as cópias de segurança, os arquivos exportados e a sincronização dizem a causa e o que fazer, em vez de só "Tente de novo" ou de um texto em inglês.
+- **Planilha que não saía:** um caractere invisível, colado de outro programa numa descrição ou no nome de um produto, impedia a exportação de todo o período. Ele vira espaço ao digitar e ao exportar, e os registros antigos também passam a sair.
+- **Descrição de lançamento, título e custo** aceita até 255 letras. Se o texto colado não couber, o programa avisa. Descrições antigas mais longas continuam inteiras.
+- **Primeira abertura:** enquanto a base é criada, aparece "Preparando a base de dados".
+- **Catálogo de Produtos** cabe em tela pequena com zoom de 150%.
+- **Calendário** em português também num Windows em outro idioma.
+
+### Projeto e código
+
+- Testes novos para os limites que a auditoria mostrou sem conferência: custo do vendido com reentrega, preço mínimo na margem exata, dígito do CNPJ e leitura de extratos em CSV.
+
 ## [0.10.0] — dezembro de 2026
 
 Versão de testes, ainda não indicada para uso com dados reais de cooperativas. O banco continua na revisão `024_sale_ledger_sync_metadata`, a mesma da 0.9.4.

@@ -158,6 +158,8 @@ Se o computador trabalha sozinho, não é preciso ativar a sincronização.
 | A migração terminou com número diferente de 0 | Não abra o programa. Guarde a mensagem. A base pode ter ficado parcialmente atualizada: volte a cópia da etapa 1 (programa fechado, copie os arquivos de volta para `%LOCALAPPDATA%\COOPERA`) e peça suporte. |
 | A migração parou por CPF duplicado | Nenhum cooperado foi apagado. Volte a cópia da etapa 1, corrija o cadastro na versão antiga e repita. |
 | O programa continua mostrando "Incompatibilidade de Esquema" | A migração não rodou nesta base. Confira se usou a mesma conta do Windows e se o programa estava fechado. |
+| Aparece "Arquivo de Dados Danificado" e o programa segue para o login | Não lance nada novo. Entre com o administrador e restaure a última cópia boa em **Cópias de Segurança**. A base danificada fica guardada na pasta `recovery`. |
+| Aparece "Arquivo de Dados Danificado" e o programa fecha | Não apague nada. Siga os passos da mensagem: mover o arquivo para outra pasta, abrir o programa, criar a base e um administrador e restaurar a última cópia boa. Os usuários e as senhas voltam com ela. |
 | Estoque zerado depois de atualizar | Falta a etapa 4. |
 | Saldo diferente do papel depois da etapa 4 | Veja a etapa 5; não lance ajuste antes de entender a diferença. |
 | Precisa voltar à versão antiga | Com o programa fechado, recoloque a cópia da etapa 1 e reinstale a versão antiga. Tudo o que foi lançado depois da atualização se perde nesse caso. |

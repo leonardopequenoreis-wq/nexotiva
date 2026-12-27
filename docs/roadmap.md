@@ -131,7 +131,7 @@ Planejamento evolutivo para o desenvolvimento progressivo do software, garantind
 
 ---
 
-### [x] VERSÃO 0.10.0 — Correção de números, custódia e sincronização entre estações (Atual)
+### [x] VERSÃO 0.10.0 — Correção de números, custódia e sincronização entre estações
 Versão de testes, com o mesmo esquema da 0.9.4 (`024_sale_ledger_sync_metadata`). O detalhe está nas [notas de versão](../CHANGELOG.md).
 * [x] **Conferir Números**: o programa refaz as contas a partir dos registros gravados e aponta o que não fecha.
 * [x] Correção e anulação com motivo em produção, financeiro e custos; venda com entrega em partes, aceite e devolução.
@@ -139,6 +139,14 @@ Versão de testes, com o mesmo esquema da 0.9.4 (`024_sale_ledger_sync_metadata`
 * [x] Sincronização entre três ou mais estações: repasse pela Sede, adesão de estação nova com a Sede em uso e preço fixado só na Sede.
 * [x] Cópia de segurança protegida por frase-senha e aviso quando a cópia não guarda os dados atuais.
 * [x] Auditorias independentes, exame duplo-cego e análise de QA de dezembro de 2026, com os achados tratados.
+
+---
+
+### [x] VERSÃO 0.10.1 — Correções da auditoria completa de 26/12/2026 (Atual)
+Versão de testes, com o mesmo esquema da 0.10.0. O detalhe está nas [notas de versão](../CHANGELOG.md).
+* [x] Recuperação a partir de um arquivo de dados danificado, com aviso ao abrir.
+* [x] Mensagens que dizem a causa: disco cheio, arquivo preso ou sem permissão.
+* [x] Planilhas que saem mesmo com caractere invisível no texto.
 * [ ] Teste em campo com pessoas de uma cooperativa, em computadores separados.
 
 ---
