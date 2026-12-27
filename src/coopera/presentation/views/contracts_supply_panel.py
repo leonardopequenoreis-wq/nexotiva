@@ -28,7 +28,7 @@ from PySide6.QtWidgets import (
 
 from coopera.application import code_labels
 from coopera.application.buyer_service import BuyerService
-from coopera.application.contract_fulfillment_service import ContractFulfillmentService
+from coopera.application.contract_fulfillment_service import ContractFulfillmentService, same_unit
 from coopera.application.contract_supply_service import ContractSupplyService
 from coopera.application.dtos import (
     BuyerDTO,
@@ -119,7 +119,7 @@ class LinkSaleItemDialog(QDialog):
             for it in sale.items:
                 if it.id in linked or it.product_id != contract_item.product_id:
                     continue
-                if (it.unit or "") != contract_item.unit:
+                if not same_unit(it.unit, contract_item.unit):
                     continue
                 self.sale_combo.addItem(
                     f"Venda de {format_date(sale.sale_date)} — {format_quantity(it.quantity, it.unit)}",

@@ -46,6 +46,15 @@ class ProductService:
             version=entity.version,
         )
 
+    def _refuse_repeated_code(self, code: str | None, product_id: str | None = None) -> None:
+        """X-17 (27/12/2026): o banco recusava o código repetido com um erro que não dizia qual campo corrigir."""
+        owner = self.product_repo.get_by_code(code) if code else None
+        if owner is not None and owner.id != product_id:
+            state = "" if owner.is_active else ", que está inativo"
+            raise DuplicateEntityError(
+                f"O código '{code}' já é do produto '{owner.name}'{state}. Use outro ou deixe o código em branco."
+            )
+
     def create_product(self, dto: ProductCreateDTO) -> ProductDTO:
         """Cadastra um novo produto no catálogo com validação de unicidade por nome."""
         SessionContext.require_permission(Permission.PRODUCTION_WRITE)
@@ -57,11 +66,13 @@ class ProductService:
         if existing:
             raise DuplicateEntityError(f"Já existe um produto com o nome '{dto.name}'.")
 
+        code = (dto.code or "").strip() or None
+        self._refuse_repeated_code(code)
         product = Product(
             name=dto.name.strip(),
-            code=dto.code.strip() if dto.code else None,
+            code=code,
             category=dto.category.strip() if dto.category else "Agroflorestal",
-            default_unit=dto.default_unit.strip().lower() if dto.default_unit else "kg",
+            default_unit=(dto.default_unit or "").strip().lower() or "kg",
             notes=dto.notes.strip() if dto.notes else None,
         )
         product.validate()
@@ -103,7 +114,11 @@ class ProductService:
                 if existing and existing.id != product.id:
                     raise DuplicateEntityError(f"Já existe outro produto com o nome '{dto.name}'.")
 
-            new_unit = dto.default_unit.strip().lower() if dto.default_unit else "kg"
+            new_code = (dto.code or "").strip() or None
+            if new_code != product.code:
+                self._refuse_repeated_code(new_code, product.id)
+
+            new_unit = (dto.default_unit or "").strip().lower() or "kg"
             if (
                 new_unit.casefold() != product.default_unit.strip().casefold()
                 and self.product_repo.has_operational_history(product.id)
@@ -115,7 +130,7 @@ class ProductService:
 
             before = snapshot(product, _AUDITED)
             product.name = dto.name.strip()
-            product.code = dto.code.strip() if dto.code else None
+            product.code = new_code
             product.category = dto.category.strip() if dto.category else "Agroflorestal"
             product.default_unit = new_unit
             product.notes = dto.notes.strip() if dto.notes else None

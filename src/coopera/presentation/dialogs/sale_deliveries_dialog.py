@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
 
 from coopera.application import code_labels
 from coopera.application.automatic_contribution_service import (
+    NO_PRICE,
     SOLD_AT_ONCE,
     AutomaticContributionService,
 )
@@ -715,6 +716,9 @@ class SaleItemOriginsDialog(QDialog):
         elif at_once:
             reason = "Esta venda saiu inteira do estoque ao ser gravada; a origem só vale em venda entregue depois, em partes."
             self.hint_label.setText(SOLD_AT_ONCE)
+        elif item is not None and item.unit_price <= 0:
+            reason = "Este item foi vendido por R$ 0,00: não há contribuição a calcular."
+            self.hint_label.setText(NO_PRICE)
         elif delivered:
             reason = "Este item já tem entrega registrada; a origem só pode ser informada antes da primeira entrega."
             self.hint_label.setText(

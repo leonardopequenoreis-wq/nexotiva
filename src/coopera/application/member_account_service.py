@@ -349,7 +349,11 @@ class MemberAccountService:
                 c_stmt = c_stmt.where(ContributionAssessmentModel.operation_date >= start_date)
             if end_date is not None:
                 c_stmt = c_stmt.where(ContributionAssessmentModel.operation_date <= end_date)
-            contributions = ContributionService.assessment_dtos(s, list(s.execute(c_stmt).scalars()))
+            assessed = list(s.execute(c_stmt).scalars())
+            contributions = (
+                ContributionService.assessment_dtos(s, assessed) if end_date is None
+                else ContributionService().assessment_dtos_on(s, assessed, end_date)
+            )
             total_contrib = sum(
                 (c.computed_amount for c in contributions if c.status.value != "CANCELLED"),
                 ZERO,

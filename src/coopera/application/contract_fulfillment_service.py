@@ -207,6 +207,11 @@ def destined_for_delivery(session: Session, delivery_id: str) -> Decimal:
     return _q(total)
 
 
+def same_unit(one: str | None, other: str | None) -> bool:
+    """X-16 (27/12/2026): há contrato antigo em "KG" de produto em "kg". A janela do vínculo usa esta mesma regra."""
+    return (one or "").strip().casefold() == (other or "").strip().casefold()
+
+
 def left_with_buyer(session: Session, delivery: SaleDeliveryModel) -> Decimal:
     """Quanto da entrega conta como entregue: o aceito; sem aceite, tudo menos o que já teve destino.
 
@@ -526,7 +531,7 @@ class ContractFulfillmentService:
                     raise ValidationError("A venda é de outro comprador; vincule-a ao contrato desse comprador.")
                 if sale_item.product_id != item.product_id:
                     raise ValidationError("O produto da venda é diferente do produto do item de contrato.")
-                if sale_item.unit != item.unit:
+                if not same_unit(sale_item.unit, item.unit):
                     raise ValidationError(
                         f"A unidade da venda ({sale_item.unit}) é diferente da unidade do contrato ({item.unit})."
                     )

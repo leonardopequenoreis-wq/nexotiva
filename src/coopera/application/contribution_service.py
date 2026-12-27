@@ -21,7 +21,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from hashlib import sha256
 from uuid import UUID, uuid4
 
-from sqlalchemy import select
+from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from coopera.application.dtos import (
@@ -35,7 +35,7 @@ from coopera.application.private_cash import CONTRIBUTION_TITLE_PREFIX
 from coopera.application.session_context import SessionContext
 from coopera.application.sync.local_mutation_coordinator import LocalSyncMutationCoordinator
 from coopera.application.title_service import RETENTION_REASON_PREFIX, TitleService
-from coopera.domain.entities import utc_now
+from coopera.domain.entities import ensure_utc, utc_now
 from coopera.domain.exceptions import EntityNotFoundError, ValidationError
 from coopera.domain.money_dates import check_sensible_year
 from coopera.domain.value_objects import (
@@ -119,22 +119,37 @@ class ContributionService:
         )
 
     @staticmethod
-    def _received_by_title(session: Session, rows: list[ContributionAssessmentModel]) -> dict[str, Decimal]:
+    def _received_by_title(
+        session: Session, rows: list[ContributionAssessmentModel], until: date | None = None
+    ) -> dict[str, Decimal]:
         """Quanto de cada contribuição reconhecida já foi recebido pelo título dela.
 
         A baixa muda o título e não a contribuição; o recebido é sempre lido do título, para que a baixa
         parcial e o estorno apareçam sem uma segunda gravação que possa ficar para trás (C1, 22/12/2026:
         a Prestação de Contas mostrava como pendente o que já estava no caixa).
+        Com ``until``, recebido = baixas até o dia - estornos até o dia, mesmo da que hoje está retida.
         """
         by_title = {
             row.title_id: row
             for row in rows
-            if row.title_id is not None and row.status == ContributionAssessmentStatus.RECOGNIZED.value
+            if row.title_id is not None
+            and (until is not None or row.status == ContributionAssessmentStatus.RECOGNIZED.value)
         }
         if not by_title:
             return {}
+        settled_amount = FinancialTitleModel.settled_amount
+        if until is not None:
+            entry = FinancialTitleSettlementModel
+            settled_amount = (
+                select(func.coalesce(func.sum(case((entry.is_reversal.is_(True), -entry.amount), else_=entry.amount)), 0))
+                .where(
+                    entry.title_id == FinancialTitleModel.id, entry.deleted_at.is_(None), entry.settlement_date <= until
+                )
+                .correlate(FinancialTitleModel)
+                .scalar_subquery()
+            )
         titles = session.execute(
-            select(FinancialTitleModel.id, FinancialTitleModel.settled_amount).where(
+            select(FinancialTitleModel.id, settled_amount).where(
                 FinancialTitleModel.origin_type == TitleOriginType.CONTRIBUTION.value,
                 FinancialTitleModel.deleted_at.is_(None),
                 FinancialTitleModel.status != TitleStatus.CANCELLED.value,
@@ -158,6 +173,56 @@ class ContributionService:
         if title is not None and title.status == TitleStatus.CANCELLED.value:
             row.status = ContributionAssessmentStatus.CALCULATED.value
             row.title_id = None
+
+    def assessment_dtos_on(
+        self, session: Session, rows: list[ContributionAssessmentModel], day: date
+    ) -> list[ContributionAssessmentDTO]:
+        """As apurações com a situação que tinham no fim do dia ``day``.
+
+        X-14 (27/12/2026): o extrato de um período passado descontava a contribuição em aberto e, na tabela,
+        mostrava-a como paga, por causa de uma baixa posterior. A cobrança, a baixa e a retenção feitas depois do
+        dia ainda não valem nele. A cancelada continua cancelada, como o título: cancelar é corrigir.
+        """
+        charged = set(session.scalars(
+            select(FinancialTitleModel.id).where(
+                FinancialTitleModel.origin_type == TitleOriginType.CONTRIBUTION.value,
+                FinancialTitleModel.issue_date <= day,
+            )
+        ))
+        received = self._received_by_title(session, rows, day)
+
+        def then(row: ContributionAssessmentModel, now: ContributionAssessmentDTO) -> ContributionAssessmentDTO:
+            if now.status in (ContributionAssessmentStatus.CANCELLED, ContributionAssessmentStatus.PENDING_PRICE):
+                return now
+            title_id = now.title_id if now.title_id in charged else None
+            if self._retained_on(session, row, day):
+                status = ContributionAssessmentStatus.RETAINED
+            elif title_id is None:
+                known = now.status  # reconhecida sem gerar cobrança: não há título que diga a data
+                if known == ContributionAssessmentStatus.RETAINED:
+                    known = self._last_retention(session, row)[1].get("previous_status")
+                recognized = now.title_id is None and known == ContributionAssessmentStatus.RECOGNIZED
+                status = ContributionAssessmentStatus.RECOGNIZED if recognized else ContributionAssessmentStatus.CALCULATED
+            elif now.computed_amount > ZERO and received.get(row.id, ZERO) == now.computed_amount:
+                status = ContributionAssessmentStatus.PAID
+            else:
+                status = ContributionAssessmentStatus.RECOGNIZED
+            return replace(now, status=status, title_id=title_id)
+
+        return [then(row, now) for row, now in zip(rows, self.assessment_dtos(session, rows), strict=True)]
+
+    def _retained_on(self, s: Session, row: ContributionAssessmentModel, day: date) -> bool:
+        """A contribuição estava retida no acerto no fim do dia, pelas datas da retenção e do estorno dela."""
+        retained = False
+        for moment, details in self._assessment_audit(s, row.id):
+            is_retention = details.get("status") == ContributionAssessmentStatus.RETAINED.value
+            if not is_retention and not details.get("retention_reversed"):
+                continue
+            written = details.get("retention_date" if is_retention else "reversal_date")
+            when = date.fromisoformat(written) if written else ensure_utc(moment).astimezone().date()
+            if when <= day:
+                retained = is_retention
+        return retained
 
     @classmethod
     def assessment_dtos(

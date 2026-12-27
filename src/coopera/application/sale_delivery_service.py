@@ -437,6 +437,7 @@ class SaleDeliveryService:
                             + (f" Outra estação já registrou a devolução de {there}."
                                if summary.elsewhere_quantity < ZERO_QTY else "")
                         )
+                    self._refuse_return_before_delivery(s, item, summary, sold_on, qty, dto.delivery_date)
                     mov = InventoryMovement(
                         product_id=item.product_id,
                         movement_type=MovementType.ENTRY_SALE_RETURN,
@@ -529,6 +530,42 @@ class SaleDeliveryService:
             except Exception:
                 s.rollback()
                 raise
+
+    @staticmethod
+    def _refuse_return_before_delivery(
+        session: Session, item: SaleItemModel, summary: SaleItemDeliverySummaryDTO, sold_on: date, qty: Decimal, day: date
+    ) -> None:
+        """X-13 (27/12/2026): a mercadoria voltava ao estoque em data anterior à da própria entrega.
+
+        Com o comprador em cada dia = entregas até o dia (o que ele aceitou) - devoluções até o dia. A devolução
+        cabe se, da data dela em diante, esse saldo nunca for menor que ela. O que saiu com a própria venda, sem
+        entrega registrada, está com o comprador desde a data da venda.
+        """
+        moved: dict[date, Decimal] = {}
+        for row in session.scalars(select(SaleDeliveryModel).where(
+            SaleDeliveryModel.sale_item_id == item.id, SaleDeliveryModel.deleted_at.is_(None)
+        )):
+            is_return = row.delivery_type == SaleDeliveryType.RETURN.value
+            change = -Decimal(row.quantity) if is_return else left_with_buyer(session, row)
+            moved[row.delivery_date] = moved.get(row.delivery_date, ZERO_QTY) + change
+        left_with_sale = summary.net_delivered_quantity - sum(moved.values(), ZERO_QTY)
+        moved[sold_on] = moved.get(sold_on, ZERO_QTY) + left_with_sale
+        days = sorted({day, *moved})
+        held, balance = ZERO_QTY, {}
+        for current in days:
+            held += moved.get(current, ZERO_QTY)
+            balance[current] = held
+        if min(balance[current] for current in days if current >= day) >= qty:
+            return
+        first = next(
+            (start for start in days if start > day and min(balance[d] for d in days if d >= start) >= qty), None
+        )
+        raise ValidationError(
+            f"Em {format_date(day)}, o comprador ainda não tinha {format_quantity(qty, item.unit)} deste item para "
+            "devolver, pelas entregas e devoluções registradas."
+            + (f" A devolução pode ter data a partir de {format_date(first)}." if first else "")
+            + " Confira a data."
+        )
 
     def register_acceptance(self, delivery_id: str, accepted_quantity: Decimal | str) -> SaleDeliveryDTO:
         """Registra o aceite do comprador numa entrega gravada sem aceite (uma vez só).
