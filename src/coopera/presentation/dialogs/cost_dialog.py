@@ -36,6 +36,7 @@ from coopera.presentation.components.searchable_combo import (
     configure_searchable_combo,
     resolve_combo_data,
 )
+from coopera.presentation.components.text_limit import limit_text, show_saved_text
 from coopera.presentation.styles.palette import palette
 from coopera.utils.validators import parse_decimal
 
@@ -123,7 +124,7 @@ class CostDialog(QDialog):
         self.description_input = QLineEdit()
         self.description_input.setAccessibleName("Descrição do Custo")
         self.description_input.setPlaceholderText("Ex: Compra de embalagens kraft 500g")
-        self.description_input.setMaxLength(255)
+        limit_text(self.description_input)
         form.addRow("Descrição *:", self.description_input)
 
         # Valor
@@ -226,7 +227,7 @@ class CostDialog(QDialog):
                 self.product_combo.addItem(f"{dto.product_name or 'Produto'} (inativo)", dto.product_id)
                 idx = self.product_combo.count() - 1
             self.product_combo.setCurrentIndex(idx)
-        self.description_input.setText(dto.description)
+        show_saved_text(self.description_input, dto.description)
         self.amount_input.setText(str(dto.amount).replace(".", ","))
         q_date = QDate(dto.cost_date.year, dto.cost_date.month, dto.cost_date.day)
         self.date_input.setDate(q_date)

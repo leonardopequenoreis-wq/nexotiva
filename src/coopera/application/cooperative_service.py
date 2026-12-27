@@ -15,6 +15,7 @@ from coopera.domain.value_objects import AuditAction, Permission
 from coopera.infrastructure.repositories.audit_repo import AuditRepository
 from coopera.infrastructure.repositories.cooperative_repo import CooperativeRepository
 from coopera.utils.formatting import clean_document
+from coopera.utils.text import TypedText
 from coopera.utils.validators import validate_cnpj
 
 VALID_BRAZILIAN_UFS: frozenset[str] = frozenset(
@@ -50,7 +51,7 @@ class CooperativeDTO:
 
 
 @dataclass(frozen=True)
-class CooperativeUpdateDTO:
+class CooperativeUpdateDTO(TypedText):
     """DTO de entrada para atualização cadastral da cooperativa."""
 
     trade_name: str

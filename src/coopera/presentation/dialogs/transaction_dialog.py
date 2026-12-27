@@ -37,6 +37,7 @@ from coopera.presentation.components.searchable_combo import (
     configure_searchable_combo,
     resolve_combo_data,
 )
+from coopera.presentation.components.text_limit import limit_text, show_saved_text
 from coopera.presentation.styles.palette import palette
 from coopera.utils.formatting import NO_CATEGORY_LABEL
 from coopera.utils.validators import parse_decimal
@@ -137,6 +138,7 @@ class TransactionDialog(QDialog):
         self.desc_input = QLineEdit()
         self.desc_input.setAccessibleName("Descrição do Lançamento")
         self.desc_input.setPlaceholderText("Ex: Compra de sacaria")
+        limit_text(self.desc_input)
         form_layout.addRow("Descrição *:", self.desc_input)
 
         # Observações
@@ -204,7 +206,7 @@ class TransactionDialog(QDialog):
         self.category_combo.setCurrentIndex(self.category_combo.findData(tx.category_id))
         self.member_combo.setCurrentIndex(max(0, self.member_combo.findData(tx.member_id)))
         self.payment_combo.setCurrentIndex(max(0, self.payment_combo.findData(tx.payment_method)))
-        self.desc_input.setText(tx.description)
+        show_saved_text(self.desc_input, tx.description)
         self.notes_input.setPlainText(tx.notes or "")
 
     def _form_state(self) -> tuple:

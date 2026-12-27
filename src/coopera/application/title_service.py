@@ -15,6 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from coopera.application.cash_rules import negative_cash_after
+from coopera.application.corrections import check_description_length
 from coopera.application.dtos import (
     FinancialTitleCreateDTO,
     FinancialTitleDTO,
@@ -332,6 +333,8 @@ class TitleService:
         description = (dto.description or "").strip()
         if not description:
             raise ValidationError("A descrição do título financeiro é obrigatória.")
+        if dto.origin_id is None:  # título avulso: a descrição foi digitada
+            check_description_length(description)
         total = parse_decimal(dto.total_amount, exact=True)
         if total <= ZERO:
             raise ValidationError("O valor do título financeiro deve ser maior que zero.")

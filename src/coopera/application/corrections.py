@@ -9,6 +9,7 @@ from decimal import Decimal
 from enum import Enum
 
 from coopera.domain.exceptions import ValidationError
+from coopera.utils.text import MAX_DESCRIPTION_LENGTH, clean_text
 
 MIN_REASON_LENGTH = 3
 PROTECTED = "dado pessoal, não mostrado"
@@ -18,10 +19,23 @@ _PERSONAL = frozenset({"cpf", "document", "phone", "email", "address", "personal
 
 def required_reason(reason: str | None, *, what: str) -> str:
     """Motivo sem espaços nas pontas; ``what`` completa a mensagem ("da correção")."""
-    text = (reason or "").strip()
+    text = clean_text(reason or "").strip()
     if len(text) < MIN_REASON_LENGTH:
         raise ValidationError(f"Escreva o motivo {what}.")
     return text[:500]
+
+
+def check_description_length(text: str) -> None:
+    """Recusa a descrição digitada que passa do limite (A7, 26/12/2026).
+
+    Vale só para o que a pessoa digita. O programa monta descrições maiores ("Baixa de título: …") a partir de
+    textos já gravados, e recusar ali impediria a baixa de um título antigo.
+    """
+    if len(text) > MAX_DESCRIPTION_LENGTH:
+        raise ValidationError(
+            f"A descrição pode ter até {MAX_DESCRIPTION_LENGTH} letras, e esta tem {len(text)}. "
+            "Encurte a descrição e use o campo Observações para o resto."
+        )
 
 
 def _plain(value: object) -> object:
