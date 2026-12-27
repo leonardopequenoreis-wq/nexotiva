@@ -18,6 +18,11 @@ from PySide6.QtWidgets import QApplication, QFileDialog, QInputDialog, QMessageB
 
 from coopera.application.sync import recovery_readiness
 from coopera.application.sync.management_service import SyncOverviewDTO, SyncPeerSummaryDTO
+from coopera.application.sync.recovery_readiness import (
+    OWN_DIVERGENCES,
+    ReadinessBlockerDTO,
+    RecoveryReadinessDTO,
+)
 from coopera.application.sync.refusal_messages import (
     READINESS_TEXT,
     describe_blocker,
@@ -117,9 +122,15 @@ def _view(service) -> SyncView:
     return view
 
 
+def divergence_readiness() -> RecoveryReadinessDTO:
+    return RecoveryReadinessDTO("g", "RECOVERY_INCOMPLETE", True, False, None, (), (), (),
+                                (ReadinessBlockerDTO(OWN_DIVERGENCES, count=1),), None)
+
+
 def test_rotation_screen_shows_the_explanation(monkeypatch):
     app = QApplication.instance() or QApplication([])
     service = Mock()
+    service.get_recovery_readiness.return_value = divergence_readiness()
     service.rotate_generation_after_divergence.side_effect = _rotate_blocked()
     monkeypatch.setattr(QInputDialog, "getMultiLineText", lambda *args, **kw: ("Motivo de ensaio bem explicado", True))
     monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *args: ("descartadas.csv", ""))
@@ -175,8 +186,6 @@ BARRACAO = "5f1c2a9e-0000-4000-8000-0000000000ba"
 
 
 def _blocked_readiness():
-    from coopera.application.sync.recovery_readiness import ReadinessBlockerDTO
-
     return Mock(
         recovery_pending=True, ready=False, required_peers=(BARRACAO,), dispensed_peers=(BARRACAO,),
         uninvolved_peers=(BARRACAO,),

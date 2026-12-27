@@ -15,9 +15,11 @@ import logging
 import os
 import secrets
 import uuid
+from collections import Counter
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import ClassVar
 
 from sqlalchemy import String, func, literal, select, union_all
 from sqlalchemy.exc import OperationalError
@@ -32,6 +34,7 @@ from coopera.application.sync.batch_export_service import inbox_to_event_v1 as _
 from coopera.application.sync.bootstrap_service import has_any_local_business_records
 from coopera.application.sync.contracts import SyncAckV1, SyncBatchV1, SyncEventV1, SyncHubViewV1
 from coopera.application.sync.generation_rotation import (
+    RESTARTED_ON_NEW_COMPUTER,
     DiscardedVersion,
     GenerationRotationResultDTO,
     rotate_generation,
@@ -89,15 +92,15 @@ from coopera.application.sync.recovery_quarantine import (
     slots_by_origin,
 )
 from coopera.application.sync.recovery_readiness import (
+    NEW_COMPUTER,
     NO_REQUIRED_PEERS,
-    OTHER_DIVERGENCES,
-    OWN_DIVERGENCES,
     PEER_DIVERGENCE,
     PeerConfirmationFacts,
     PeerFacts,
     RecoveryReadinessDTO,
     RecoveryReleaseResultDTO,
     evaluate_recovery_readiness,
+    restart_overrides,
 )
 from coopera.application.sync.spoke_join import (
     SPOKE_JOIN_AUDIT_ENTITY,
@@ -108,9 +111,15 @@ from coopera.application.sync.spoke_join import (
     SpokeJoinExporter,
     SpokeJoinImporter,
     fit_station_name,
+    identity_took_part,
+    own_identities,
     read_join_package,
 )
-from coopera.application.sync.station_local import raise_if_station_local_data, station_local_labels
+from coopera.application.sync.station_local import (
+    raise_if_station_local_data,
+    station_local_counts,
+    station_local_labels,
+)
 from coopera.config import config
 from coopera.domain.backup_exceptions import DatabaseUnderMaintenanceError
 from coopera.domain.exceptions import (
@@ -120,6 +129,7 @@ from coopera.domain.exceptions import (
     SyncOriginSuspendedError,
     SyncPairingNotActiveError,
     SyncPeersDisagreeError,
+    SyncQuarantineNotAppliedError,
     SyncRecoveryBlockedError,
     ValidationError,
 )
@@ -158,6 +168,7 @@ from coopera.infrastructure.sync.package_transport import (
 )
 from coopera.utils import formatting
 from coopera.utils.atomic_io import safe_create_temp_file
+from coopera.utils.device import renew_device_id
 
 __all__ = [
     "GenerationRotationResultDTO",
@@ -191,6 +202,17 @@ class PeerRevocationResultDTO:
     revoked_pairings: int
     during_recovery: bool
     keys_removed: bool
+    discarded_events: int = 0  # devolvidos por ele que não entraram nesta base
+    report_path: str | None = None  # planilha com eles
+
+
+@dataclass(frozen=True)
+class RejoinIdentityDTO:
+    """Identidade deste computador para a readesão."""
+
+    device_id: str
+    renewable: bool = False  # base restaurada de um posto, sem numeração desta identidade
+    already_used: bool = False  # a própria cópia mostra que esta identidade já participou: a principal vai recusar
 
 
 @dataclass(frozen=True)
@@ -257,6 +279,24 @@ def _left_out_slots(applications, generation_id: str) -> set[tuple[str, int]]:
     }
 
 
+def guarded_loss_text(device_name: str, count: int, versions: int) -> str:
+    """X-03 (27/12/2026): o que o dispositivo devolveu, não entrou nesta base e deixa de se abrir sem a chave dele."""
+    plural = formatting.plural
+    text = (
+        f"«{device_name}» devolveu {formatting.format_count(count)} "
+        f"{plural(count, 'lançamento que está guardado', 'lançamentos que estão guardados')} aqui e não "
+        f"{plural(count, 'entrou', 'entraram')} nesta base."
+    )
+    if versions:
+        text += (
+            f" {formatting.format_count(versions)} {plural(versions, 'é outra versão', 'são outras versões')} do que está "
+            "aqui, ou ficou de fora por decisão do Administrador: só sai numa planilha."
+        )
+    if count > versions:
+        text += " Use “Aplicar eventos guardados” antes de revogar, para não perder o que ainda pode entrar."
+    return text + " Depois da revogação, a cópia guardada não se abre mais."
+
+
 def divergence_refusal(divergent: int) -> str:
     """Recusa de aplicar a quarentena enquanto houver divergências sem decisão humana."""
     plural = formatting.plural
@@ -294,6 +334,37 @@ def _own_baseline(session: Session, generation_id: str, local_id: str) -> int:
         SyncOriginStateModel.sync_generation_id == generation_id,
         SyncOriginStateModel.origin_device_id == local_id,
     )) or 0
+
+
+@dataclass(frozen=True)
+class _GuardedPackage:
+    """Cópia que um dispositivo devolveu, com o que a auditoria da guarda registrou dela."""
+
+    digest: str
+    peer_id: str
+    path: Path
+    condition: str  # OPENS, LOST, DAMAGED, LEGACY ou REPLACED
+    recovered: frozenset[tuple[str, int]]
+    divergent: frozenset[tuple[str, int]]
+
+    OPENS: ClassVar[str] = "ABRE"
+    LOST: ClassVar[str] = "SEM_CHAVE"  # o dispositivo foi revogado
+    DAMAGED: ClassVar[str] = "DANIFICADA"
+    # N02 (Inc 170): guardada antes do Inc 159, no formato sem criptografia que a leitura recusa. Não promete
+    # cobertura; continua guardada como evidência.
+    LEGACY: ClassVar[str] = "SEM_CRIPTOGRAFIA"
+    # 27/12/2026: danificada, mas nada depende mais dela. Sem isto, o arquivo original perdido prendia a base.
+    REPLACED: ClassVar[str] = "SUBSTITUIDA"
+
+    @property
+    def slots(self) -> frozenset[tuple[str, int]]:
+        return self.recovered | self.divergent
+
+
+def _revoked_peers(session: Session) -> set[str]:
+    """Dispositivos revogados: a chave do canal foi apagada, e nada que eles mandaram se abre mais."""
+    return set(session.scalars(select(SyncPeerModel.peer_id).where(
+        SyncPeerModel.status == SyncPeerStatus.REVOKED.value)))
 
 
 def _known_events(session: Session, generation_id: str) -> dict[tuple[str, int], tuple[str, str]]:
@@ -1053,7 +1124,7 @@ class SyncManagementService:
             if should_close:
                 session.close()
 
-    def get_recovery_coverage(self) -> RecoveryCoverageDTO:
+    def get_recovery_coverage(self, *, without_peer: str | None = None) -> RecoveryCoverageDTO:
         """Cobertura das próprias sequências: journal, quarentena íntegra e lacunas observadas.
 
         Fórmula: ``maior_conhecida = max(contador, journal, sequências registradas em guardas
@@ -1063,6 +1134,11 @@ class SyncManagementService:
         este computador já tinha quando ligou a sincronização: esses lançamentos entraram no retrato inicial
         e não faltam (S-03, 24/12/2026: a Sede restaurada nunca mais gravava). Pacotes cujo arquivo
         sumiu ou mudou não contam. Não decide se a cobertura basta para retomar.
+
+        O que um dispositivo revogado devolveu e não tinha entrado também não conta: a revogação apaga a chave,
+        e a cópia não se abre mais (X-03, 27/12/2026: contava, e a base ficava em consulta para sempre). Os números
+        próprios vistos nela continuam conhecidos, para não serem usados de novo. ``without_peer`` responde como
+        ficaria se esse dispositivo fosse revogado.
         """
         self._require_sync_view_access()
         session, should_close = self._get_session()
@@ -1075,59 +1151,25 @@ class SyncManagementService:
             counter = session.scalar(select(SyncSequenceCounterModel.last_sequence).where(
                 SyncSequenceCounterModel.origin_device_id == local_id,
                 SyncSequenceCounterModel.sync_generation_id == generation_id,
-            )) or 0
+            ))
+            numbering_here, counter = counter is not None, counter or 0
             baseline = _own_baseline(session, generation_id, local_id)
             journal = set(session.scalars(select(SyncEventModel.sequence).where(
                 SyncEventModel.origin_device_id == local_id,
                 SyncEventModel.sync_generation_id == generation_id,
                 SyncEventModel.protocol_version == 1,
             )))
-            quarantined: set[int] = set()
-            divergent: set[int] = set()
-            sighted: set[int] = set()  # vistas em guarda auditada, mesmo se a cópia sumiu depois
-            other_quarantined: set[tuple[str, int]] = set()
-            other_divergent: set[tuple[str, int]] = set()
-            packages: set[str] = set()
-            damaged: set[str] = set()
-            legacy: set[str] = set()
-            unreadable = 0
-            for _, details in self._audit_details(session, RECOVERY_QUARANTINE_ENTITY):
-                if details is None or not isinstance(details.get("generation_id"), str):
-                    unreadable += 1
-                    continue
-                if details["generation_id"] != generation_id:
-                    continue
-                digest = details.get("package_sha256")
-                recovered = expand_ranges(details.get("recovered_ranges"))
-                diverging = expand_ranges(details.get("divergent_ranges"))
-                others = expand_slots(details.get("other_recovered"))
-                others_diverging = expand_slots(details.get("other_divergent"))
-                if (not _is_sha256(digest) or recovered is None or diverging is None
-                        or others is None or others_diverging is None):
-                    unreadable += 1
-                    continue
-                sighted.update(recovered)
-                sighted.update(diverging)
-                if digest in packages:
-                    continue
-                packages.add(digest)
-                stored = recovery_quarantine_dir() / f"{digest}.coopera-data"
-                try:
-                    intact = stored.is_file() and _file_sha256(stored) == digest
-                except ValidationError:
-                    intact = False
-                if not intact:
-                    damaged.add(digest)
-                    continue
-                if _is_legacy_copy(stored):
-                    # N02 (Inc 170): guardada antes do Inc 159, no formato sem criptografia que a
-                    # leitura recusa. Não promete cobertura; continua guardada como evidência.
-                    legacy.add(digest)
-                    continue
-                quarantined.update(recovered)
-                divergent.update(diverging)
-                other_quarantined.update(others)
-                other_divergent.update(others_diverging)
+            guarded, unreadable = self._guarded_packages(session, generation_id, without_peer=without_peer)
+            conditions = Counter(package.condition for package in guarded)
+            readable = [package for package in guarded if package.condition == _GuardedPackage.OPENS]
+            recovered = {slot for package in readable for slot in package.recovered}
+            diverging = {slot for package in readable for slot in package.divergent}
+            quarantined = {seq for origin, seq in recovered if origin == local_id}
+            divergent = {seq for origin, seq in diverging if origin == local_id}
+            other_quarantined = {slot for slot in recovered if slot[0] != local_id}
+            other_divergent = {slot for slot in diverging if slot[0] != local_id}
+            # Vistas em guarda auditada, mesmo se a cópia sumiu depois.
+            sighted = {seq for package in guarded for origin, seq in package.slots if origin == local_id}
             declared = [
                 details["remote_highest_local_origin_sequence"]
                 for _, details in self._audit_details(session, RECOVERY_COMPARISON_ENTITY)
@@ -1157,9 +1199,11 @@ class SyncManagementService:
                     if seq not in journal and seq not in quarantined and seq not in own_left_out
                 ),
                 divergent_sequences=tuple(sorted(divergent)),
-                quarantine_packages=len(packages),
-                damaged_quarantine_packages=len(damaged),
-                legacy_quarantine_packages=len(legacy),
+                quarantine_packages=len(guarded),
+                damaged_quarantine_packages=conditions[_GuardedPackage.DAMAGED],
+                legacy_quarantine_packages=conditions[_GuardedPackage.LEGACY],
+                revoked_quarantine_packages=conditions[_GuardedPackage.LOST],
+                numbering_here=numbering_here,
                 unreadable_records=unreadable,
                 other_quarantined=tuple(sorted(other_quarantined)),
                 other_divergent=tuple(sorted(other_divergent)),
@@ -1167,6 +1211,57 @@ class SyncManagementService:
         finally:
             if should_close:
                 session.close()
+
+    def _guarded_packages(
+        self, session: Session, generation_id: str, *, without_peer: str | None = None,
+    ) -> tuple[list[_GuardedPackage], int]:
+        """Cópias guardadas nesta geração, na ordem da guarda, e quantos registros não se conseguiu ler.
+
+        ``without_peer`` responde como ficaria se esse dispositivo já estivesse revogado.
+        """
+        local_id = config.sync.device_id
+        no_key = _revoked_peers(session) | ({without_peer} if without_peer else set())
+        found: dict[str, _GuardedPackage] = {}
+        unreadable = 0
+        for _, details in self._audit_details(session, RECOVERY_QUARANTINE_ENTITY):
+            if details is None or not isinstance(details.get("generation_id"), str):
+                unreadable += 1
+                continue
+            if details["generation_id"] != generation_id:
+                continue
+            digest, peer_id = details.get("package_sha256"), details.get("peer_device_id")
+            own = [expand_ranges(details.get(key)) for key in ("recovered_ranges", "divergent_ranges")]
+            others = [expand_slots(details.get(key)) for key in ("other_recovered", "other_divergent")]
+            if not _is_sha256(digest) or not isinstance(peer_id, str) or None in own or None in others:
+                unreadable += 1
+                continue
+            if digest in found:
+                continue
+            path = recovery_quarantine_dir() / f"{digest}.coopera-data"
+            condition = _GuardedPackage.LOST
+            if peer_id not in no_key:
+                try:
+                    intact = path.is_file() and _file_sha256(path) == digest
+                except ValidationError:
+                    intact = False
+                condition = _GuardedPackage.OPENS if intact else _GuardedPackage.DAMAGED
+                if intact and _is_legacy_copy(path):
+                    condition = _GuardedPackage.LEGACY
+            recovered, divergent = (
+                frozenset({(local_id, seq) for seq in mine} | set(theirs)) for mine, theirs in zip(own, others, strict=True))
+            found[digest] = _GuardedPackage(digest, peer_id, path, condition, recovered, divergent)
+        applications = self._audit_details(session, RECOVERY_APPLY_ENTITY)
+        left_out = _left_out_slots(applications, generation_id)
+        applied = {digest for _, details in applications if details for digest in details.get("packages_sha256") or ()}
+        for package in [item for item in found.values() if item.condition == _GuardedPackage.DAMAGED]:
+            again = {
+                slot for item in found.values()
+                if item.peer_id == package.peer_id and item.condition == _GuardedPackage.OPENS for slot in item.slots
+            }
+            entered = package.digest in applied and not package.divergent and not package.slots & left_out
+            if entered or package.slots <= again:
+                found[package.digest] = replace(package, condition=_GuardedPackage.REPLACED)
+        return list(found.values()), unreadable
 
     def apply_recovery_quarantine(self, *, exclude_divergent: bool = False) -> RecoveryApplyResultDTO:
         """Aplica, tudo ou nada e em ordem causal, os eventos guardados em quarentena íntegra.
@@ -1227,17 +1322,12 @@ class SyncManagementService:
             disputed: set[tuple[str, int]] = set()  # não há nenhuma das versões aqui, e os pares discordam
             left_out: list[SyncEventV1] = []
             digests: list[str] = []
-            for _, details in self._audit_details(session, RECOVERY_QUARANTINE_ENTITY):
-                if details is None or details.get("generation_id") != generation_id:
-                    continue
-                digest, peer_id = details.get("package_sha256"), details.get("peer_device_id")
-                if digest in digests or not _is_sha256(digest) or not isinstance(peer_id, str):
-                    continue
-                stored = recovery_quarantine_dir() / f"{digest}.coopera-data"
-                if _file_sha256(stored) != digest:
+            for guarded in self._guarded_packages(session, generation_id)[0]:
+                digest, peer_id, stored = guarded.digest, guarded.peer_id, guarded.path
+                if guarded.condition == _GuardedPackage.DAMAGED:
                     raise ValidationError("Cópia guardada danificada durante a aplicação. Nada foi aplicado.")
-                if _is_legacy_copy(stored):
-                    continue  # N02 (Inc 170): fora da cobertura, como em get_recovery_coverage
+                if guarded.condition != _GuardedPackage.OPENS:
+                    continue
                 package = transport.import_events(peer_id, stored)
                 if _file_sha256(stored) != digest:
                     raise ValidationError("Cópia guardada alterada durante a leitura. Nada foi aplicado.")
@@ -1296,6 +1386,7 @@ class SyncManagementService:
                 applied_own_sequences=tuple(own), applied_other=tuple(other), packages_used=len(digests),
                 counter_before=before, counter_after=after, nothing_to_apply=False,
                 excluded_slots=tuple(sorted(excluded)), waiting_slots=tuple(applier.waiting),
+                refused=tuple(applier.refused),
             )
             self._audit(session, RECOVERY_APPLY_ENTITY, str(uuid.uuid4()), apply_summary_details(result, digests))
             session.commit()
@@ -1308,21 +1399,31 @@ class SyncManagementService:
                 session.close()
 
     def rotate_generation_after_divergence(
-        self, *, reason: str, report_path: Path | str,
+        self, *, reason: str, report_path: Path | str | None = None,
     ) -> GenerationRotationResultDTO:
-        """Recomeça a sincronização numa geração nova quando há divergência (só administrador).
+        """Recomeça a sincronização numa geração nova (só administrador).
 
         Regra decidida pelo responsável pelo produto em 4/12/2026 ("Nova geração"): a versão desta
         base prevalece; as versões divergentes recebidas continuam guardadas e são listadas numa
         planilha para relançamento manual; a geração atual é fechada e uma nova começa com a
         numeração do zero; as outras estações aderem de novo, com código.
 
-        Só com a base em recuperação e com pelo menos uma divergência. Os únicos impedimentos que a
-        troca supera são os de divergência, entre eles as posições que o administrador já deixou de fora
-        ao aplicar (``apply_recovery_quarantine(exclude_divergent=True)``). Todo o resto continua exigido: em especial, cada par confirmou depois da última
+        Só com a base em recuperação e num destes casos (``restart_overrides``):
+
+        * há divergência, entre elas as posições que o administrador já deixou de fora ao aplicar
+          (``apply_recovery_quarantine(exclude_divergent=True)``);
+        * faltam lançamentos próprios que nenhuma estação tem mais para devolver (X-03, 27/12/2026);
+        * a cópia veio de outro computador (X-01, 27/12/2026). A numeração era do outro, e a deste começa do zero.
+          Se o antigo voltar a ligar, os pacotes dele são de uma geração encerrada e ninguém os aceita. As chaves
+          do canal ficaram nele, e por isso os pares não têm como confirmar antes: o que um posto tiver a mais sai
+          na planilha da readesão dele. O fechamento da geração leva a identidade antiga e a nova, para o posto
+          reconhecer a Sede no computador novo.
+
+        Nos dois primeiros casos o resto continua exigido: em especial, cada par confirmou depois da última
         aplicação e não tem lançamentos que faltem aqui, porque ao aderir de novo a estação começa
-        vazia. A numeração própria precisa estar coerente. Exige motivo escrito. Banco, planilha e
-        auditoria ``SyncGenerationRotation`` são gravados juntos; qualquer falha desfaz tudo.
+        vazia. A numeração própria precisa estar coerente. Exige motivo escrito. ``report_path`` só é dispensado se
+        nada ficou de fora. Banco, planilha e auditoria ``SyncGenerationRotation`` são gravados juntos; qualquer
+        falha desfaz tudo.
         """
         SessionContext.require_permission(Permission.SYNC_MANAGE_DEVICE)
         from coopera.infrastructure.sync.recovery_transport import RecoveryEvidenceTransport
@@ -1339,17 +1440,25 @@ class SyncManagementService:
                 self._raise_if_rotation_already_done(session)
                 raise SyncCausalError("Não há sincronização bloqueada por restauração. Nada foi alterado.")
             codes = {blocker.code for blocker in readiness.blockers}
-            divergence_codes = codes & {OWN_DIVERGENCES, OTHER_DIVERGENCES, PEER_DIVERGENCE}
-            if not divergence_codes:
+            solved = restart_overrides(readiness)
+            new_computer = NEW_COMPUTER in codes
+            if new_computer and not solved:
+                hub = session.get(SyncPeerModel, readiness.main_station_id)
                 raise SyncCausalError(
-                    "Não há divergência. Use “Liberar sincronização”; recomeçar em nova geração é só para "
-                    "divergências. Nada foi alterado."
+                    f"Esta estação é um posto de «{hub.device_name}». Num computador novo, o posto adere de novo a ela: "
+                    "peça lá um pacote de adesão para este computador e use “Readesão com troca dos dados”. "
+                    "Nada foi alterado."
+                )
+            if not solved:
+                raise SyncCausalError(
+                    "Não há divergência nem lançamento perdido. Use “Liberar sincronização”; recomeçar em nova "
+                    "geração é só para esses casos. Nada foi alterado."
                 )
             generation = session.get(SyncGenerationModel, readiness.generation_id)
             generation_id = generation.generation_id
             excluded = _left_out_slots(self._audit_details(session, RECOVERY_APPLY_ENTITY), generation_id)
             local_id = config.sync.device_id
-            remaining = codes - divergence_codes
+            remaining = codes - solved
             if remaining:
                 raise SyncRecoveryBlockedError(
                     f"Antes de recomeçar, resolva os outros impedimentos ({', '.join(sorted(remaining))}). "
@@ -1373,8 +1482,8 @@ class SyncManagementService:
                 SyncOriginStateModel.sync_generation_id == generation_id,
                 SyncOriginStateModel.origin_device_id == local_id,
             ))
-            if (counter is None or own_state is None or counter != journal_max
-                    or own_state.last_applied_contiguous_sequence != counter):
+            if not new_computer and (counter is None or own_state is None or counter != journal_max
+                                     or own_state.last_applied_contiguous_sequence != counter):
                 raise SyncCausalError(
                     "A numeração deste computador está inconsistente. Nada foi alterado. "
                     "Procure o responsável técnico."
@@ -1382,19 +1491,19 @@ class SyncManagementService:
 
             # Versões descartadas: as guardadas cuja posição aqui tem outro lançamento ou foi excluída.
             known = _known_events(session, generation_id)
+            previous_ids = sorted(own_identities(session, local_id) - {local_id}) if new_computer else []
             transport = RecoveryEvidenceTransport(session, self._keystore)
             discarded: list[DiscardedVersion] = []
+            unopened: set[str] = set()
             seen: set[tuple[str, str]] = set()
-            for _, details in self._audit_details(session, RECOVERY_QUARANTINE_ENTITY):
-                if details is None or details.get("generation_id") != generation_id:
+            for guarded in self._guarded_packages(session, generation_id)[0]:
+                digest, peer_id, stored = guarded.digest, guarded.peer_id, guarded.path
+                if new_computer or guarded.condition == _GuardedPackage.LOST:
+                    unopened.add(digest)  # sem a chave do canal, a cópia guardada não se abre
                     continue
-                digest, peer_id = details.get("package_sha256"), details.get("peer_device_id")
-                if not _is_sha256(digest) or not isinstance(peer_id, str):
-                    continue
-                stored = recovery_quarantine_dir() / f"{digest}.coopera-data"
-                if _file_sha256(stored) != digest:
+                if guarded.condition == _GuardedPackage.DAMAGED:
                     raise ValidationError("Cópia guardada danificada. Nada foi alterado.")
-                if _is_legacy_copy(stored):
+                if guarded.condition != _GuardedPackage.OPENS:
                     continue  # C-09 (Inc 181): fora da cobertura e da aplicação, como no Inc 170
                 for event in transport.import_events(peer_id, stored).events:
                     slot = (event.origin_device_id, event.sequence)
@@ -1417,9 +1526,13 @@ class SyncManagementService:
             ))
             # Uma planilha idêntica já existente (deixada por um recomeço interrompido) é reaproveitada;
             # nesse caso ela não é apagada se esta tentativa também falhar.
-            preexisting = Path(report_path).exists()
-            written = write_discarded_report(Path(report_path), discarded, NameBook(session, local_id))
-            written_by_us = None if preexisting else written
+            written = None
+            if report_path is not None:
+                preexisting = Path(report_path).exists()
+                written = write_discarded_report(Path(report_path), discarded, NameBook(session, local_id))
+                written_by_us = None if preexisting else written
+            elif discarded:
+                raise ValidationError("Escolha onde salvar a planilha do que fica de fora. Nada foi alterado.")
 
             now = datetime.now(UTC)
             rotation_id = str(uuid.uuid4())
@@ -1429,16 +1542,20 @@ class SyncManagementService:
                 previous_metadata = generation.recovery_metadata_json
             new, entities, peers = rotate_generation(
                 session, old=generation, local_device_id=local_id, rotation_id=rotation_id, now=now,
-                metadata={"reason": "ROTATED_AFTER_DIVERGENCE", "rotation_id": rotation_id,
-                          "rotated_at_utc": now.isoformat(), "previous_recovery_metadata": previous_metadata},
+                metadata={"reason": RESTARTED_ON_NEW_COMPUTER if new_computer else "ROTATED_AFTER_DIVERGENCE",
+                          "rotation_id": rotation_id, "rotated_at_utc": now.isoformat(),
+                          "previous_recovery_metadata": previous_metadata,
+                          **({"device_id": local_id, "previous_device_ids": previous_ids} if new_computer else {})},
             )
+            lost_own = () if new_computer else readiness.coverage.missing_sequences
             discarded_slots = tuple(sorted({(v.event.origin_device_id, v.event.sequence) for v in discarded}))
             result = GenerationRotationResultDTO(
                 rotation_id=rotation_id, previous_generation_id=generation_id,
                 new_generation_id=new.generation_id, new_generation_number=new.generation_number,
                 discarded_versions=len(discarded), discarded_slots=discarded_slots,
-                peer_divergences=peer_divergences, peers_to_rejoin=tuple(peers), report_path=str(written),
-                entities_in_baseline=entities,
+                peer_divergences=peer_divergences, peers_to_rejoin=tuple(peers),
+                report_path=str(written) if written else None, entities_in_baseline=entities,
+                new_computer=new_computer, lost_sequences=lost_own,
             )
             self._audit(session, GENERATION_ROTATION_ENTITY, rotation_id, {
                 "rotation_id": rotation_id, "reason": clean_reason,
@@ -1446,8 +1563,11 @@ class SyncManagementService:
                 "new_generation_number": new.generation_number, "baseline_state_hash": new.baseline_state_hash,
                 "previous_local_counter": counter, "discarded_slots": slots_by_origin(discarded_slots),
                 "discarded_versions": len(discarded), "peer_divergences": dict(peer_divergences),
-                "peers_to_rejoin": list(peers), "divergence_codes": sorted(divergence_codes),
-                "report_path": str(written), "report_sha256": _file_sha256(written, limited=False),
+                "peers_to_rejoin": list(peers), "divergence_codes": sorted(solved),
+                "report_path": str(written) if written else None,
+                "report_sha256": _file_sha256(written, limited=False) if written else None,
+                "lost_own_ranges": sequence_ranges(lost_own), "previous_device_ids": previous_ids,
+                "unopened_quarantine_packages": len(unopened),
             })
             session.commit()
             return result
@@ -1522,7 +1642,7 @@ class SyncManagementService:
                 raise SyncCausalError("Não há sincronização bloqueada por restauração para liberar.")
             declaration = (no_peer_declaration or "").strip() if no_peer_declaration is not None else None
             blocker_codes = {blocker.code for blocker in readiness.blockers}
-            if declaration is not None:
+            if declaration is not None and NEW_COMPUTER not in blocker_codes:
                 if readiness.required_peers or NO_REQUIRED_PEERS not in blocker_codes:
                     raise SyncCausalError(
                         "Há dispositivos que precisam confirmar; a liberação por declaração só vale para base "
@@ -1664,6 +1784,7 @@ class SyncManagementService:
                     challenge_issued_at_utc=challenges[observation.challenge_id],
                     divergent_count=observation.divergent_count,
                     only_remote_other_slots=frozenset(other_slots) if other_slots is not None else None,
+                    only_remote_own_count=max(observation.only_remote_count - len(other_slots or ()), 0),
                 )  # registros em ordem cronológica: fica a última comparação comprovada
             pairings: dict[str, list[SyncPairingModel]] = {}
             for pairing in session.scalars(
@@ -1711,6 +1832,15 @@ class SyncManagementService:
                 peers=tuple(peers),
                 coverage=coverage,
                 unreadable_records=unreadable,
+                main_station_id=session.scalar(select(SyncPeerModel.peer_id).where(
+                    SyncPeerModel.role == SyncPeerRole.HUB.value,
+                    SyncPeerModel.status != SyncPeerStatus.REVOKED.value,
+                ).limit(1)),
+                undecided_received=session.scalar(select(func.count()).select_from(SyncInboxEventModel).where(
+                    SyncInboxEventModel.sync_generation_id == generation_id,
+                    SyncInboxEventModel.status.in_(WAITING_STATUSES),
+                )),
+                station_only_records=sum(station_local_counts(session).values()),
             )
             since = [moment for moment in (restored_at, applied_at) if moment is not None]
             answered = {peer_id: facts.challenge_issued_at_utc for peer_id, facts in confirmations.items()}
@@ -2102,7 +2232,9 @@ class SyncManagementService:
                 logger.warning("Chave do pareamento substituído não apagada: %s", exporter.superseded_key_ref)
         return result
 
-    def revoke_peer(self, *, peer_id: str, reason: str) -> PeerRevocationResultDTO:
+    def revoke_peer(
+        self, *, peer_id: str, reason: str, report_path: Path | str | None = None,
+    ) -> PeerRevocationResultDTO:
         """Revoga um dispositivo de forma irreversível e auditada (só administrador).
 
         Regra decidida pelo responsável pelo produto em 4/12/2026 ("Sim, com aviso"): vale com a
@@ -2113,12 +2245,19 @@ class SyncManagementService:
         ``SyncPeerRevocation`` (com os pareamentos, inclusive os já revogados sem registro, que
         passam a ter registro) e, depois de confirmada a transação, apaga as chaves do canal. O
         aparelho só volta aderindo com identidade nova.
+
+        X-03 (27/12/2026): as cópias que ele devolveu na recuperação e ainda não entraram deixam de se abrir junto
+        com a chave. Se alguma tem lançamento que só ela traz, ou outra versão de um lançamento daqui, recusa e diz
+        quantos são: aplicar antes salva os primeiros. Com ``report_path``, grava todos numa planilha, para relançar
+        à mão, e revoga; as posições vão para a auditoria, e a recuperação segue sem elas.
         """
         SessionContext.require_permission(Permission.SYNC_MANAGE_DEVICE)
         clean_reason = (reason or "").strip()
         if len(clean_reason) < 5 or len(clean_reason) > 500:
             raise ValidationError("Descreva o motivo da revogação (de 5 a 500 caracteres).")
         session, should_close = self._get_session()
+        written: Path | None = None
+        written_by_us: Path | None = None
         try:
             LocalSyncMutationCoordinator(session).acquire_begin_immediate()
             peer = session.get(SyncPeerModel, peer_id)
@@ -2129,6 +2268,16 @@ class SyncManagementService:
             meta = session.get(SyncDatasetMetadataModel, 1)
             generation = session.get(SyncGenerationModel, meta.current_generation_id) if meta else None
             during_recovery = bool(generation and generation.status == SyncGenerationStatus.RECOVERY_INCOMPLETE.value)
+            lost, versions = self._guarded_only_by(peer_id) if during_recovery else ((), 0)
+            if lost and report_path is None:
+                raise SyncQuarantineNotAppliedError(
+                    guarded_loss_text(peer.device_name, len(lost), versions) + " Nada foi alterado.",
+                    count=len(lost), versions=versions,
+                )
+            if lost:
+                preexisting = Path(report_path).exists()
+                written = self._write_guarded_report(session, generation.generation_id, peer_id, set(lost), report_path)
+                written_by_us = None if preexisting else written
             now = datetime.now(UTC)
             pairings = session.scalars(select(SyncPairingModel).where(SyncPairingModel.peer_id == peer_id)).all()
             already = sorted(item.pairing_id for item in pairings if item.status == SyncPairingStatus.REVOKED.value)
@@ -2156,6 +2305,9 @@ class SyncManagementService:
                 "during_recovery": during_recovery,
                 "revoked_pairing_ids": sorted([*changed, *already]),
                 "previously_revoked_pairing_ids": already,
+                "discarded_quarantine": slots_by_origin(lost),
+                "report_path": str(written) if written else None,
+                "report_sha256": _file_sha256(written, limited=False) if written else None,
                 "unacknowledged_deliveries": [
                     {"origin_device_id": cp.origin_device_id, "last_sent": cp.last_sent_sequence,
                      "last_acknowledged": cp.last_acknowledged_custody_sequence}
@@ -2165,6 +2317,8 @@ class SyncManagementService:
             session.commit()
         except Exception:
             session.rollback()
+            if written_by_us is not None:
+                written_by_us.unlink(missing_ok=True)
             raise
         finally:
             if should_close:
@@ -2178,8 +2332,107 @@ class SyncManagementService:
         return PeerRevocationResultDTO(
             peer_id=peer_id, device_name=device_name, revoked_at_utc=now.isoformat(),
             revoked_pairings=len(changed) + len(already), during_recovery=during_recovery,
-            keys_removed=keys_removed,
+            keys_removed=keys_removed, discarded_events=len(lost), report_path=str(written) if written else None,
         )
+
+    def _guarded_only_by(self, peer_id: str) -> tuple[tuple[tuple[str, int], ...], int]:
+        """O que se perde sem a chave deste dispositivo, e quanto disso são versões que não entram ao aplicar.
+
+        Entra só o que nenhum outro devolveu; de uma posição em divergência, a versão guardada por este pode ser
+        a única, mesmo que outro também tenha devolvido a posição.
+        """
+        def waiting(coverage: RecoveryCoverageDTO) -> set[tuple[str, int]]:
+            own = {(coverage.local_device_id, seq) for seq in coverage.quarantined_sequences}
+            return own | set(coverage.other_quarantined)
+
+        coverage = self.get_recovery_coverage()
+        disputed = {(coverage.local_device_id, seq) for seq in coverage.divergent_sequences} | set(coverage.other_divergent)
+        session, should_close = self._get_session()
+        try:
+            returned = {
+                slot for package in self._guarded_packages(session, coverage.generation_id)[0]
+                if package.peer_id == peer_id and package.condition == _GuardedPackage.OPENS for slot in package.slots
+            }
+        finally:
+            if should_close:
+                session.close()
+        versions = disputed & returned
+        only_here = waiting(coverage) - waiting(self.get_recovery_coverage(without_peer=peer_id))
+        return tuple(sorted(only_here | versions)), len(versions)
+
+    def _write_guarded_report(self, session: Session, generation_id: str, peer_id: str, slots: set[tuple[str, int]],
+                              report_path: Path | str) -> Path:
+        """Planilha do que este dispositivo devolveu nas posições ``slots``, enquanto a chave ainda existe."""
+        from coopera.infrastructure.sync.recovery_transport import RecoveryEvidenceTransport
+
+        transport = RecoveryEvidenceTransport(session, self._keystore)
+        found = {
+            event.event_id: DiscardedVersion(returned_by=peer_id, event=event)
+            for package in self._guarded_packages(session, generation_id)[0]
+            if package.peer_id == peer_id and package.condition == _GuardedPackage.OPENS
+            for event in transport.import_events(peer_id, package.path).events
+            if (event.origin_device_id, event.sequence) in slots
+        }
+        return write_discarded_report(Path(report_path), list(found.values()), NameBook(session, config.sync.device_id))
+
+    def get_rejoin_identity(self) -> RejoinIdentityDTO:
+        """Somente leitura: a identidade a informar à estação principal, e se ela precisa ou pode ser trocada."""
+        SessionContext.require_permission(Permission.SYNC_MANAGE_DEVICE)
+        session, should_close = self._get_session()
+        try:
+            return self._rejoin_identity(session)
+        finally:
+            if should_close:
+                session.close()
+
+    @staticmethod
+    def _rejoin_identity(session: Session) -> RejoinIdentityDTO:
+        local_id = config.sync.device_id
+        meta = session.get(SyncDatasetMetadataModel, 1)
+        generation = session.get(SyncGenerationModel, meta.current_generation_id) if meta and meta.current_generation_id else None
+        if generation is None or generation.status != SyncGenerationStatus.RECOVERY_INCOMPLETE.value:
+            return RejoinIdentityDTO(local_id)
+
+        numbered = session.scalar(select(func.count()).select_from(SyncSequenceCounterModel).where(
+            SyncSequenceCounterModel.sync_generation_id == generation.generation_id,
+            SyncSequenceCounterModel.origin_device_id == local_id))
+        is_post = session.scalar(select(func.count()).select_from(SyncPeerModel).where(
+            SyncPeerModel.role == SyncPeerRole.HUB.value, SyncPeerModel.status != SyncPeerStatus.REVOKED.value))
+        renewable = bool(is_post) and not numbered
+        return RejoinIdentityDTO(
+            local_id, renewable=renewable,
+            already_used=renewable and identity_took_part(session, generation.generation_id, local_id),
+        )
+
+    def renew_rejoin_identity(self) -> str:
+        """Dá uma identidade nova a este computador, para o posto aderir de novo (só administrador).
+
+        27/12/2026: o posto que volta a um computador que já participou, ou restaura outra vez a mesma cópia, usaria
+        de novo números que a estação principal já recebeu com aquela identidade. Ela recusa, e com razão. Só vale
+        com a base restaurada e sem numeração própria: fora disso, trocar a identidade é que quebraria a numeração.
+        """
+        SessionContext.require_permission(Permission.SYNC_MANAGE_DEVICE)
+        session, should_close = self._get_session()
+        try:
+            LocalSyncMutationCoordinator(session).acquire_begin_immediate()
+            current = self._rejoin_identity(session)
+            if not current.renewable:
+                raise SyncCausalError(
+                    "A identidade deste computador só pode ser trocada no posto que voltou de uma cópia de segurança "
+                    "feita em outro computador. Nada foi alterado."
+                )
+            new_id = renew_device_id()
+            self._audit(session, "DeviceIdentity", new_id, {
+                "event": "IDENTITY_RENEWED_FOR_REJOIN", "previous_device_id": current.device_id, "device_id": new_id,
+            })
+            session.commit()
+            return new_id
+        except Exception:
+            session.rollback()
+            raise
+        finally:
+            if should_close:
+                session.close()
 
     def join_needs_data_replacement(self) -> bool:
         """Somente leitura: esta estação já participa de sincronização ou tem dados de negócio.
@@ -2216,6 +2469,7 @@ class SyncManagementService:
             return RejoinPreviewDTO(
                 hub_device_id=manifest["hub_device_id"], hub_device_name=manifest["hub_device_name"],
                 local_only_events=len(plan.local_only), local_entities=plan.local_entities,
+                new_computer=plan.new_computer, replaced_hub=bool(plan.replaced_hubs),
             )
         finally:
             session.rollback()

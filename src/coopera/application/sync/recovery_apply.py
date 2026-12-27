@@ -6,6 +6,10 @@
 Regras (decididas pelo responsável do produto em 4/12/2026, "Aprovado"):
 
 * tudo ou nada: se algum evento recuperado não puder ser aplicado, nada é aplicado;
+* o lançamento de outro dispositivo que repete um cadastro daqui, ou que fere uma regra dos dados, não é falta de
+  ordem: nunca vai entrar. É recusado com registro na auditoria, como na troca comum, e o resto segue (X-02,
+  27/12/2026: um CPF cadastrado nas duas estações prendia a base em consulta para sempre). O que se apoia nele
+  fica à espera da decisão da pessoa. Os lançamentos próprios nunca são recusados: em caso de repetição, valem;
 * ordem causal: cada origem segue a própria sequência a partir da fronteira local
   (próprios: ``contador + 1``; outros: ``última aplicada + 1``). Entre origens, aplica primeiro o
   evento cujo predecessor exato (versão e hash de estado da entidade) já está na base;
@@ -28,10 +32,8 @@ import uuid
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
-from decimal import DecimalException
 
-from sqlalchemy import select, update
-from sqlalchemy.exc import IntegrityError, StatementError
+from sqlalchemy import delete, select, text, update
 from sqlalchemy.orm import Session
 
 from coopera.application.receiving_stock import movement_of_receiving
@@ -39,12 +41,21 @@ from coopera.application.sync.batch_export_service import inbox_to_event_v1
 from coopera.application.sync.contracts import SyncEventV1, jcs_canonical_bytes
 from coopera.application.sync.entity_history import Relation
 from coopera.application.sync.hub_view import WAITING_STATUSES
+from coopera.application.sync.readable_report import describe_payload
 from coopera.application.sync.reconciliation_service import (
     ENTITY_MODEL_MAP,
+    REFUSABLE_ERRORS,
     SyncReconciliationService,
+    rejection_code_for,
+    waits_for_another_record,
 )
 from coopera.application.sync.recovery_quarantine import sequence_ranges, slots_by_origin
-from coopera.domain.exceptions import SyncCausalError, ValidationError
+from coopera.application.sync.snapshot_links import check_links_at_the_end
+from coopera.domain.exceptions import (
+    SyncCausalError,
+    SyncNonCanonicalPayloadError,
+    ValidationError,
+)
 from coopera.domain.value_objects import (
     AuditAction,
     RevisionKind,
@@ -75,6 +86,31 @@ def stuck_refusal(count: int, slots: str) -> str:
     )
 
 
+class _CannotEnter(Exception):
+    """Um lançamento recuperado fere os dados desta base; ``cause`` é o motivo."""
+
+    def __init__(self, event: SyncEventV1, cause: Exception, blocker: tuple[str, int] | None = None):
+        super().__init__(str(cause))
+        self.event = event
+        self.cause = cause
+        self.blocker = blocker  # o lançamento desta aplicação sem o qual ele entraria
+
+
+@dataclass(frozen=True)
+class RecoveryRefusalDTO:
+    """Lançamento de outro dispositivo que não entrou: repete um cadastro daqui ou fere uma regra dos dados."""
+
+    origin_device_id: str
+    sequence: int
+    entity_type: str
+    summary: str
+    code: str
+
+    @property
+    def slot(self) -> tuple[str, int]:
+        return self.origin_device_id, self.sequence
+
+
 @dataclass(frozen=True)
 class RecoveryApplyResultDTO:
     generation_id: str
@@ -87,8 +123,9 @@ class RecoveryApplyResultDTO:
     nothing_to_apply: bool
     # Posições deixadas de fora por decisão do administrador (versões divergentes e o que depende delas).
     excluded_slots: tuple[tuple[str, int], ...] = ()
-    # Entre os de outros dispositivos, os guardados na fila à espera de uma decisão de conflito.
+    # Entre os de outros dispositivos, os guardados na fila à espera de uma decisão.
     waiting_slots: tuple[tuple[str, int], ...] = ()
+    refused: tuple[RecoveryRefusalDTO, ...] = ()
 
 
 def known_state(session: Session, generation_id: str) -> dict[str, set]:
@@ -98,7 +135,7 @@ def known_state(session: Session, generation_id: str) -> dict[str, set]:
         (SyncEntityHeadModel, SyncEntityHeadModel.entity_version, SyncEntityHeadModel.state_hash, ()),
         (SyncEventModel, SyncEventModel.new_version, SyncEventModel.new_state_hash, ()),
         (SyncInboxEventModel, SyncInboxEventModel.new_version, SyncInboxEventModel.new_state_hash,
-         (SyncInboxEventModel.status.not_in(WAITING_STATUSES),)),
+         (SyncInboxEventModel.status.not_in((*WAITING_STATUSES, SyncInboxStatus.REJECTED.value)),)),
     ):
         rows = session.execute(
             select(model.entity_id, number, digest).where(model.sync_generation_id == generation_id, *extra))
@@ -106,6 +143,36 @@ def known_state(session: Session, generation_id: str) -> dict[str, set]:
     entities = set(session.scalars(
         select(SyncEntityHeadModel.entity_id).where(SyncEntityHeadModel.sync_generation_id == generation_id)))
     return {"known_versions": versions, "known_entities": entities}
+
+
+def supports_of(events: Iterable[SyncEventV1], origin_device_id: str) -> set[tuple[str, int]]:
+    """Posições em que os lançamentos desta origem se apoiam, direta ou indiretamente.
+
+    A versão sobre a qual um deles foi feito, as que ele resolveu e a criação do registro que ele cita.
+    """
+    events = list(events)
+    versions = {(item.entity_id, item.new_version, item.new_state_hash): item for item in events}
+    created = {item.entity_id: item for item in events if item.operation is SyncOperation.CREATE}
+    pending = [item for item in events if item.origin_device_id == origin_device_id]
+    found: set[tuple[str, int]] = set()
+    while pending:
+        event = pending.pop()
+        bases = [versions.get((event.entity_id, *base)) for base in bases_of(event)]
+        cited = [created.get(value) for value in event.payload.values() if isinstance(value, str)]
+        for item in (*bases, *cited):
+            if item is not None and item is not event and (item.origin_device_id, item.sequence) not in found:
+                found.add((item.origin_device_id, item.sequence))
+                pending.append(item)
+    return found
+
+
+def bases_of(event: SyncEventV1) -> list[tuple[int, str | None]]:
+    """Versões (número e resumo) sobre as quais o lançamento foi feito, com as que ele resolveu."""
+    bases = [(event.base_version, event.base_state_hash)]
+    if event.resolution_metadata_json:
+        bases += [(side["entity_version"], side["state_hash"])
+                  for side in json.loads(event.resolution_metadata_json)["resolved_predecessors"]]
+    return bases
 
 
 def dependents_of(
@@ -133,13 +200,9 @@ def dependents_of(
                     event.sequence, first_gap.get(event.origin_device_id, event.sequence))
 
         def falls(event: SyncEventV1, gaps=first_gap, versions=versions, entities=entities) -> bool:
-            bases = [(event.base_version, event.base_state_hash)]
-            if event.resolution_metadata_json:
-                bases += [(side["entity_version"], side["state_hash"])
-                          for side in json.loads(event.resolution_metadata_json)["resolved_predecessors"]]
             return (
                 event.sequence > gaps.get(event.origin_device_id, event.sequence)
-                or any((event.entity_id, *base) in versions for base in bases)
+                or any((event.entity_id, *base) in versions for base in bases_of(event))
                 or any(isinstance(value, str) and value in entities for value in event.payload.values())
             )
 
@@ -162,9 +225,32 @@ class RecoveryQuarantineApplier:
         self.now = now
         self._reconciler = SyncReconciliationService(session)
         self.waiting: list[tuple[str, int]] = []
+        self.refused: list[RecoveryRefusalDTO] = []
 
     def apply(self, events: list[SyncEventV1]) -> tuple[list[int], list[tuple[str, int]], int, int]:
-        """Retorna (próprios aplicados, outros aplicados, contador antes, contador depois)."""
+        """Retorna (próprios aplicados, outros aplicados, contador antes, contador depois).
+
+        A ordem é a da data, mas a data não diz o que valia aqui antes da perda: de dois cadastros repetidos, ficou
+        o que chegou primeiro. Os lançamentos próprios dizem: eles entraram, e entrou também aquilo em que se
+        apoiam. Se um desses não entra por causa de outro lançamento que passou na frente pela data, tudo é refeito
+        com esse outro por último, e é ele que acaba recusado.
+        """
+        self._proven = {(self.local_device_id, event.sequence) for event in events
+                        if event.origin_device_id == self.local_device_id} | supports_of(events, self.local_device_id)
+        last: set[tuple[str, int]] = set()
+        while True:
+            self.waiting, self.refused = [], []
+            try:
+                with self.session.begin_nested():
+                    return self._apply(events, last)
+            except _CannotEnter as exc:
+                if exc.blocker is None or exc.blocker in last:
+                    raise self._invalid(exc.event, exc.cause) from exc.cause
+                last.add(exc.blocker)
+
+    def _apply(
+        self, events: list[SyncEventV1], last: set[tuple[str, int]],
+    ) -> tuple[list[int], list[tuple[str, int]], int, int]:
         counter = self._own_counter()
         counter_before = counter.last_sequence
         own_state = self._origin_state(self.local_device_id, create=False)
@@ -183,6 +269,7 @@ class RecoveryQuarantineApplier:
                 f"coincidem). {_NOTHING_APPLIED} Procure o responsável técnico."
             )
 
+        self._order = events
         pending: dict[str, list[SyncEventV1]] = {}
         for event in sorted(events, key=lambda item: (item.origin_device_id, item.sequence)):
             pending.setdefault(event.origin_device_id, []).append(event)
@@ -218,11 +305,19 @@ class RecoveryQuarantineApplier:
             progress = False
             ready = sorted(
                 (queue[0] for origin, queue in pending.items() if queue[0].sequence == expected[origin]),
-                key=lambda item: (item.created_at_utc, item.origin_device_id, item.sequence),
+                key=lambda item: (
+                    (item.origin_device_id, item.sequence) in last,
+                    item.created_at_utc, item.origin_device_id, item.sequence,
+                ),
             )
+            unfit: list[_CannotEnter] = []
             for event in ready:
                 origin = event.origin_device_id
-                step = self._apply_one(event, counter, own_state, states.get(origin))
+                try:
+                    step = self._apply_one(event, counter, own_state, states.get(origin))
+                except _CannotEnter as exc:
+                    unfit.append(exc)  # o próprio também espera: outro ainda pode abrir caminho para ele
+                    continue
                 if step is None:  # conflito ainda não decidido: a fila desta origem espera a pessoa
                     held[origin] = pending.pop(origin)
                     progress = True
@@ -239,6 +334,16 @@ class RecoveryQuarantineApplier:
                     applied_other.append((origin, event.sequence))
                 progress = True
                 break  # recalcula os prontos para manter a ordem por data entre origens
+            if unfit and not progress:
+                # Só depois de nada mais andar: outro lançamento ainda podia abrir caminho para ele.
+                refused = self._who_gives_way(unfit, last, applied_own, applied_other)
+                origin = refused.event.origin_device_id
+                self._refuse(refused, counter, states[origin])
+                pending[origin].pop(0)
+                if not pending[origin]:
+                    del pending[origin]
+                expected[origin] += 1
+                progress = True
 
         for origin in self._queues_waiting_for(held, behind, pending):
             held[origin] = pending.pop(origin)
@@ -262,14 +367,87 @@ class RecoveryQuarantineApplier:
             self.session.flush()
         return applied_own, applied_other, counter_before, counter.last_sequence
 
+    def _who_gives_way(self, unfit: list[_CannotEnter], last: set[tuple[str, int]], own: list[int],
+                       other: list[tuple[str, int]]) -> _CannotEnter:
+        """Qual lançamento recusar quando nada mais anda; levanta o que exige refazer tudo ou parar.
+
+        Primeiro, um comprovado com culpado ainda não adiado: refaz. Depois se recusa quem não tem comprovação, o que
+        pode abrir caminho para os outros. Um próprio nunca é recusado: se só resta ele, a aplicação inteira para.
+        """
+        def slot(exc: _CannotEnter) -> tuple[str, int]:
+            return exc.event.origin_device_id, exc.event.sequence
+
+        for exc in unfit:
+            if slot(exc) in self._proven:
+                exc.blocker = self._blocker_of(exc.event, own, other)
+                if exc.blocker is not None and exc.blocker not in last:
+                    raise exc
+        refusable = [exc for exc in unfit if exc.event.origin_device_id != self.local_device_id]
+        if not refusable:
+            raise unfit[0]
+        return min(refusable, key=lambda exc: slot(exc) in self._proven)
+
+    def _blocker_of(self, event: SyncEventV1, own: list[int], other: list[tuple[str, int]]) -> tuple[str, int] | None:
+        """O lançamento já aplicado nesta vez sem o qual ``event`` entraria (busca por metades, desfazendo tudo).
+
+        Só procura em registros do mesmo tipo: é onde um cadastro repetido impede o outro. Achado o registro, o
+        culpado é o lançamento que o deixou no estado que impede, que pode ser uma mudança e não a criação.
+        """
+        entered = {(self.local_device_id, seq) for seq in own} | set(other)
+        rivals = [item for item in self._order if (item.origin_device_id, item.sequence) in entered
+                  and item.entity_type == event.entity_type and item.entity_id != event.entity_id]
+
+        def put(item: SyncEventV1) -> None:
+            self._reconciler._apply_payload_to_orm(
+                entity_type=item.entity_type, entity_id=item.entity_id, payload=item.payload,
+                device_id=item.origin_device_id, now=self.now,
+                resolution=item.operation is SyncOperation.RESOLUTION_UPDATE, strict_steps=False,
+            )
+            self.session.flush()
+
+        def enters_without(removed: list[SyncEventV1], earlier: SyncEventV1 | None = None) -> bool:
+            """Sem os registros de ``removed``; ``earlier`` devolve um deles ao estado que esse lançamento deixou."""
+            model = ENTITY_MODEL_MAP[event.entity_type]
+            attempt = self.session.begin_nested()
+            try:
+                check_links_at_the_end(self.session)
+                gone = {item.entity_id for item in removed} - ({earlier.entity_id} if earlier else set())
+                self.session.execute(delete(model).where(model.id.in_(gone)))
+                self.session.expire_all()
+                if earlier is not None:
+                    put(earlier)
+                put(event)
+                return True
+            except REFUSABLE_ERRORS:
+                return False
+            finally:
+                attempt.rollback()
+                # Sem isto, o registro citado que ainda não chegou só seria notado no fim da transação.
+                self.session.execute(text("PRAGMA defer_foreign_keys = OFF"))
+
+        if not rivals or not enters_without(rivals):
+            return None
+        low, high = 0, len(rivals)  # sem os ``high`` primeiros ele entra; sem os ``low`` primeiros, não
+        while high - low > 1:
+            middle = (low + high) // 2
+            low, high = (low, middle) if enters_without(rivals[:middle]) else (middle, high)
+        changes = sorted((item for item in rivals if item.entity_id == rivals[high - 1].entity_id),
+                         key=lambda item: item.new_version)
+        guilty = changes[0]
+        for before, change in zip(reversed(changes[:-1]), reversed(changes[1:]), strict=True):
+            if enters_without(rivals[:high], before):
+                guilty = change
+                break
+        return guilty.origin_device_id, guilty.sequence
+
     def _queues_waiting_for(self, held: dict[str, list[SyncEventV1]], behind: set[str],
                             pending: dict[str, list[SyncEventV1]]) -> list[str]:
-        """Filas de outros dispositivos paradas porque se apoiam num lançamento que espera uma decisão."""
+        """Filas de outros dispositivos paradas porque se apoiam num lançamento recusado ou à espera de decisão."""
         others = {
             (event.origin_device_id, event.sequence): event
             for origin, queue in pending.items() if origin != self.local_device_id for event in queue
         }
-        if not held or not others:
+        if not others or not (held or self.refused):
             return []
         waiting = [event for queue in held.values() for event in queue]
         waiting += [inbox_to_event_v1(row) for row in self.session.scalars(select(SyncInboxEventModel).where(
@@ -277,7 +455,16 @@ class RecoveryQuarantineApplier:
             SyncInboxEventModel.origin_device_id.in_(behind),
             SyncInboxEventModel.status.in_(WAITING_STATUSES),
         ))]
-        falling = dependents_of(waiting, others, known_slots=(), **known_state(self.session, self.generation_id))
+        # O número do recusado não ficou vazio: o que a mesma origem lançou depois só espera se depender dele.
+        slots = {item.slot for item in self.refused}
+        refused = [inbox_to_event_v1(row) for row in self.session.scalars(select(SyncInboxEventModel).where(
+            SyncInboxEventModel.sync_generation_id == self.generation_id,
+            SyncInboxEventModel.status == SyncInboxStatus.REJECTED.value,
+        ))]
+        falling = dependents_of(
+            [*waiting, *(event for event in refused if (event.origin_device_id, event.sequence) in slots)],
+            others, known_slots=slots, **known_state(self.session, self.generation_id),
+        )
         return [origin for origin, queue in pending.items() if (origin, queue[0].sequence) in falling]
 
     def _own_counter(self) -> SyncSequenceCounterModel:
@@ -341,7 +528,9 @@ class RecoveryQuarantineApplier:
                 return True
             if decided is not True:
                 return decided
-            strict_steps = extends
+            # Como na troca comum: passar por cima de uma mudança recusada aqui não dispensa a conferência do passo.
+            strict_steps = extends or self._reconciler._skips_refused(
+                event, self._reconciler._entity_history(head, self._hub_id, [event]))
             joined = None if extends else head.event_id  # só conta como junção se o conteúdo for igual
         elif not extends:
             return False
@@ -370,19 +559,17 @@ class RecoveryQuarantineApplier:
                         )
                     )
                     self.session.expire(instance)  # a conferência do hash relê o que foi gravado
-        except IntegrityError as exc:
-            if "foreign key constraint failed" in str(exc).lower():
+                self.session.flush()
+                stored = self._reconciler._current_entity_canonical_payload_json(event.entity_type, event.entity_id)
+                if hashlib.sha256(stored.encode("utf-8")).hexdigest() != event.new_state_hash:
+                    raise SyncNonCanonicalPayloadError(
+                        f"O estado resultante do evento {event.origin_device_id}:{event.sequence} não confere "
+                        "com o hash declarado."
+                    )
+        except REFUSABLE_ERRORS as exc:
+            if waits_for_another_record(exc):
                 return False  # depende de outra entidade ainda não aplicada
-            raise self._invalid(event, exc) from exc
-        except (ValidationError, DecimalException, ValueError, TypeError, StatementError) as exc:
-            raise self._invalid(event, exc) from exc
-
-        stored = self._reconciler._current_entity_canonical_payload_json(event.entity_type, event.entity_id)
-        if hashlib.sha256(stored.encode("utf-8")).hexdigest() != event.new_state_hash:
-            raise ValidationError(
-                f"O estado resultante do evento {event.origin_device_id}:{event.sequence} não confere "
-                f"com o hash declarado. {_NOTHING_APPLIED}"
-            )
+            raise _CannotEnter(event, exc) from exc
 
         if head is None:
             head = SyncEntityHeadModel(
@@ -444,8 +631,31 @@ class RecoveryQuarantineApplier:
     def _follows_delivery(event: SyncEventV1) -> bool:
         return event.entity_type == "InventoryMovement" and isinstance(event.payload.get("receiving_id"), str)
 
+    def _refuse(self, refusal: _CannotEnter, counter: SyncSequenceCounterModel, state: SyncOriginStateModel) -> None:
+        """Mesmo registro da troca comum: fica no recebido como recusado, com o motivo, e a fila anda."""
+        event, reason = refusal.event, str(refusal.cause)[:1000]
+        code = rejection_code_for(refusal.cause)
+        self._record(event, counter, state, SyncInboxStatus.REJECTED, rejection=(code, reason))
+        AuditRepository(self.session).log(
+            action=AuditAction.UPDATE, entity_name="SyncInboxEvent", entity_id=event.event_id,
+            user=self.operator, user_id=self.operator_id,
+            details={
+                "source": "sync_recovery_rejected", "event_id": event.event_id,
+                "origin_device_id": event.origin_device_id, "sequence": event.sequence,
+                "entity_type": event.entity_type, "entity_id": event.entity_id,
+                "rejection_code": code, "rejection_reason": reason,
+            },
+            session=self.session,
+        )
+        self.session.flush()
+        self.refused.append(RecoveryRefusalDTO(
+            origin_device_id=event.origin_device_id, sequence=event.sequence, entity_type=event.entity_type,
+            summary=describe_payload(event.payload)[0], code=code,
+        ))
+
     def _record(self, event: SyncEventV1, counter: SyncSequenceCounterModel, state: SyncOriginStateModel,
-                status: SyncInboxStatus, *, resolution_event_id: str | None = None) -> None:
+                status: SyncInboxStatus, *, resolution_event_id: str | None = None,
+                rejection: tuple[str, str] = (None, None)) -> None:
         """Devolve o evento ao registro com a identidade original e avança a numeração da origem.
 
         ``resolution_event_id``: o evento que o substituiu ou com que foi juntado. O lançamento próprio não
@@ -475,8 +685,9 @@ class RecoveryQuarantineApplier:
                 **common, inbox_event_id=str(uuid.uuid4()), event_created_at_utc=event.created_at_utc,
                 status=status.value, received_at_utc=self.now, resolution_event_id=resolution_event_id,
                 applied_at_utc=self.now if status is SyncInboxStatus.APPLIED else None,
+                rejection_code=rejection[0], rejection_reason=rejection[1],
             ))
-        if status in (SyncInboxStatus.APPLIED, SyncInboxStatus.SUPERSEDED):
+        if status in (SyncInboxStatus.APPLIED, SyncInboxStatus.SUPERSEDED, SyncInboxStatus.REJECTED):
             state.last_applied_contiguous_sequence = event.sequence
         state.custody_contiguous_sequence = max(state.custody_contiguous_sequence, event.sequence)
         state.highest_seen_sequence = max(state.highest_seen_sequence, event.sequence)
@@ -501,6 +712,8 @@ class RecoveryQuarantineApplier:
 
     @staticmethod
     def _invalid(event: SyncEventV1, exc: Exception) -> ValidationError:
+        if isinstance(exc, SyncNonCanonicalPayloadError):
+            return ValidationError(f"{exc} {_NOTHING_APPLIED}")
         return ValidationError(
             f"O evento recuperado {event.origin_device_id}:{event.sequence} viola regras de dados "
             f"({type(exc).__name__}). {_NOTHING_APPLIED}"
@@ -519,4 +732,5 @@ def summary_details(result: RecoveryApplyResultDTO, digests: list[str]) -> dict:
         "counter_after": result.counter_after,
         "excluded_divergent": slots_by_origin(result.excluded_slots),
         "waiting_other": slots_by_origin(result.waiting_slots),
+        "refused_other": slots_by_origin(item.slot for item in result.refused),
     }

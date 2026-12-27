@@ -202,12 +202,9 @@ def test_stored_state_not_matching_event_refuses_everything(
     _block(db_session, st["generation"])
     _quarantine(st, monkeypatch, tmp_path, [_lost(template, 2, "Perdida R2"), _lost(template, 3, "Perdida R3")])
     original = SyncReconciliationService._current_entity_canonical_payload_json
-    calls = []
 
     def stored_payload(self, entity_type, entity_id):
-        calls.append(entity_id)
-        text = original(self, entity_type, entity_id)
-        return text.replace("Perdida R3", "Perdida R3 alterada") if len(calls) == 2 else text
+        return original(self, entity_type, entity_id).replace("Perdida R3", "Perdida R3 alterada")
 
     monkeypatch.setattr(SyncReconciliationService, "_current_entity_canonical_payload_json", stored_payload)
     before = _state(db_session)

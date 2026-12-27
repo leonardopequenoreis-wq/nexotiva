@@ -55,8 +55,8 @@ def identity_without_counter_message(device_id: str) -> str:
         "ficam bloqueados para não repetir a numeração de outro dispositivo. Nada foi alterado.\n\n"
         f"O que fazer: se o arquivo {IDENTITY_FILE} deste computador foi trocado, traga de volta o "
         "original de uma cópia da pasta de dados deste mesmo computador. Se a base veio de outro "
-        "computador, não lance nela: procure o responsável técnico para fazer a adesão desta "
-        "estação.\n\n"
+        "computador, não lance nela: restaure aqui uma cópia de segurança (arquivo .coopera-backup) em "
+        "“Cópias de Segurança” e siga o próximo passo que a tela “Sincronização” mostra.\n\n"
         f"Identidade deste computador, para o suporte: {device_id}\n"
         "Código para o suporte: DEVICE_IDENTITY_WITHOUT_COUNTER"
     )

@@ -135,6 +135,19 @@ class SyncPeersDisagreeError(SyncCausalError):
         self.count = count
 
 
+class SyncQuarantineNotAppliedError(SyncCausalError):
+    """Revogar agora perderia ``count`` lançamentos que o dispositivo devolveu e ainda não entraram (X-03).
+
+    ``versions``: quantos deles são outra versão de um lançamento daqui, ou ficaram de fora por decisão do
+    administrador. Esses não entram ao aplicar: só saem numa planilha.
+    """
+
+    def __init__(self, message: str, *, count: int, versions: int = 0) -> None:
+        super().__init__(message)
+        self.count = count
+        self.versions = versions
+
+
 class SyncOriginSuspendedError(SyncCausalError):
     """Fluxo da origem suspenso nesta estação; novos lotes dela são recusados."""
 

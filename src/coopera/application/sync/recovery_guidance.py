@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from coopera.application.sync.recovery_readiness import (
     DAMAGED_QUARANTINE,
     MISSING_SEQUENCES,
+    NEW_COMPUTER,
     NO_REQUIRED_PEERS,
     OTHER_DIVERGENCES,
     OWN_DIVERGENCES,
@@ -41,6 +42,8 @@ BTN_READINESS = "O que falta para liberar?"
 BTN_RELEASE = "Liberar sincronização"
 BTN_ROTATE = "Recomeçar em nova geração"
 BTN_REVOKE = "Revogar dispositivo"
+BTN_REJOIN = "Readesão com troca dos dados"
+BTN_PREPARE_JOIN = "Preparar adesão de estação"
 BTN_ADVANCED = "Mostrar ações avançadas"
 _THERE = f"abra «{BTN_ADVANCED}», escolha esta estação em «Dispositivo»"
 
@@ -108,6 +111,40 @@ def next_recovery_step(
             "lançamentos e trocas de arquivos.",
             admin_only=True,
         )
+    if has(NEW_COMPUTER):
+        if readiness.main_station_id:
+            hub = name(readiness.main_station_id)
+            if readiness.station_only_records:  # A02: a readesão recusa a base que os tem
+                return RecoveryStepDTO(
+                    BTN_READINESS, None,
+                    "A cópia veio de outro computador deste posto e tem registros que ficam só nele, como títulos ou "
+                    f"custódia. Com eles, esta base não pode aderir de novo a {hub}. Guarde a cópia: aqui, ela "
+                    f"serve para consulta. Para o posto voltar a trocar arquivos com {hub}, ele adere como estação nova, "
+                    "numa instalação sem dados; peça ajuda ao responsável técnico. "
+                    f"Se {hub} foi perdida e não volta mais, o Administrador usa «{BTN_REVOKE}» e, depois, "
+                    f"«{BTN_ROTATE}»: esta base continua com tudo o que tem.",
+                    admin_only=True,
+                )
+            return RecoveryStepDTO(
+                BTN_REJOIN, None,
+                f"A cópia veio de outro computador deste posto, e {hub} é a estação principal. Em {hub}, use "
+                f"«{BTN_PREPARE_JOIN}» com a identidade deste computador. De volta aqui, use «{BTN_REJOIN}»: o programa "
+                f"guarda uma cópia desta base, põe numa planilha o que {hub} ainda não tinha e traz os dados dela. "
+                f"Se {hub} recusar a identidade porque ela já participou, «{BTN_REJOIN}» cria outra. "
+                f"Se {hub} foi perdida e não volta mais, o Administrador usa «{BTN_REVOKE}» antes.",
+                admin_only=True,
+            )
+        others = (
+            " As outras estações vão precisar aderir de novo, com código."
+            if readiness.required_peers else ""
+        )
+        return RecoveryStepDTO(
+            BTN_ROTATE, None,
+            "A cópia veio de outro computador, e a numeração dos lançamentos era dele. Se este veio no lugar do "
+            "outro, o Administrador recomeça a numeração aqui: todos os dados da cópia continuam." + others
+            + " Depois disso, não lance mais nada no computador antigo.",
+            admin_only=True,
+        )
     if has(RESTORE_TIME_UNKNOWN, UNREADABLE_RECORDS):
         return RecoveryStepDTO(
             BTN_READINESS, None,
@@ -127,7 +164,7 @@ def next_recovery_step(
         return RecoveryStepDTO(
             BTN_KEEP_EVENTS, None,
             "Uma cópia guardada sumiu ou foi alterada. Escolha a estação em «Dispositivo» e guarde de novo o "
-            "arquivo original que ela devolveu.",
+            "arquivo que ela devolveu. Se ele se perdeu, peça outra devolução a ela.",
         )
     unconfirmed = has(PEER_NOT_CONFIRMED, PEER_CONFIRMATION_INCOMPLETE)
     if unconfirmed is None and not has(
@@ -156,15 +193,9 @@ def next_recovery_step(
             f"use «{BTN_ANSWER}»; e aqui, de volta, «{BTN_COMPARE}».{again} {lost}",
             peer_device_id=peer_id,
         )
-    owed = has(PEER_HAS_OTHER_ORIGIN_EVENTS, MISSING_SEQUENCES)
+    owed = has(PEER_HAS_OTHER_ORIGIN_EVENTS) or (None if readiness.gaps_without_source else has(MISSING_SEQUENCES))
     if owed is not None:
         peers = (owed.peer_device_id,) if owed.peer_device_id else readiness.required_peers
-        if not peers:
-            return RecoveryStepDTO(
-                BTN_READINESS, None,
-                "Faltam lançamentos desta estação e nenhuma outra pode devolvê-los. Procure o responsável "
-                "técnico; guarde a cópia de segurança e não use esta base para lançar.",
-            )
         station = " ou ".join(name(peer) for peer in peers)
         return RecoveryStepDTO(
             BTN_SEND_EVENTS, station,
@@ -178,6 +209,15 @@ def next_recovery_step(
             BTN_APPLY, None,
             "Os lançamentos devolvidos estão guardados, mas ainda não entraram nesta base. Depois de aplicar, "
             f"é preciso uma nova rodada de «{BTN_REQUEST}» para cada estação.",
+            admin_only=True,
+        )
+    if has(MISSING_SEQUENCES):
+        others = " As outras estações precisam aderir de novo." if readiness.required_peers else ""
+        return RecoveryStepDTO(
+            BTN_ROTATE, None,
+            "Faltam lançamentos que esta estação fez depois da cópia de segurança, e nenhuma outra os tem para "
+            "devolver. Recomeçar mantém tudo o que está nesta base e começa uma numeração nova, para nenhum número "
+            f"se repetir. O que faltou precisa ser lançado de novo à mão.{others}",
             admin_only=True,
         )
     if has(OWN_DIVERGENCES, OTHER_DIVERGENCES, PEER_DIVERGENCE):

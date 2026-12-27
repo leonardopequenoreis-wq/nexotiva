@@ -17,7 +17,11 @@ from unittest.mock import Mock
 import pytest
 from PySide6.QtWidgets import QApplication, QFileDialog, QInputDialog, QMessageBox
 
-from coopera.application.sync.management_service import SyncOverviewDTO, SyncPeerSummaryDTO
+from coopera.application.sync.management_service import (
+    RejoinIdentityDTO,
+    SyncOverviewDTO,
+    SyncPeerSummaryDTO,
+)
 from coopera.application.sync.spoke_join import (
     JoinAcceptedDTO,
     JoinPackageIssuedDTO,
@@ -44,6 +48,7 @@ def _app():
 
 def _view(service, *, generation="geracao-antiga", peers=None) -> SyncView:
     service.get_overview.return_value = SyncOverviewDTO(generation, "estacao-barracao", 1, 0, 0)
+    service.get_rejoin_identity.return_value = RejoinIdentityDTO("estacao-barracao", renewable=False, already_used=False)
     service.list_peers.return_value = peers or []
     service.list_open_conflicts.return_value = []
     service.list_pending_dependency_events.return_value = []

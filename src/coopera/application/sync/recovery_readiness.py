@@ -37,6 +37,8 @@ OTHER_DIVERGENCES = "DIVERGENCIAS_EM_EVENTOS_DE_OUTROS"
 DAMAGED_QUARANTINE = "QUARENTENA_DANIFICADA"
 UNREADABLE_RECORDS = "REGISTROS_ILEGIVEIS"
 QUARANTINE_NOT_APPLIED = "QUARENTENA_AINDA_NAO_APLICADA"
+NEW_COMPUTER = "COMPUTADOR_NOVO"
+_DIVERGENCES = frozenset({OWN_DIVERGENCES, OTHER_DIVERGENCES, PEER_DIVERGENCE})
 
 
 @dataclass(frozen=True)
@@ -49,6 +51,8 @@ class PeerConfirmationFacts:
     # Posições (origem, sequência) de outros dispositivos que o par tinha e esta estação não.
     # None: registro anterior a este campo; exige nova confirmação.
     only_remote_other_slots: frozenset[tuple[str, int]] | None
+    # Lançamentos desta estação que o par tinha e ela não.
+    only_remote_own_count: int = 0
 
 
 @dataclass(frozen=True)
@@ -85,6 +89,37 @@ class RecoveryReadinessDTO:
     applied_at_utc: str | None = None
     # Estações com pedido emitido (depois da restauração e da última aplicação) ainda sem resposta comparada.
     waiting_peers: tuple[str, ...] = ()
+    # Todas as estações exigidas já confirmaram, e nenhuma tem os lançamentos próprios que faltam.
+    gaps_without_source: bool = False
+    # A Sede desta estação, quando ela é um posto; ``None`` na própria Sede.
+    main_station_id: str | None = None
+    # Recebidos que ainda esperavam uma decisão: não estão nos dados e saem na planilha do recomeço.
+    undecided_received: int = 0
+    # Registros que ficam só nesta estação (títulos, custódia…): com eles, a readesão é recusada (A02).
+    station_only_records: int = 0
+
+
+def restart_overrides(readiness: RecoveryReadinessDTO) -> frozenset[str]:
+    """Impedimentos que recomeçar em nova geração resolve; vazio quando recomeçar não é a saída.
+
+    * divergência (decisão de 4/12/2026, "Nova geração");
+    * lançamentos próprios que nenhuma estação tem mais para devolver (X-03, 27/12/2026): os números deles podem
+      estar em uso em algum lugar, e só uma numeração nova garante que não se repitam;
+    * computador novo (X-01, 27/12/2026): a numeração e as chaves eram do outro, então nada do que a liberação
+      pede pode ser feito aqui. No posto a saída é aderir à Sede, que continua com os dados.
+    """
+    codes = {blocker.code for blocker in readiness.blockers}
+    if NEW_COMPUTER in codes:
+        return frozenset() if readiness.main_station_id else frozenset(codes)
+    solved = codes & _DIVERGENCES
+    if readiness.gaps_without_source:
+        solved |= {MISSING_SEQUENCES}
+    return frozenset(solved | (codes & {NO_REQUIRED_PEERS}) if solved else ())
+
+
+def restart_leaves_something_out(readiness: RecoveryReadinessDTO) -> bool:
+    """Se o recomeço tem o que listar na planilha: versões divergentes ou recebidos sem decisão."""
+    return bool(readiness.undecided_received) or any(b.code in _DIVERGENCES for b in readiness.blockers)
 
 
 @dataclass(frozen=True)
@@ -109,6 +144,9 @@ def evaluate_recovery_readiness(
     unreadable_records: int,
     local_other_slots: frozenset[tuple[str, int]] = frozenset(),
     applied_at_utc: datetime | None = None,
+    main_station_id: str | None = None,
+    undecided_received: int = 0,
+    station_only_records: int = 0,
 ) -> RecoveryReadinessDTO:
     """Aplica a política de participantes e as condições de cobertura.
 
@@ -126,12 +164,16 @@ def evaluate_recovery_readiness(
     Depois de uma aplicação da quarentena (``applied_at_utc``), a confirmação de cada par exigido
     precisa responder a um pedido emitido depois dela (decisão do responsável pelo produto em
     4/12/2026): prova que, com a base já recomposta, o par não tem nada que falte aqui.
+
+    No computador que não tem numeração própria nesta sincronização (``coverage.numbering_here``), o único
+    impedimento é esse: as chaves do canal também ficaram no outro, e nenhum par consegue confirmar aqui.
     """
     pending = generation_status == "RECOVERY_INCOMPLETE"
     required: list[str] = []
     dispensed: list[str] = []
     uninvolved: list[str] = []
     blockers: list[ReadinessBlockerDTO] = []
+    answered = own_elsewhere = 0
     if not pending:
         return RecoveryReadinessDTO(
             generation_id=generation_id, generation_status=generation_status, recovery_pending=False,
@@ -161,6 +203,8 @@ def evaluate_recovery_readiness(
         if applied_at_utc is not None and confirmation.challenge_issued_at_utc < applied_at_utc:
             blockers.append(ReadinessBlockerDTO(PEER_NOT_CONFIRMED_AFTER_APPLY, peer.peer_device_id))
             continue
+        answered += 1
+        own_elsewhere += confirmation.only_remote_own_count
         if confirmation.divergent_count:
             blockers.append(ReadinessBlockerDTO(PEER_DIVERGENCE, peer.peer_device_id, confirmation.divergent_count))
         if confirmation.only_remote_other_slots is None:
@@ -187,6 +231,8 @@ def evaluate_recovery_readiness(
     pending_quarantine = len(coverage.quarantined_sequences) + len(coverage.other_quarantined)
     if pending_quarantine:
         blockers.append(ReadinessBlockerDTO(QUARANTINE_NOT_APPLIED, count=pending_quarantine))
+    if not coverage.numbering_here:
+        blockers = [ReadinessBlockerDTO(NEW_COMPUTER)]
     return RecoveryReadinessDTO(
         generation_id=generation_id,
         generation_status=generation_status,
@@ -199,4 +245,8 @@ def evaluate_recovery_readiness(
         blockers=tuple(blockers),
         coverage=coverage,
         applied_at_utc=applied_at_utc.isoformat() if applied_at_utc else None,
+        gaps_without_source=bool(coverage.missing_sequences) and answered == len(required) and not own_elsewhere,
+        main_station_id=main_station_id,
+        undecided_received=undecided_received,
+        station_only_records=station_only_records,
     )

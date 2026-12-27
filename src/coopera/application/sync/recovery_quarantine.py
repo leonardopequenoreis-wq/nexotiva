@@ -133,6 +133,10 @@ class RecoveryCoverageDTO:
     other_divergent: tuple[tuple[str, int], ...] = ()
     # N02 (Inc 170): cópias íntegras no formato antigo, sem criptografia; ficam fora da cobertura.
     legacy_quarantine_packages: int = 0
+    # X-03 (27/12/2026): cópias devolvidas por um dispositivo depois revogado; sem a chave, não se abrem mais.
+    revoked_quarantine_packages: int = 0
+    # X-01 (27/12/2026): falso no computador que recebeu a cópia de outro e nunca numerou nada nesta sincronização.
+    numbering_here: bool = True
 
 
 def _invalid(reason: str) -> ValidationError:

@@ -59,6 +59,7 @@ from coopera.application.sync.management_service import (
     SyncManagementService,
     SyncPeerSummaryDTO,
     SyncPendingEventDTO,
+    guarded_loss_text,
 )
 from coopera.application.sync.readable_report import (
     CALENDAR_DATETIME_FIELDS,
@@ -74,7 +75,9 @@ from coopera.application.sync.recovery_guidance import (
     BTN_APPLY,
     BTN_COMPARE,
     BTN_KEEP_EVENTS,
+    BTN_PREPARE_JOIN,
     BTN_READINESS,
+    BTN_REJOIN,
     BTN_RELEASE,
     BTN_REQUEST,
     BTN_REVOKE,
@@ -83,6 +86,12 @@ from coopera.application.sync.recovery_guidance import (
     next_recovery_step,
 )
 from coopera.application.sync.recovery_quarantine import sequence_ranges
+from coopera.application.sync.recovery_readiness import (
+    MISSING_SEQUENCES,
+    NEW_COMPUTER,
+    restart_leaves_something_out,
+    restart_overrides,
+)
 from coopera.application.sync.refusal_messages import (
     GENERATION_HELP,
     READINESS_TEXT,
@@ -98,6 +107,7 @@ from coopera.domain.exceptions import (
     SyncJoinReissueRequiredError,
     SyncOperationAlreadyDoneError,
     SyncPeersDisagreeError,
+    SyncQuarantineNotAppliedError,
     ValidationError,
 )
 from coopera.domain.stock_notes import without_owner_id
@@ -739,7 +749,7 @@ class SyncView(QWidget):
         self.btn_release_generation.clicked.connect(self._on_release_generation)
         self.btn_rotate_generation = QPushButton(BTN_ROTATE)
         self.btn_rotate_generation.setAccessibleName(
-            "Resolver divergências mantendo a versão desta base e recomeçar a sincronização numa geração nova"
+            "Recomeçar a sincronização numa geração nova, mantendo os dados desta base"
         )
         self.btn_rotate_generation.clicked.connect(self._on_rotate_generation)
         # 25/12/2026: agrupados por quem usa e na ordem de uso; linhas curtas, porque a tela precisa caber
@@ -769,7 +779,7 @@ class SyncView(QWidget):
                 advanced_vbox.addLayout(row)
 
         self._join_row = QHBoxLayout()
-        self.btn_prepare_join = QPushButton("Preparar adesão de estação")
+        self.btn_prepare_join = QPushButton(BTN_PREPARE_JOIN)
         self.btn_prepare_join.setAccessibleName("Preparar pacote e código de adesão para uma estação nova")
         self.btn_prepare_join.clicked.connect(self._on_prepare_join)
         self._join_row.addWidget(self.btn_prepare_join)
@@ -786,7 +796,7 @@ class SyncView(QWidget):
         self._join_row.addStretch()
         advanced_vbox.addLayout(self._join_row)
         rejoin_row = QHBoxLayout()  # linha própria: a tela precisa caber em 980×620
-        self.btn_rejoin = QPushButton("Readesão com troca dos dados")
+        self.btn_rejoin = QPushButton(BTN_REJOIN)
         self.btn_rejoin.setAccessibleName(
             "Aderir de novo à estação principal depois de um recomeço, trocando os dados desta estação"
         )
@@ -1951,17 +1961,34 @@ class SyncView(QWidget):
 
     def _on_rejoin(self) -> None:
         """Readesão com troca dos dados: prévia só de leitura antes de pedir backup e planilha."""
-        local_id = getattr(self, "_local_device_id", "")
+        try:
+            identity = self.sync_service.get_rejoin_identity()
+        except Exception as exc:
+            self._warn_rejoin_refused(exc)
+            return
+        local_id = identity.device_id
+        if identity.already_used:
+            self._offer_new_identity(
+                f"Este computador já participou desta sincronização com a identidade:\n\n{local_id}\n\n"
+                "A estação principal não aceita a mesma identidade de novo, porque a numeração dos lançamentos se "
+                "repetiria.")
+            return
         reply = QMessageBox.question(
             self, "Readesão com troca dos dados",
             f"A identidade deste computador é:\n\n{local_id}\n\n"
             "A readesão serve para a estação que ficou na geração encerrada quando a estação principal "
-            "recomeçou a sincronização. Na estação principal, o responsável usa “Preparar adesão de "
-            "estação” com esta identidade.\n\nVocê já tem o pacote de adesão e o código?",
+            "recomeçou a sincronização, e para o posto que passou para um computador novo. Na estação "
+            "principal, o responsável usa “Preparar adesão de estação” com esta identidade.\n\n"
+            "Você já tem o pacote de adesão e o código?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
         if reply != QMessageBox.StandardButton.Yes:
+            if identity.renewable:
+                self._offer_new_identity(
+                    "A estação principal recusou esta identidade, dizendo que ela já participou ou foi revogada?\n\n"
+                    "Isso acontece quando a mesma cópia é restaurada mais de uma vez. Se ainda não tentou lá, "
+                    "responda Não.")
             return
         package_path, _ = QFileDialog.getOpenFileName(
             self, "Abrir pacote de adesão", "", "Pacote de adesão (*.coopera-join)",
@@ -2007,6 +2034,25 @@ class SyncView(QWidget):
         QMessageBox.information(self, "Readesão concluída", self.format_join_accepted(result))
         self.refresh()
 
+    def _offer_new_identity(self, why: str) -> None:
+        reply = QMessageBox.question(
+            self, "Identidade nova", f"{why}\n\nCriar uma identidade nova para este computador?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            new_id = self.sync_service.renew_rejoin_identity()
+        except Exception as exc:
+            QMessageBox.warning(self, "Identidade não trocada", self._refusal_text(exc))
+            return
+        self.refresh()
+        QMessageBox.information(
+            self, "Identidade nova",
+            f"A identidade deste computador agora é:\n\n{new_id}\n\nNa estação principal, use "
+            f"“{BTN_PREPARE_JOIN}” com ela. Com o pacote e o código em mãos, use “{BTN_REJOIN}” de novo aqui.")
+
     def _warn_rejoin_refused(self, exc: Exception) -> None:
         title = "Readesão já feita" if isinstance(exc, SyncOperationAlreadyDoneError) else "Readesão não realizada"
         QMessageBox.warning(self, title, self._refusal_text(exc))
@@ -2016,8 +2062,13 @@ class SyncView(QWidget):
         records, events = preview.local_entities, preview.local_only_events
         replaced = plural(records, "registro. Ele será substituído", "registros. Eles serão substituídos")
         sheet = plural(events, "lançamento que só esta estação tem irá", "lançamentos que só esta estação tem irão")
+        moved = (
+            "ATENÇÃO: o pacote diz que a estação principal passou para outro computador. Confirme com o responsável "
+            "por ela antes de continuar. Depois da troca, o computador antigo dela não é mais aceito aqui.\n\n"
+            if preview.replaced_hub else ""
+        )
         return (
-            f"O pacote e o código conferem. Estação principal: «{preview.hub_device_name}».\n\n"
+            f"O pacote e o código conferem. Estação principal: «{preview.hub_device_name}».\n\n{moved}"
             f"Hoje esta estação tem {records} {replaced} pelos da estação principal.\n"
             f"{events} {sheet} para uma planilha, para conferir e relançar à mão.\n\n"
             "Antes da troca, o sistema faz um backup completo desta base. Em seguida você escolhe a pasta "
@@ -2028,7 +2079,8 @@ class SyncView(QWidget):
     def rejoin_warning() -> str:
         return (
             "Esta estação já tem dados. A readesão só serve para a estação que ficou na geração "
-            "encerrada quando a estação principal recomeçou a sincronização.\n\n"
+            "encerrada quando a estação principal recomeçou a sincronização, ou para o posto que passou "
+            "para um computador novo.\n\n"
             "Antes de qualquer troca, o sistema faz um backup completo desta base e grava uma planilha "
             "com os lançamentos que só esta estação tem (eles precisarão ser relançados à mão).\n\n"
             "Depois, os cadastros e lançamentos desta estação são substituídos pelos da estação "
@@ -2050,6 +2102,12 @@ class SyncView(QWidget):
                 f"\n\nOs dados antigos desta estação foram substituídos. Backup guardado em:\n{result.backup_path}"
                 f"\n\nPlanilha com {events} {what} que só esta estação tinha:"
                 f"\n{result.report_path}\n{redo} à mão."
+            )
+        if result.new_computer:
+            text += (
+                f"\n\nAntes de relançar qualquer coisa, em «{result.hub_device_name}», use “{BTN_REVOKE}” para o "
+                "computador antigo deste posto, que ainda aparece lá com o mesmo nome. Sem isso, um pacote dele que "
+                "esteja num pen drive ainda entraria, e o lançamento ficaria em dobro."
             )
         return text
 
@@ -2074,7 +2132,24 @@ class SyncView(QWidget):
         if reply != QMessageBox.StandardButton.Yes:
             return
         try:
-            result = self.sync_service.revoke_peer(peer_id=peer.peer_id, reason=reason)
+            try:
+                result = self.sync_service.revoke_peer(peer_id=peer.peer_id, reason=reason)
+            except SyncQuarantineNotAppliedError as exc:
+                reply = QMessageBox.question(
+                    self, "Lançamentos guardados",
+                    self.guarded_loss_warning(peer.device_name, exc.count, exc.versions),
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.No,
+                )
+                if reply != QMessageBox.StandardButton.Yes:
+                    return
+                report_path, _ = QFileDialog.getSaveFileName(
+                    self, "Salvar planilha do que não entrou",
+                    default_export_path("devolvidos-que-nao-entraram.csv"), "Planilha CSV (*.csv)",
+                )
+                if not report_path:
+                    return
+                result = self.sync_service.revoke_peer(peer_id=peer.peer_id, reason=reason, report_path=report_path)
         except Exception as exc:
             QMessageBox.warning(self, "Dispositivo não revogado", self._refusal_text(exc))
             return
@@ -2096,10 +2171,25 @@ class SyncView(QWidget):
         return text + "Confirma a revogação?"
 
     @staticmethod
+    def guarded_loss_warning(device_name: str, count: int, versions: int) -> str:
+        return (
+            f"{guarded_loss_text(device_name, count, versions)}\n\n"
+            "Se continuar, o programa grava antes uma planilha com eles, para conferir e lançar de novo à mão.\n\n"
+            "Revogar mesmo assim?"
+        )
+
+    @staticmethod
     def format_peer_revocation(result: PeerRevocationResultDTO) -> str:
         lines = [f"“{result.device_name}” foi revogado e a revogação ficou registrada na auditoria."]
         if result.during_recovery:
             lines.append("Ele não será mais exigido para liberar a base em recuperação.")
+        if result.discarded_events:
+            events = result.discarded_events
+            lines.append(
+                f"{format_count(events)} {plural(events, 'lançamento devolvido', 'lançamentos devolvidos')} por ele não "
+                f"{plural(events, 'entrou', 'entraram')} nesta base. Planilha para conferir e lançar de novo à mão:\n"
+                f"{result.report_path}"
+            )
         if not result.keys_removed:
             lines.append("Não foi possível apagar as chaves do canal; o dispositivo continua bloqueado. "
                          "Avise o responsável técnico.")
@@ -2423,21 +2513,35 @@ class SyncView(QWidget):
         )
 
     def _on_rotate_generation(self) -> None:
+        try:
+            readiness = self.sync_service.get_recovery_readiness()
+        except Exception as exc:
+            QMessageBox.warning(self, "Recomeçar em nova geração", self._refusal_text(exc))
+            return
+        new_computer = any(blocker.code == NEW_COMPUTER for blocker in readiness.blockers)
+        if new_computer and not restart_overrides(readiness):  # o posto adere à Sede, em vez de virar outra Sede
+            step = next_recovery_step(readiness, self._device_names())
+            QMessageBox.warning(self, "Recomeçar em nova geração", step.detail)
+            return
         reason = self._prompt_required_text(
             "Recomeçar em nova geração",
-            "Motivo (fica registrado na auditoria):",
+            "O que houve com o computador antigo (fica registrado na auditoria):" if new_computer
+            else "Motivo (fica registrado na auditoria):",
             multiline=True,
             empty_message="Informe o motivo do recomeço antes de continuar.",
         )
         if reason is None:
             return
-        report_path, _ = QFileDialog.getSaveFileName(
-            self, "Salvar planilha das versões descartadas", default_export_path("versoes-descartadas.csv"), "Planilha CSV (*.csv)",
-        )
-        if not report_path:
-            return
+        report_path = None
+        if restart_leaves_something_out(readiness):
+            report_path, _ = QFileDialog.getSaveFileName(
+                self, "Salvar planilha das versões descartadas", default_export_path("versoes-descartadas.csv"),
+                "Planilha CSV (*.csv)",
+            )
+            if not report_path:
+                return
         reply = QMessageBox.question(
-            self, "Recomeçar em nova geração", self.rotation_warning(),
+            self, "Recomeçar em nova geração", self.restart_warning(readiness),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
@@ -2453,6 +2557,37 @@ class SyncView(QWidget):
             return
         QMessageBox.information(self, "Nova geração iniciada", self.format_rotation(result, self._device_names()))
         self.refresh()
+
+    @staticmethod
+    def restart_warning(readiness: RecoveryReadinessDTO) -> str:
+        """O aviso do caso: computador novo, lançamentos que ninguém devolve ou divergência."""
+        codes = {blocker.code for blocker in readiness.blockers}
+        if NEW_COMPUTER in codes:
+            text = (
+                "Este computador assume o lugar do que gravou a cópia de segurança. Todos os dados da cópia "
+                "continuam, e a numeração dos lançamentos recomeça aqui.\n\n"
+                "O computador antigo não deve mais ser usado. Se alguém lançar nele depois disso, esses "
+                "lançamentos não chegam aqui.\n\n"
+            )
+            if readiness.required_peers:
+                text += (
+                    "TODAS as outras estações precisam aderir de novo, com código. O que elas têm e esta cópia não "
+                    "tem sai numa planilha, na hora da readesão, para conferir e lançar de novo à mão.\n\n"
+                )
+            return text + "Confirma que o computador antigo não vai mais ser usado?"
+        if MISSING_SEQUENCES in codes and not restart_leaves_something_out(readiness):
+            count = next(blocker.count for blocker in readiness.blockers if blocker.code == MISSING_SEQUENCES)
+            text = (
+                f"{format_count(count)} {plural(count, 'lançamento feito aqui', 'lançamentos feitos aqui')} depois da "
+                f"cópia de segurança não {plural(count, 'está', 'estão')} nesta base, e nenhuma outra estação "
+                f"{plural(count, 'o tem', 'os tem')} para devolver. {plural(count, 'Ele precisa', 'Eles precisam')} ser "
+                f"{plural(count, 'lançado', 'lançados')} de novo à mão.\n\nTudo o que está nesta base continua, e a "
+                "numeração recomeça, para nenhum número se repetir.\n\n"
+            )
+            if readiness.required_peers:
+                text += "TODAS as outras estações precisam aderir de novo, com código, com troca dos dados.\n\n"
+            return text + "Confirma?"
+        return SyncView.rotation_warning()
 
     @staticmethod
     def rotation_warning() -> str:
@@ -2472,8 +2607,17 @@ class SyncView(QWidget):
         names = device_names or {}
         lines = [
             f"A sincronização recomeçou na geração {result.new_generation_number}. Esta base volta a aceitar lançamentos.",
-            f"Versões descartadas: {result.discarded_versions} (planilha: {result.report_path}).",
         ]
+        if result.report_path:
+            lines.append(f"Versões descartadas: {result.discarded_versions} (planilha: {result.report_path}).")
+        if result.new_computer:
+            lines.append("Este computador assumiu o lugar do antigo. Não lance mais nada no outro.")
+        if result.lost_sequences:
+            count = len(result.lost_sequences)
+            lines.append(
+                f"{plural(count, 'Falta lançar', 'Faltam lançar')} de novo à mão {format_count(count)} "
+                f"{plural(count, 'lançamento feito', 'lançamentos feitos')} aqui depois da cópia de segurança."
+            )
         if result.peer_divergences:
             lines.append("Divergências vistas só na comparação (sem cópia aqui): " + ", ".join(
                 f"{names.get(peer, peer)} ({count})" for peer, count in result.peer_divergences) + ".")
@@ -2491,14 +2635,31 @@ class SyncView(QWidget):
         lines = [
             f"Lançamentos deste computador recuperados: {SyncView._sequences_text(result.applied_own_sequences)}.",
             f"Lançamentos de outros dispositivos recuperados: {SyncView._slots_text(result.applied_other, device_names)}.",
-            *([f"Destes, esperam a decisão de um conflito: {SyncView._slots_text(result.waiting_slots, device_names)}."]
-              if result.waiting_slots else []),
+            *([(f"Destes, esperam uma decisão: {SyncView._slots_text(result.waiting_slots, device_names)}. Depois de "
+                "liberar, eles aparecem nesta tela, nos conflitos ou nas pendências.")] if result.waiting_slots else []),
+            *([SyncView._refused_in_recovery_text(result.refused, device_names)] if result.refused else []),
             f"Numeração deste computador: de {result.counter_before} para {result.counter_after}.",
             *([f"Versões divergentes deixadas de fora: {SyncView._slots_text(result.excluded_slots, device_names)}."]
               if result.excluded_slots else []),
             "A sincronização continua bloqueada. O próximo passo está no alto desta tela.",
         ]
         return "\n".join(lines)
+
+    @staticmethod
+    def _refused_in_recovery_text(refused, device_names: Mapping[str, str] | None = None) -> str:
+        """X-02 (27/12/2026): o que não entrou por repetir um cadastro daqui ou ferir uma regra dos dados."""
+        names, total = device_names or {}, len(refused)
+        shown = [
+            f"{_entity_text(item.entity_type)}{f' «{item.summary}»' if item.summary else ''} "
+            f"({names.get(item.origin_device_id, item.origin_device_id)})" for item in refused[:5]
+        ]
+        more = f" e mais {format_count(total - len(shown))}" if total > len(shown) else ""
+        return (
+            f"{format_count(total)} {plural(total, 'lançamento recusado', 'lançamentos recusados')} por repetir um cadastro "
+            f"que já existe aqui ou por ferir uma regra dos dados: {', '.join(shown)}{more}. "
+            f"{plural(total, 'Ele não foi gravado', 'Eles não foram gravados')} nesta base; a recusa está na “Auditoria”. "
+            "Confira com quem lançou qual cadastro fica valendo."
+        )
 
     def _on_release_generation(self) -> None:
         try:
@@ -2727,10 +2888,14 @@ class SyncView(QWidget):
             f"{SyncView._slots_text(coverage.other_quarantined)}"),
             f"Lançamentos de outros dispositivos com numeração em conflito: {SyncView._slots_text(coverage.other_divergent)}",
         ]
+        if coverage.revoked_quarantine_packages:
+            lines.append(
+                f"Cópias de dispositivos já revogados, que não se abrem mais: {coverage.revoked_quarantine_packages}."
+            )
         if coverage.damaged_quarantine_packages:
             lines.append(
                 f"• Cópias em quarentena ausentes ou alteradas: {coverage.damaged_quarantine_packages} "
-                "(guarde novamente o arquivo original)."
+                "(guarde novamente o arquivo original ou peça outra devolução)."
             )
         if coverage.legacy_quarantine_packages:
             lines.append(

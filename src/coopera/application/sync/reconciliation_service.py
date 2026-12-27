@@ -513,6 +513,24 @@ def describe_field_differences(stored: dict[str, Any], payload: dict[str, Any]) 
     return details
 
 
+# O que não entra na base por mais que se tente: cadastro repetido, valor fora da regra, forma fora do padrão.
+REFUSABLE_ERRORS = (ValidationError, DecimalException, ValueError, TypeError, IntegrityError, StatementError)
+
+
+def waits_for_another_record(error: Exception) -> bool:
+    """A recusa é só porque o registro citado ainda não chegou."""
+    return isinstance(error, IntegrityError) and "foreign key constraint failed" in str(error).lower()
+
+
+def rejection_code_for(error: Exception) -> str:
+    """Código gravado na recusa de um lançamento recebido, na troca comum e na recuperação."""
+    if isinstance(error, SyncNonCanonicalPayloadError):
+        return "NON_CANONICAL_PAYLOAD"
+    if isinstance(error, (IntegrityError, StatementError)):
+        return "DOMAIN_INTEGRITY_VIOLATION"
+    return "DOMAIN_INVARIANT_VIOLATION"
+
+
 def require_canonical_storage(entity_type: str, instance: Any, payload: dict[str, Any], expected_state_hash: str) -> None:
     """Recusa o lançamento recebido se, guardado, ele ficar diferente do que foi enviado.
 
@@ -814,7 +832,7 @@ class SyncReconciliationService:
             head.entity_type, head.entity_id
         )
 
-    def _skips_refused(self, row: SyncInboxEventModel, history: EntityHistory) -> bool:
+    def _skips_refused(self, row: Any, history: EntityHistory) -> bool:
         """Se, entre a versão atual e ``row``, há mudança que esta estação recusou por conta própria."""
         skipped = history.skips(history.revision(row))
         refused = self.session.scalars(select(SyncInboxEventModel).where(
@@ -1046,16 +1064,9 @@ class SyncReconciliationService:
                             )
                             # Guardado, tem de reproduzir a impressão enviada; senão desfaz e recusa.
                             require_canonical_storage(row.entity_type, applied, payload, row.new_state_hash)
-                    except (
-                        ValidationError,
-                        DecimalException,
-                        ValueError,
-                        TypeError,
-                        IntegrityError,
-                        StatementError,
-                    ) as val_exc:
+                    except REFUSABLE_ERRORS as val_exc:
                         # FK pendente (entidade referenciada de outra origem ainda não chegou): mantém reaplicável
-                        if isinstance(val_exc, IntegrityError) and "foreign key constraint failed" in str(val_exc).lower():
+                        if waits_for_another_record(val_exc):
                             row.status = SyncInboxStatus.PENDING_DEPENDENCY.value
                             self.session.flush()
                             break
@@ -1063,13 +1074,7 @@ class SyncReconciliationService:
                         # Violação permanente de domínio/esquema: quarentena durável sem travar eventos seguintes
                         self._close_conflict(row, row.event_id, now)
                         row.status = SyncInboxStatus.REJECTED.value
-                        row.rejection_code = (
-                            "NON_CANONICAL_PAYLOAD"
-                            if isinstance(val_exc, SyncNonCanonicalPayloadError)
-                            else "DOMAIN_INTEGRITY_VIOLATION"
-                            if isinstance(val_exc, (IntegrityError, StatementError))
-                            else "DOMAIN_INVARIANT_VIOLATION"
-                        )
+                        row.rejection_code = rejection_code_for(val_exc)
                         row.rejection_reason = str(val_exc)[:1000]
                         origin_state.last_applied_contiguous_sequence = row.sequence
                         AuditRepository(self.session).log(

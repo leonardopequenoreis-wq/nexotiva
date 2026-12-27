@@ -175,6 +175,30 @@ def get_or_create_device_id(
         raise SyncDeviceIdentityError(identity_file_problem_message(MISSING))
 
     # Instalação sem estado prévio de sync: gera e publica novo UUID v4 atomicamente
+    return _publish_new_device_id(target_dir)
+
+
+def renew_device_id(data_dir: Path | None = None) -> str:
+    """Troca a identidade deste computador por uma nova e guarda a anterior em ``device_id.anterior.<data>``.
+
+    Só para o posto que voltou de uma cópia e vai aderir de novo (27/12/2026): com a identidade de antes, ele
+    repetiria números que a estação principal já viu. Quem chama confere a situação da base.
+    """
+    if os.environ.get("COOPERA_DEVICE_ID", "").strip():
+        raise SyncDeviceIdentityError(
+            "A identidade deste computador está fixada na configuração do Windows (COOPERA_DEVICE_ID) e não pode ser "
+            "trocada por aqui. Nada foi alterado."
+        )
+    target_dir = Path(data_dir) if data_dir is not None else _get_default_data_dir()
+    device_file = target_dir / "device_id"
+    if device_file.exists():
+        kept = target_dir / f"device_id.anterior.{datetime.now(UTC).strftime('%Y%m%d_%H%M%S_%f')}"
+        kept.write_bytes(device_file.read_bytes())
+    return _publish_new_device_id(target_dir)
+
+
+def _publish_new_device_id(target_dir: Path) -> str:
+    device_file = target_dir / "device_id"
     ensure_private_dir(target_dir)  # S09: pasta nova só para o usuário atual
     new_device_id = str(uuid.uuid4())
     fd, tmp_name = safe_create_temp_file(target_dir, prefix=".device_id_", suffix=".tmp")

@@ -63,6 +63,20 @@ def _hides_private_member_data(entity_name: str, details_json: str | None) -> bo
     )
 
 
+def _without_support_list(entity_name: str, details_json: str | None) -> str | None:
+    """A adesão guarda, compactada, a lista do que a Sede tinha. É do programa: na tela e na planilha sai só o aviso.
+
+    Numa cooperativa grande ela passa do que cabe numa célula do Excel.
+    """
+    if entity_name != "SyncSpokeJoin" or not details_json or '"hub_knowledge"' not in details_json:
+        return details_json
+    try:
+        data = json.loads(details_json)
+    except ValueError:
+        return details_json
+    return json.dumps({**data, "hub_knowledge": "lista guardada para o suporte"}, ensure_ascii=False)
+
+
 def sanitize_for_formula_injection(value: Any) -> str:
     """Neutraliza tentativa de formula injection (CSV/Excel Formula Injection - CWE-1236).
 
@@ -86,7 +100,7 @@ class AuditService:
             action=log_entity.action,
             entity_name=log_entity.entity_name,
             entity_id=visible_text(log_entity.entity_id) or "",
-            details_json=visible_text(log_entity.details_json),
+            details_json=visible_text(_without_support_list(log_entity.entity_name, log_entity.details_json)),
         )
 
     @staticmethod
