@@ -31,10 +31,11 @@ from coopera.application.session_context import SessionContext
 from coopera.application.sync.keystore import KeyStoreUnavailableError, get_default_channel_keystore
 from coopera.domain.backup_exceptions import (
     ChecksumMismatchError,
+    CorruptDatabaseError,
     InvalidBackupArchiveError,
     RestoreFailedError,
 )
-from coopera.domain.exceptions import InvalidCredentialsError
+from coopera.domain.exceptions import CooperaDomainError, InvalidCredentialsError
 from coopera.domain.value_objects import AuditAction, Permission, UserRole
 from coopera.infrastructure.backup.archive import MAX_UNCOMPRESSED_BYTES, BackupArchive
 from coopera.infrastructure.backup.encrypted_file import (
@@ -55,6 +56,7 @@ from coopera.infrastructure.repositories.audit_repo import AuditRepository
 from coopera.infrastructure.security.password_hasher import PasswordHasher
 from coopera.utils.formatting import distinct_labels
 from coopera.utils.gc_policy import collect_garbage
+from coopera.utils.storage_failure import StorageFailure, storage_failure
 
 logger = logging.getLogger(__name__)
 
@@ -105,6 +107,12 @@ def _count_active_accounts(db_path: Path) -> tuple[int | None, int | None]:
     except sqlite3.Error:
         return None, None
     return int(users), int(admins)
+
+
+def _plain_cause(exc: Exception) -> str:
+    """A causa em português. "Danificado" fica de fora: aqui o erro pode ser do arquivo da cópia."""
+    cause = None if isinstance(exc, CooperaDomainError) else storage_failure(exc)
+    return cause.value if cause is not None and cause is not StorageFailure.DAMAGED else str(exc)
 
 
 def _current_generation(conn: sqlite3.Connection) -> tuple[str, str | None] | None:
@@ -365,6 +373,8 @@ class RestoreCoordinator:
         staged_file = db_dir / f"coopera.restore.{uuid.uuid4().hex}.tmp"
         safety_snapshot_file: Path | None = None
         safety_snapshot_validated = False
+        live_was_damaged = False
+        damaged_file: Path | None = None
         active_db_modified = False
         disconnected = False
 
@@ -486,7 +496,16 @@ class RestoreCoordinator:
                     timestamp_str = datetime.now().strftime("%Y%m%d_%H%M%S_%f")  # noqa: DTZ005 - nome do arquivo na hora local
                     safety_snapshot_file = recovery_dir / f"coopera_pre_restore_{timestamp_str}.db"
                     self._create_safety_snapshot(safety_snapshot_file)
-                    BackupValidator.validate_sqlite_database(safety_snapshot_file)
+                    try:
+                        BackupValidator.validate_sqlite_database(safety_snapshot_file)
+                    except CorruptDatabaseError:
+                        # A2 (26/12/2026): a base danificada é justamente a que precisa ser trocada, e exigir que
+                        # ela esteja boa fechava a única saída. Se o dano for só da cópia de emergência, ou se a
+                        # conferência não terminar (DatabaseNotCheckedError), a restauração para aqui, como antes.
+                        if not self._live_database_is_damaged(active_db):
+                            raise
+                        logger.warning("A base em uso está danificada; a restauração segue e guarda o arquivo como está.")
+                        live_was_damaged = True
                     safety_snapshot_validated = True
 
                     # ---------------------------------------------------------
@@ -495,6 +514,8 @@ class RestoreCoordinator:
                     DatabaseManager.set_maintenance_state(MaintenanceState.RESTORING)
                     DatabaseManager.disconnect()
                     disconnected = True
+                    if live_was_damaged:
+                        damaged_file = self._keep_damaged_file(active_db, recovery_dir / f"coopera_danificada_{timestamp_str}.db")
 
                     # Substituição física atômica com tolerância a file locks no Windows
                     self._replace_file_with_retry(staged_file, active_db)
@@ -576,6 +597,11 @@ class RestoreCoordinator:
                             if recovery_required
                             else "Cópia de segurança restaurada com sucesso e validada integralmente."
                         ) + (
+                            "\n\nA base que estava em uso tinha dano. O arquivo dela foi guardado como estava, na pasta "
+                            f"“{recovery_dir.name}” dos dados do programa, com o nome {damaged_file.name}. Não apague: "
+                            "ajuda técnica pode recuperar algo dele."
+                            if damaged_file else ""
+                        ) + (
                             f"\n\nAs próximas cópias deste computador também ficam protegidas pela folha "
                             f"de recuperação {adopted_sheet}."
                             if adopted_sheet else ""
@@ -600,12 +626,12 @@ class RestoreCoordinator:
                         and safety_snapshot_file.exists()
                     ):
                         DatabaseManager.set_maintenance_state(MaintenanceState.ROLLING_BACK)
-                        self._execute_rollback(safety_snapshot_file, active_db)
+                        self._execute_rollback(safety_snapshot_file, active_db, check=not live_was_damaged)
                         DatabaseManager.set_maintenance_state(MaintenanceState.NORMAL)
                         SessionContext.clear()
                         raise RestoreFailedError(
                             "A restauração falhou e a base original foi recuperada com sucesso "
-                            f"pela cópia de emergência. Motivo: {exc}"
+                            f"pela cópia de emergência. Motivo: {_plain_cause(exc)}"
                         ) from exc
 
                     # Falha antes da troca do banco ativo: preserva o banco original intacto
@@ -620,7 +646,7 @@ class RestoreCoordinator:
                     DatabaseManager.set_maintenance_state(MaintenanceState.NORMAL)
                     raise RestoreFailedError(
                         "A restauração foi cancelada antes de substituir o banco de dados; "
-                        f"a base original permanece intacta. Erro: {exc}"
+                        f"a base original permanece intacta. Erro: {_plain_cause(exc)}"
                     ) from exc
         except RestoreFailedError:
             raise
@@ -629,7 +655,7 @@ class RestoreCoordinator:
             DatabaseManager.set_maintenance_state(MaintenanceState.NORMAL)
             raise RestoreFailedError(
                 "Não foi possível iniciar a restauração com exclusividade sobre o banco de dados; "
-                f"a base original permanece intacta. Erro: {exc}"
+                f"a base original permanece intacta. Erro: {_plain_cause(exc)}"
             ) from exc
 
     def _create_safety_snapshot(self, target_snapshot_path: Path) -> None:
@@ -641,6 +667,27 @@ class RestoreCoordinator:
         finally:
             dest_conn.close()
             src_conn.close()
+
+    @staticmethod
+    def _keep_damaged_file(active_db: Path, target: Path) -> Path:
+        """Guarda o arquivo danificado byte a byte, com o ``-wal``: a cópia de emergência só leva o que o SQLite lê.
+
+        Fica fora da rotação das cópias de emergência. Se não couber no disco, a restauração para antes da troca.
+        """
+        for suffix in ("", "-wal"):
+            source = active_db.with_name(active_db.name + suffix)
+            if source.exists():
+                shutil.copy2(source, target.with_name(target.name + suffix))
+        return target
+
+    @staticmethod
+    def _live_database_is_damaged(active_db: Path) -> bool:
+        """Só com o dano comprovado. Conferência que não terminou sobe como erro e cancela a restauração."""
+        try:
+            BackupValidator.validate_sqlite_database(active_db)
+        except CorruptDatabaseError:
+            return True
+        return False
 
     def _validate_active_database(self) -> None:
         """Executa validação completa de integridade diretamente no banco ativo."""
@@ -741,8 +788,11 @@ class RestoreCoordinator:
                 continue
         return removed
 
-    def _execute_rollback(self, safety_snapshot_path: Path, active_db_path: Path) -> None:
-        """Reverte o banco ativo de volta para o Safety Snapshot preservando o snapshot original."""
+    def _execute_rollback(self, safety_snapshot_path: Path, active_db_path: Path, *, check: bool = True) -> None:
+        """Reverte o banco ativo de volta para o Safety Snapshot preservando o snapshot original.
+
+        ``check=False``: a base já estava danificada antes da restauração e volta como era.
+        """
         rollback_staging = active_db_path.parent / f".rollback_{uuid.uuid4().hex}.tmp"
         try:
             DatabaseManager.disconnect()
@@ -755,7 +805,8 @@ class RestoreCoordinator:
             self._unlink_with_retry(shm_file)
 
             DatabaseManager.reconnect()
-            self._validate_active_database()
+            if check:
+                self._validate_active_database()
         except Exception as rb_exc:
             rollback_staging.unlink(missing_ok=True)
             raise RestoreFailedError(

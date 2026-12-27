@@ -21,6 +21,7 @@ from coopera.domain.exceptions import CooperaDomainError, StaleRecordError
 from coopera.presentation.components.stat_card import StatCard
 from coopera.presentation.components.status_banner import StatusBanner
 from coopera.presentation.components.table_utils import same_record_selected
+from coopera.utils.storage_failure import storage_advice, storage_failure
 
 logger = logging.getLogger(__name__)
 
@@ -62,7 +63,7 @@ def try_save(parent: QWidget, save: Callable[..., Any], *args: Any, refused: str
         if type(exc) is ValueError:  # validação de campo (parse_quantity e afins), já em português
             QMessageBox.warning(parent, refused, plain_reason(exc, NOT_SAVED))
         else:
-            QMessageBox.critical(parent, "Não foi gravado", NOT_SAVED)
+            QMessageBox.critical(parent, "Não foi gravado", not_saved_text(exc))
         return False
     return True
 
@@ -77,8 +78,14 @@ def report_failure(parent: QWidget, watch: SaveWatch) -> bool:
     if type(sys.exception()) is ValueError:  # validação de campo (parse_quantity e afins), já em português
         QMessageBox.warning(parent, "Atenção", str(sys.exception()))
         return False
-    QMessageBox.critical(parent, "Não foi gravado", NOT_SAVED)
+    QMessageBox.critical(parent, "Não foi gravado", not_saved_text(sys.exception()))
     return False
+
+
+def not_saved_text(exc: BaseException | None) -> str:
+    """"Nada foi gravado", com a causa quando ela é conhecida: disco cheio, base presa, dano (A3)."""
+    advice = storage_advice(exc)
+    return f"Nada foi gravado.\n\n{advice}" if advice else NOT_SAVED
 
 
 def refresh_after_save(parent: QWidget, *reloads: Callable[[], Any]) -> None:
@@ -113,7 +120,21 @@ def plain_reason(exc: Exception, fallback: str) -> str:
     if isinstance(exc, CooperaDomainError) or type(exc) is ValueError:
         return str(exc)
     logger.error("Falha inesperada.", exc_info=exc)
-    return fallback
+    return storage_advice(exc) or fallback
+
+
+def file_reason(
+    exc: Exception,
+    fallback: str = "Não foi possível gravar o arquivo nesta pasta. Confira se há espaço e permissão, ou "
+    "escolha outra pasta (ex.: Documentos).",
+) -> str:
+    """Como ``plain_reason``, para arquivo exportado ou cópia: pasta sem permissão, disco cheio, pendrive retirado.
+
+    Com número de erro, o texto é o do Windows, técnico; sem número, é o nosso, já em português.
+    """
+    if isinstance(exc, OSError) and exc.errno is None and storage_failure(exc) is None:
+        return str(exc)
+    return plain_reason(exc, fallback)
 
 
 # --- Ler ------------------------------------------------------------------------------------------
@@ -147,11 +168,17 @@ def load_screen(view: QWidget, load: Callable[[], Any]) -> bool:
                 view._load_failed = True
     except Exception as exc:
         logger.exception("Falha ao carregar a tela %s.", type(view).__name__)
-        show_unread(view, str(exc) if isinstance(exc, CooperaDomainError) else NOT_READ)
+        show_unread(view, str(exc) if isinstance(exc, CooperaDomainError) else not_read_text(exc))
     finally:
         if outermost:
             view._loading_screen = False
     return not view._load_failed
+
+
+def not_read_text(exc: BaseException | None) -> str:
+    """O aviso de tela sem números, com a causa quando ela é conhecida."""
+    advice = storage_advice(exc)
+    return f"Não foi possível ler os dados agora, e os números foram escondidos. {advice}" if advice else NOT_READ
 
 
 def show_unread(view: QWidget, message: str = NOT_READ) -> None:
@@ -200,6 +227,6 @@ def warn_not_read(parent: QWidget, what: str) -> None:
     QMessageBox.warning(
         parent,
         "Não foi possível abrir",
-        f"Não foi possível ler {what}. Nada foi gravado. Tente de novo.\n\n"
-        "Se continuar, feche o programa e abra outra vez.",
+        f"Não foi possível ler {what}. Nada foi gravado. "
+        + (storage_advice(sys.exception()) or "Tente de novo.\n\nSe continuar, feche o programa e abra outra vez."),
     )

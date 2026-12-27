@@ -16,8 +16,10 @@ from coopera.config import config
 from coopera.domain.backup_exceptions import (
     ChecksumMismatchError,
     CorruptDatabaseError,
+    DatabaseNotCheckedError,
     IncompatibleSchemaError,
 )
+from coopera.utils.storage_failure import StorageFailure, storage_failure
 
 logger = logging.getLogger(__name__)
 
@@ -168,9 +170,13 @@ class BackupValidator:
 
     @staticmethod
     def validate_sqlite_database(
-        sqlite_path: str | Path, *, expected_schema: str = CURRENT_SCHEMA_VERSION
+        sqlite_path: str | Path, *, expected_schema: str = CURRENT_SCHEMA_VERSION, just_taken: bool = False
     ) -> None:
-        """Executa bateria de testes estruturais e relacionais no arquivo SQLite."""
+        """Executa bateria de testes estruturais e relacionais no arquivo SQLite.
+
+        ``just_taken``: a cópia acabou de sair da base em uso. Se ela tem dano, o dano está na base, e a mensagem
+        não pode culpar a cópia (A2, 26/12/2026).
+        """
         path = Path(sqlite_path)
         if not path.exists():
             raise FileNotFoundError(f"Arquivo de banco não encontrado: {path}")
@@ -202,6 +208,7 @@ class BackupValidator:
             if not rows or rows[0][0] != "ok":
                 logger.warning("Falha no PRAGMA integrity_check da cópia de segurança: %s", rows)
                 raise CorruptDatabaseError(
+                    StorageFailure.DAMAGED.value if just_taken else
                     "A cópia de segurança falhou na verificação de integridade do banco de dados "
                     "e não pode ser restaurada."
                 )
@@ -236,8 +243,14 @@ class BackupValidator:
             _ = cursor.fetchone()
 
         except sqlite3.DatabaseError as exc:
+            cause = storage_failure(exc)
+            if cause is not None and cause is not StorageFailure.DAMAGED:
+                # Arquivo preso ou disco cheio não é dano. Dizer que é mandaria trocar uma base boa por uma antiga.
+                logger.warning("A conferência da cópia de segurança não terminou: %s", exc)
+                raise DatabaseNotCheckedError(f"A conferência da cópia não terminou. {cause.value}") from exc
             logger.warning("Arquivo de banco SQLite corrompido na cópia de segurança: %s", exc)
             raise CorruptDatabaseError(
+                StorageFailure.DAMAGED.value if just_taken else
                 "O arquivo da cópia de segurança está corrompido ou não contém uma base de dados válida."
             ) from exc
         finally:

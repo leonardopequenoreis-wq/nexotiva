@@ -32,6 +32,7 @@ from coopera.presentation.components.password_visibility import (
 )
 from coopera.presentation.components.responsive_layout import make_dialog_scrollable
 from coopera.presentation.styles.palette import palette
+from coopera.utils.storage_failure import storage_advice
 
 logger = logging.getLogger(__name__)
 
@@ -243,8 +244,10 @@ class ForceChangePasswordDialog(QDialog):
             self.input_old.setFocus()
         except (WeakPasswordError, ValidationError) as val_err:
             QMessageBox.warning(self, "Senha Inválida", str(val_err))
-        except Exception:
+        except Exception as exc:
             logger.exception("Falha inesperada na troca de senha.")
             QMessageBox.critical(
-                self, "Erro", "Não foi possível atualizar a senha. Encerre a sessão e tente novamente."
+                self,
+                "Erro",
+                f"Não foi possível atualizar a senha. {storage_advice(exc) or 'Encerre a sessão e tente novamente.'}",
             )

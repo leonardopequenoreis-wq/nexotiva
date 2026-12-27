@@ -34,7 +34,7 @@ from coopera.presentation.components.brand_logo import load_brand_icon
 from coopera.presentation.components.consult_banner import ConsultBanner
 from coopera.presentation.components.header import Header
 from coopera.presentation.components.responsive_layout import install_responsive_window_fit
-from coopera.presentation.components.screen_feedback import load_screen, plain_reason
+from coopera.presentation.components.screen_feedback import file_reason, load_screen, plain_reason
 from coopera.presentation.components.sidebar import Sidebar
 from coopera.presentation.dialogs.about_dialog import AboutDialog
 from coopera.presentation.dialogs.cooperative_settings_dialog import CooperativeSettingsDialog
@@ -816,7 +816,7 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(
                 self,
                 "Backup Rápido Não Concluído",
-                str(exc),
+                file_reason(exc, "A cópia de segurança não foi feita. Seus dados continuam como estavam. Tente de novo."),
             )
         except Exception as exc:
             QMessageBox.critical(

@@ -8,6 +8,7 @@ bloqueia execuções quando must_change_password estiver ativo e previne fallbac
 para manter a rastreabilidade estrita da auditoria.
 """
 
+import logging
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -20,6 +21,9 @@ from coopera.domain.exceptions import (
     UnauthenticatedError,
 )
 from coopera.domain.value_objects import ROLE_PERMISSIONS, Permission, UserRole
+from coopera.utils.storage_failure import entry_advice
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -52,7 +56,10 @@ class SessionContext:
             valid = user.is_active and (
                 not isinstance(user, AuthenticatedUserDTO) or user.validate_session(user)
             )
-        except Exception:
+        except Exception as exc:
+            logger.exception("A sessão não pôde ser conferida.")
+            if advice := entry_advice(exc):  # "entre de novo" não resolve base danificada nem disco cheio
+                raise UnauthenticatedError(advice) from exc
             valid = False
         if not valid:
             raise UnauthenticatedError(

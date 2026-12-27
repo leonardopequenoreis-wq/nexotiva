@@ -38,6 +38,7 @@ from coopera.presentation.components.recovery_sheet import (
     print_recovery_sheet,
 )
 from coopera.presentation.components.responsive_layout import make_dialog_scrollable
+from coopera.presentation.components.screen_feedback import file_reason
 from coopera.presentation.styles.palette import palette
 
 logger = logging.getLogger(__name__)
@@ -303,7 +304,7 @@ class BackupProtectionDialog(QDialog):
             self._pending = self._encryption.prepare()
         except (CooperaDomainError, OSError) as exc:
             QApplication.restoreOverrideCursor()
-            QMessageBox.warning(self, "Proteção Não Alterada", str(exc))
+            QMessageBox.warning(self, "Proteção Não Alterada", file_reason(exc, "A proteção não foi alterada. Tente de novo."))
             return
         except Exception:
             QApplication.restoreOverrideCursor()
@@ -370,7 +371,7 @@ class BackupProtectionDialog(QDialog):
             status = self._encryption.confirm(self._pending, typed)
         except (CooperaDomainError, OSError) as exc:
             QApplication.restoreOverrideCursor()
-            self._show_error(str(exc))
+            self._show_error(file_reason(exc, "A proteção não foi alterada. Tente de novo."))
             return
         except Exception:
             QApplication.restoreOverrideCursor()

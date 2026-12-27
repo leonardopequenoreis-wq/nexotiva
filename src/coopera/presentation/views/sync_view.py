@@ -119,6 +119,7 @@ from coopera.presentation.components.table_utils import (
 )
 from coopera.presentation.styles.palette import palette
 from coopera.utils.formatting import distinct_labels, format_count, format_cpf, plural
+from coopera.utils.storage_failure import storage_advice
 
 logger = logging.getLogger(__name__)
 
@@ -3018,7 +3019,8 @@ class SyncView(QWidget):
         elif isinstance(error, CooperaDomainError):
             message = plain_error_text(error, self._device_names(), action="importar o arquivo")
         else:
-            message = "Não foi possível concluir a importação. Confira o acesso ao arquivo e tente novamente."
+            reason = storage_advice(error) or "Confira o acesso ao arquivo e tente novamente."
+            message = f"Não foi possível concluir a importação. {reason}"
         self._show_operation_error(title, error, message)
 
     def resolve_selected_conflict(self, strategy: SyncResolutionStrategy, *, confirm: bool = True) -> bool:
